@@ -172,7 +172,7 @@ impl<F: FnMut(&ExecStop) -> io::Result<()>> Trace<F> {
                 {
                     return Err(self.refusal(TraceRefusalKind::InitialStop, pid, status));
                 }
-                trace(libc::PTRACE_SETOPTIONS, pid, OPTIONS as usize)?;
+                trace(libc::PTRACE_SETOPTIONS as libc::c_int, pid, OPTIONS as usize)?;
                 if parent.is_none() {
                     self.check_exec(pid, parent)?;
                 }
@@ -196,7 +196,7 @@ impl<F: FnMut(&ExecStop) -> io::Result<()>> Trace<F> {
                                     self.tasks.len(),
                                 )?;
                                 // This is irreversible exit, never exec admission.
-                                trace(libc::PTRACE_CONT, pid, 0)?;
+                                trace(libc::PTRACE_CONT as libc::c_int, pid, 0)?;
                                 return Err(io::Error::other(termination));
                             }
                             #[cfg(not(target_arch = "x86_64"))]
@@ -268,7 +268,7 @@ impl<F: FnMut(&ExecStop) -> io::Result<()>> Trace<F> {
                     "exec check exceeded capture deadline",
                 ));
             }
-            trace(libc::PTRACE_CONT, pid, deliver as usize)?;
+            trace(libc::PTRACE_CONT as libc::c_int, pid, deliver as usize)?;
         }
         Ok(if self.tasks.is_empty() {
             self.status
@@ -336,7 +336,7 @@ where
                     command.pre_exec(|| {
                         // Async-signal-safe child setup only. No stop before exec: the
                         // exec-error pipe must close before Command::spawn can return.
-                        trace(libc::PTRACE_TRACEME, 0, 0)
+                        trace(libc::PTRACE_TRACEME as libc::c_int, 0, 0)
                     });
                 }
                 let mut tracing = Trace {
