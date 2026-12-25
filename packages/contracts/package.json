@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./qq-faces.json": "./src/qq-faces.json"
   },
   "types": "./src/index.ts",
   "license": "GPL-3.0-or-later"
