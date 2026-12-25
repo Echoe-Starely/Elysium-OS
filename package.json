@@ -1,0 +1,25 @@
+{
+  "name": "@elysium/os",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/console",
+    "packages/contracts"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @elysium/os-console",
+    "build": "npm run build --workspace @elysium/os-console",
+    "preview": "npm run preview --workspace @elysium/os-console",
+    "test": "npm run test --workspace @elysium/os-console",
+    "backend:run": "cargo run -p elysiumd",
+    "backend:test": "cargo test --workspace",
+    "check": "npm run build && npm run test && cargo test --workspace",
+    "docker:build": "docker compose build console",
+    "docker:up": "docker compose up console"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "license": "GPL-3.0-or-later"
+}
