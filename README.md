@@ -27,4 +27,6 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 系统在线更新从 [Elysium-OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 读取公开的签名文件，不需要 GitHub 令牌。应用在控制台的「生态」页面单独更新。
 
+r1284 及更早版本的更新器仍带有旧的私有仓库令牌检查。请先从 Release 下载 r1285 更新包，在「系统 → 系统升级」中手动安装并重启一次；确认运行 r1285 后，后续正式版可以直接在线更新。
+
 [第三方声明](THIRD_PARTY_NOTICES.md)
