@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="title">
+  <title id="title">Elysium</title>
+  <defs>
+    <linearGradient id="elysium-ring-gradient" x1="280" y1="240" x2="1640" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="0.28" stop-color="#d5c7ff" />
+      <stop offset="0.52" stop-color="#f8cfe2" />
+      <stop offset="0.78" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#b6a0ff" />
+      <animateTransform attributeName="gradientTransform" type="rotate" from="0 960 540" to="360 960 540" dur="12s" repeatCount="indefinite" />
+    </linearGradient>
+    <radialGradient id="elysium-orb-gradient" cx="50%" cy="42%" r="62%">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="0.62" stop-color="#ffffff" />
+      <stop offset="0.82" stop-color="#ded2ff" />
+      <stop offset="1" stop-color="#b39bff" stop-opacity="0" />
+    </radialGradient>
+    <filter id="elysium-orb-glow" x="-70%" y="-70%" width="240%" height="240%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="28" />
+    </filter>
+    <filter id="elysium-star-glow" x="-150%" y="-150%" width="400%" height="400%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="7" />
+    </filter>
+    <clipPath id="elysium-star-area">
+      <rect x="270" y="180" width="1380" height="720" rx="330" />
+    </clipPath>
+    <style>
+      .elysium-orb-halo {
+        animation: elysium-orb-pulse 2.8s ease-in-out infinite;
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+
+      .elysium-star {
+        animation: elysium-star-twinkle 2.4s ease-in-out infinite;
+      }
+
+      .elysium-star--two { animation-delay: -.8s; }
+      .elysium-star--three { animation-delay: -1.6s; }
+      .elysium-star--four { animation-delay: -.35s; }
+      .elysium-star--five { animation-delay: -1.2s; }
+
+      @keyframes elysium-orb-pulse {
+        0%, 100% { opacity: .48; transform: scale(.92); }
+        50% { opacity: .88; transform: scale(1.08); }
+      }
+
+      @keyframes elysium-star-twinkle {
+        0%, 100% { opacity: .12; transform: scale(.72); }
+        45% { opacity: .88; transform: scale(1); }
+        62% { opacity: .42; transform: scale(.86); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .elysium-orb-halo,
+        .elysium-star {
+          animation: none;
+        }
+      }
+    </style>
+  </defs>
+  <g fill="url(#elysium-ring-gradient)" fill-opacity="1">
+    <path d="M845.33,246.13c-14.91-5.57-29.66-11.65-44.77-16.62c-45.93-15.08-93.03-20.55-140.97-13.46c-38.39,5.68-73.16,20.48-101.29,47.94c-35.93,35.07-46.55,76.67-27.64,126.13c11.53,30.16,29.12,56.8,49.21,81.82c21.61,26.93,45.19,52.04,70.98,75.03c4.09,3.65,8.25,7.23,13.27,11.62c5.79-6.08,11.25-12.3,17.22-17.99c28.68-27.33,56.75-55.38,86.48-81.53c29.6-26.04,60.59-50.55,91.57-74.97c41.75-32.9,85.89-62.45,131.28-90.1c45.25-27.57,92.11-52.08,140.65-73.39c42.31-18.57,85.72-33.87,130.56-45c42.96-10.66,86.53-15.28,130.75-11.59c82.16,6.86,148.62,42.07,196.68,109.92c35.46,50.07,56.65,105.93,66.93,166.18c8.58,50.29,8.23,100.38-2.9,150.29c-9.88,44.29-27.28,85.5-51.11,124.01c-39.67,64.13-92.64,114.37-159.06,150.07c-59.87,32.18-123.88,43.51-191.34,35.74c-47.16-5.43-92.6-17.23-135.31-38.19c-15.18-7.45-29.5-16.63-44.21-25.02c0.24-0.47,0.49-0.95,0.73-1.42c6.44,2.64,12.88,5.3,19.33,7.93c41.12,16.73,83.74,25.37,128.22,22.84c35.29-2.01,69.01-10.19,98.16-31.17c28.21-20.31,45.04-47.39,43.87-83.37c-0.61-18.86-7.32-36.1-16.03-52.56c-17.07-32.28-39.11-61.08-63.09-88.41c-13.83-15.76-28.4-30.87-42.67-46.23c-1.69-1.82-3.6-3.43-5.77-5.47c-7.29,7.28-14.46,14.38-21.56,21.56c-62.54,63.23-129.18,121.67-202.14,172.7c-56.82,39.74-116.87,73.58-181.84,98.3c-53.17,20.23-108,33.74-164.59,39.34c-56.26,5.56-112.13,3.17-166.86-12.49c-39.04-11.17-75.42-28.02-108.56-51.68c-39.08-27.91-69.53-63.4-92.05-105.61c-34.28-64.27-47.84-133.2-42.68-205.5c5.23-73.33,30.33-139.72,74.37-198.79c21.41-28.72,45.58-54.81,74.4-76.23c48.38-35.97,102.43-58.81,162.28-66.33c84.81-10.65,165.17,4.26,240.24,45.49c13.8,7.58,26.6,16.96,39.87,25.52C845.74,245.68,845.53,245.91,845.33,246.13z M1000.68,380.2c17.09,7.72,34.28,15.23,51.24,23.2c43.42,20.41,85.84,42.78,126.75,67.8c36.76,22.49,73.18,45.61,108.86,69.77c30.17,20.43,59,42.83,88.56,64.15c11.98,8.64,24.95,15.55,39.88,17.37c23.56,2.86,41.54-8.07,55.8-25.15c34.25-41.04,44.52-89.32,39.1-141.24c-4.1-39.25-18.39-75.12-40.97-107.57c-18.03-25.92-40.37-47.36-67.63-63.38c-37.19-21.85-78.05-30.68-120.61-33.33c-44.9-2.8-89.16,1.96-132.88,11.86c-67.71,15.34-130.3,43.46-189.83,78.48c-54.61,32.12-106.3,68.67-155.87,108.06c-42.1,33.45-83.29,68.03-124.86,102.15c-3.54,2.9-6.86,6.06-10.46,9.26c24.99,21.65,50.72,41.2,77.78,58.84c27.03,17.62,54.4,34.83,82.41,50.85c27.8,15.9,56.57,30.09,85.73,45.46c-9.71-3.1-18.59-5.81-27.39-8.77c-42.95-14.45-85.04-31.01-126.2-50.02c-63.9-29.51-125.32-63.41-183.8-102.57c-24.48-16.39-48.57-33.38-73.27-49.42c-17.86-11.6-37.66-17.29-59.02-12.63c-29.89,6.52-47.26,26.64-55.63,54.89c-5.9,19.93-4.3,40.25,0.51,60.26c9.99,41.52,32.37,75.94,61.99,105.92c34.93,35.35,76.7,59.9,123.47,76.11c75.71,26.24,152.87,29.23,230.97,13.31c56.07-11.43,109.51-30.59,160.53-56.52c48.58-24.68,93.64-54.9,136.49-88.32c36.88-28.76,72.69-58.89,108.88-88.53c6.4-5.24,12.33-11.05,18.81-16.89C1159.8,487.05,1080.81,433.16,1000.68,380.2z"/>
+    <path d="M839.69,547.18c0-58.93,49.06-107.06,109.1-107.04c58.15,0.01,103.65,46.38,103.64,105.64c-0.01,60.17-47.14,107.6-106.85,107.52C886.57,653.22,839.68,606.23,839.69,547.18z"/>
+  </g>
+  <circle class="elysium-orb-halo" cx="946" cy="547" r="150" fill="#cbbaff" filter="url(#elysium-orb-glow)" opacity=".58" />
+  <circle cx="946" cy="547" r="106" fill="url(#elysium-orb-gradient)" />
+  <g clip-path="url(#elysium-star-area)" fill="#ffffff">
+    <circle class="elysium-star" cx="510" cy="365" r="7" />
+    <circle class="elysium-star elysium-star--two" cx="700" cy="620" r="5" />
+    <circle class="elysium-star elysium-star--three" cx="1280" cy="355" r="6" />
+    <circle class="elysium-star elysium-star--four" cx="1400" cy="650" r="5" />
+    <circle class="elysium-star elysium-star--five" cx="1130" cy="735" r="4" />
+  </g>
+</svg>

@@ -1,0 +1,311 @@
+<script setup lang="ts">
+import { t } from "../services/language";
+import PageHeading from "../components/PageHeading.vue";
+import EthernetPortIcon from "../components/EthernetPortIcon.vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { HomeNetworkSettings, NetworkChangeSnapshot, NetworkPortInventory, PortRole, SystemSnapshot, UplinkConnection, UplinkRuntimeSnapshot, NetworkAccessSnapshot } from "@elysium/os-contracts";
+import OsGlass from "../components/OsGlass.vue";
+import OsSelect from "../components/OsSelect.vue";
+import ActionButton from "../components/ActionButton.vue";
+import { networkGateway } from "../services/networkGateway";
+import { createVisiblePoller } from "../services/visiblePoller";
+import { portName, linkLabel, negotiatedSpeed, observedLink, portAddresses, portCounters, portNegotiation, portRoleLabel as roleLabel, type PortFact } from "../services/networkPortDisplay";
+const props = defineProps<{ snapshot?:SystemSnapshot; writable:boolean; visible?:boolean }>();
+const inventory = ref<NetworkPortInventory>(), home = ref<HomeNetworkSettings>(), access = ref<NetworkAccessSnapshot>(), uplinks = ref<UplinkRuntimeSnapshot>();
+const configuredAccess = computed(() => {
+  const current = access.value;
+  if (!current) return [];
+  const service = (kind: string) => (item: {id:string;label:string;enabled:boolean}) => ({
+    kind, id: kind + "-" + item.id, label: item.label, value: item.enabled ? t('已启用', 'Enabled') : t('已停用', 'Disabled'),
+  });
+  return [
+    ...current.portForwards.map(service(t('端口转发', 'Port forwarding'))),
+    ...current.routes.map(item => ({ kind:t('固定路由', 'Static routes'), id:"route-" + item.id, label:item.label, value:item.destination })),
+    ...current.dynamicDns.map(service(t('动态域名', 'Dynamic DNS'))),
+    ...current.vpn.map(service("VPN")),
+  ];
+});
+const change = ref<NetworkChangeSnapshot>();
+const roles = ref<Record<string,PortRole>>({});
+const selected = ref("");
+const address = ref("");
+const dhcp = ref("automatic");
+const prefix = ref("24");
+const rangeStart = ref(""), rangeEnd = ref(""), lease = ref("24");
+const dns = ref("router"), dnsServers = ref("");
+const ipv6 = ref("automatic");
+const lineType = ref<string>("unknown");
+const lineEditable = ref(false);
+const credentials = ref({ username:"",password:"" });
+const fixed = ref({ address:"",netmask:"",gateway:"",dnsServers:"" });
+const passwordShown = ref(false);
+const reviewed = ref(false);
+const busy = ref(false);
+const message = ref("");
+const error = ref("");
+const runtimeError = ref("");
+const ports = computed(() => inventory.value?.ports ?? []);
+const port = computed(() => ports.value.find(item => item.hardwareId === selected.value));
+const role = computed(() => port.value ? roles.value[port.value.hardwareId] : undefined);
+const line = computed(() => uplinks.value?.uplinks.find(item => item.stableHardwareId === selected.value));
+const wanPorts = computed(() => ports.value.filter(item => roles.value[item.hardwareId] === "WAN"));
+const lineName = computed(() => t('宽带 ', 'WAN ') + String(Math.max(1, wanPorts.value.findIndex(item => item.hardwareId === selected.value) + 1)).padStart(2,"0"));
+const rolesChanged = computed(() => ports.value.filter(item => item.currentRole !== roles.value[item.hardwareId]));
+const addressSettings = computed<HomeNetworkSettings>(() => ({
+  routerAddress:address.value.trim(), prefixLength:Number(prefix.value),
+  addressAssignment:dhcp.value === "manual" ? { mode:"manual" } : { mode:"automatic", start:rangeStart.value.trim(), end:rangeEnd.value.trim(), leaseHours:Number(lease.value) },
+  dns:dns.value === "custom" ? { mode:"custom", servers:parseServers(dnsServers.value) } : { mode:"router" },
+  ipv6:ipv6.value === "disabled" ? "disabled" : "automatic",
+}));
+const houseChanged = computed(() => !!home.value && JSON.stringify(addressSettings.value) !== JSON.stringify(home.value));
+const lineChanged = computed(() => !!port.value && role.value === "WAN" && lineEditable.value);
+const lineDraftId = ref("");
+const topologyChanged = computed(() => rolesChanged.value.length > 0 || lineChanged.value);
+const dirty = computed(() => topologyChanged.value || houseChanged.value);
+const pending = computed(() => change.value?.change?.state === "stabilizing" || change.value?.change?.state === "reverting");
+const locked = computed(() => pending.value || busy.value || !props.writable);
+const houseLocked = computed(() => locked.value || topologyChanged.value);
+const lineLocked = computed(() => locked.value || houseChanged.value);
+const addressValid = computed(() => isAddress(address.value) && (dhcp.value === "manual" || (isAddress(rangeStart.value) && isAddress(rangeEnd.value))) && (dns.value !== "custom" || parseServers(dnsServers.value).length > 0));
+const lineValid = computed(() => !lineChanged.value || connection() !== undefined);
+const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (wanPorts.value.length > 0 && lineValid.value && (wanPorts.value.length === 1 || (!lineChanged.value && rolesChanged.value.length === 0)))));
+const roleOptions = computed(() => Object.entries(roleLabel).map(([value,label]) => ({value,label})));
+const lineOptions = computed(() => [{value:"dhcp",label:t('自动获取', 'Automatic (DHCP)')},{value:"pppoe",label:t('宽带拨号', 'PPPoE')},{value:"staticIpv4",label:t('固定地址', 'Static IP')}]);
+const lineStatus = computed(() => line.value?.state === "online" ? t('已连接', 'Connected') : line.value?.state === "connecting" ? t('正在连接', 'Connecting') : line.value?.state === "degraded" ? t('连接受限', 'Limited') : line.value?.state === "offline" ? t('未连接', 'Disconnected') : t('待检测', 'Unknown'));
+const statusPort = computed(() => port.value ?? ports.value.find(item => roles.value[item.hardwareId] === "WAN") ?? ports.value.find(item => item.currentRole === "WAN"));
+const activeLine = computed(() => line.value ?? uplinks.value?.uplinks.find(item => item.stableHardwareId === statusPort.value?.hardwareId));
+const selectedReading = computed(() => props.snapshot?.ports.find(item => item.id === statusPort.value?.kernelName));
+const activeLineStatus = computed(() => {
+  if (statusPort.value?.currentRole !== "WAN") return linkLabel[observedLink(selectedReading.value)];
+  const state = activeLine.value?.state;
+  return state === "online" ? t('已连接', 'Connected') : state === "connecting" ? t('正在连接', 'Connecting') : state === "degraded" ? t('连接受限', 'Limited') : state === "offline" ? t('未连接', 'Disconnected') : t('待检测', 'Unknown');
+});
+const connectionLabels = computed<Record<string,string>>(() => ({ dhcp:t('自动获取', 'Automatic (DHCP)'), pppoe:t('宽带拨号', 'PPPoE'), staticIpv4:t('固定地址', 'Static IP'), other:t('其他方式', 'Other'), unknown:t('待检测', 'Unknown') }));
+const reconnecting = ref(false);
+function durationLabel(seconds: number | null | undefined) {
+  if (seconds == null) return "—";
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400), hours = Math.floor(total % 86400 / 3600), minutes = Math.floor(total % 3600 / 60), rest = total % 60;
+  const parts = [days ? t(`${days} 天`, `${days}d`) : "", hours ? t(`${hours} 小时`, `${hours}h`) : "", minutes ? t(`${minutes} 分`, `${minutes}m`) : "", rest ? t(`${rest} 秒`, `${rest}s`) : ""].filter(Boolean);
+  return parts.length ? parts.join(" ") : t('不到 1 分钟', 'Less than a minute');
+}
+const portDetails = computed<PortFact[]>(() => {
+  const current = activeLine.value, selectedPort = statusPort.value;
+  if (!selectedPort) return [];
+  const metric = selectedReading.value;
+  const fact = (label: string, value?: string | null): PortFact => ({ label, values: [value || "—"] });
+  const addresses = metric?.role === selectedPort.currentRole ? metric.addresses : undefined;
+  const facts = [
+    fact(t('物理接口', 'Interface'), selectedPort.kernelName),
+    fact(t('链路状态', 'Link'), linkLabel[observedLink(metric, current)]),
+    fact(t('协商速率', 'Link speed'), portNegotiation(metric)),
+    fact(t('驱动', 'Driver'), selectedPort.driver),
+  ];
+  if (selectedPort.currentRole === "WAN") {
+    facts.push(fact(t('协议', 'Protocol'), connectionLabels.value[current?.connection ?? "unknown"]), fact(t('线路运行时间', 'Uptime'), durationLabel(current?.uptimeSeconds)));
+  }
+  if (selectedPort.currentRole !== "UNASSIGNED") {
+    facts.push(fact(selectedPort.currentRole === "LAN" ? t('共享内网接口', 'Shared LAN interface') : t('外网接口', 'WAN interface'), addresses?.interfaceName ?? current?.interfaceName));
+  }
+  if (addresses?.deviceName) facts.push(fact(t('三层设备', 'Layer 3 device'), addresses.deviceName));
+  return [...facts, ...portAddresses(selectedPort.currentRole, metric, current?.ipv4Address),
+    ...portCounters(metric), fact(t('硬件标识', 'Hardware ID'), selectedPort.hardwareId)];
+});
+let timer: number | undefined;
+let closed = false;
+const runtimePoll = createVisiblePoller({
+  intervalMs: 5000,
+  enabled: () => !closed && props.visible !== false && !document.hidden && !busy.value && !pending.value,
+  read: () => networkGateway.readUplinks(),
+  accept: value => { uplinks.value = value; runtimeError.value = ""; },
+  failed: () => { runtimeError.value = t('宽带状态暂时无法刷新，显示的是最近一次读取结果。', 'Could not refresh the connection. Showing the last reading.'); },
+});
+function parseServers(value: string) { return value.split(/[,，\s]+/).map(text => text.trim()).filter(Boolean); }
+function isAddress(value: string) { return /^\d{1,3}(\.\d{1,3}){3}$/.test(value.trim()) && value.trim().split(".").every(part => Number(part) <= 255); }
+function initHome(settings: HomeNetworkSettings) {
+  address.value = settings.routerAddress; prefix.value = String(settings.prefixLength);
+  dhcp.value = settings.addressAssignment.mode;
+  rangeStart.value = settings.addressAssignment.mode === "automatic" ? settings.addressAssignment.start : "";
+  rangeEnd.value = settings.addressAssignment.mode === "automatic" ? settings.addressAssignment.end : "";
+  lease.value = settings.addressAssignment.mode === "automatic" ? String(settings.addressAssignment.leaseHours) : "24";
+  dns.value = settings.dns.mode; dnsServers.value = settings.dns.mode === "custom" ? settings.dns.servers.join(", ") : "";
+  ipv6.value = settings.ipv6;
+  // Compare saved and edited settings in the form's field order, independent of API JSON key order.
+  home.value = addressSettings.value;
+}
+function choosePort(id: string) {
+  if (lineChanged.value && lineDraftId.value !== id) return;
+  selected.value = id;
+  if (lineDraftId.value === id && lineEditable.value) return;
+  const source = uplinks.value?.uplinks.find(item => item.stableHardwareId === id);
+  lineType.value = source?.connection ?? "unknown";
+  credentials.value = {username:"",password:""};
+  fixed.value = {address:"",netmask:"",gateway:"",dnsServers:""};
+  lineEditable.value = false;
+}
+function setRole(value: string) {
+  if (!selected.value || !(value === "WAN" || value === "LAN" || value === "UNASSIGNED")) return;
+  roles.value = { ...roles.value, [selected.value]:value };
+}
+function editLine() { lineEditable.value = true; lineDraftId.value = selected.value; }
+function connection(): UplinkConnection | undefined {
+  if (lineType.value === "dhcp") return { type:"dhcp" };
+  if (lineType.value === "pppoe") return credentials.value.username.trim() && credentials.value.password ? {type:"pppoe",...credentials.value} : undefined;
+  if (lineType.value === "staticIpv4" && [fixed.value.address,fixed.value.netmask,fixed.value.gateway].every(isAddress) && parseServers(fixed.value.dnsServers).length) {
+    return { type:"staticIpv4", address:fixed.value.address.trim(), netmask:fixed.value.netmask.trim(), gateway:fixed.value.gateway.trim(), dnsServers:parseServers(fixed.value.dnsServers) };
+  }
+}
+function portLink(hardware: NetworkPortInventory["ports"][number]) {
+  const metric = props.snapshot?.ports.find(item => item.id === hardware.kernelName);
+  const runtime = uplinks.value?.uplinks.find(item => item.stableHardwareId === hardware.hardwareId);
+  return [linkLabel[observedLink(metric, runtime)], negotiatedSpeed(metric)].filter(Boolean).join(" · ");
+}
+async function reconnect() {
+  const id = activeLine.value?.stableHardwareId;
+  if (!id || reconnecting.value || !activeLine.value?.canReconnect) return;
+  reconnecting.value = true; runtimeError.value = "";
+  try { uplinks.value = await networkGateway.reconnectUplink(id); }
+  catch { runtimeError.value = t('当前线路暂时无法重新连接，请稍后再试。', 'Unable to reconnect. Try again later.'); }
+  finally { reconnecting.value = false; }
+}
+const summary = computed(() => [
+  ...rolesChanged.value.map(item => portName(item.label) + t("：", ": ") + roleLabel[item.currentRole] + " → " + roleLabel[roles.value[item.hardwareId]!]),
+  ...(lineChanged.value ? [t('连接方式：', 'Connection type: ') + (lineOptions.value.find(item => item.value === lineType.value)?.label ?? t('已更新', 'Updated'))] : []),
+  ...(houseChanged.value ? (address.value === home.value?.routerAddress ? [t('家庭网络设置已修改', 'Home network settings changed')] : [t('路由器地址：', 'Router address: ') + home.value?.routerAddress + " → " + address.value]) : []),
+]);
+async function load() {
+  const [portsResult,homeResult,linksResult,accessResult] = await Promise.allSettled([
+    networkGateway.readInventory(), networkGateway.readHomeNetwork(), networkGateway.readUplinks(), networkGateway.readNetworkAccess(),
+  ]);
+  if (closed) return;
+  if (homeResult.status === "fulfilled") initHome(homeResult.value.settings);
+  if (linksResult.status === "fulfilled") uplinks.value = linksResult.value;
+  if (accessResult.status === "fulfilled") access.value = accessResult.value;
+  if (portsResult.status === "fulfilled") {
+    inventory.value = portsResult.value;
+    roles.value = Object.fromEntries(portsResult.value.ports.map(item => [item.hardwareId,item.currentRole]));
+    lineEditable.value = false;
+    choosePort((portsResult.value.ports.find(item => item.hardwareId === selected.value) ?? portsResult.value.ports.find(item => item.currentRole === "WAN") ?? portsResult.value.ports[0])?.hardwareId ?? "");
+  } else error.value = t('暂时无法读取物理端口。', 'Could not read the physical ports.');
+}
+function followChange() {
+  if (!closed && pending.value) timer = window.setTimeout(() => void readChange(), 1000);
+}
+async function readChange() {
+  try {
+    const previous = change.value?.change;
+    const latest = await networkGateway.readChange();
+    if (closed) return;
+    change.value = latest;
+    if (latest.change?.state === "stabilizing" && latest.change.secondsRemaining === 0 && props.writable) {
+      change.value = await networkGateway.complete(latest.change.transactionId);
+    }
+    if (closed) return;
+    if (change.value.change?.state === "saved" && previous?.state !== "saved") { error.value = ""; await load(); message.value = t('更改已应用并保存', 'Changes applied and saved'); }
+    if (change.value.change?.state === "reverted" && previous?.state !== "reverted") { await load(); message.value = t('网络未通过验证，系统已恢复原设置。', 'Network check failed. Previous settings restored.'); }
+  } catch { if (!closed && pending.value) error.value = t('管理连接暂时中断。若修改了路由器地址，请使用新地址重新连接；设置不会因页面失联自动撤回。', 'Connection lost. If you changed the router address, reconnect at the new address. These changes will not revert automatically.'); }
+  finally { followChange(); }
+}
+async function apply() {
+  if (!dirty.value || !valid.value || locked.value) return;
+  if (!reviewed.value) { reviewed.value = true; return; }
+  reviewed.value = false; busy.value = true; error.value = ""; message.value = "";
+  try {
+    if (houseChanged.value) change.value = await networkGateway.applyHomeNetwork(addressSettings.value);
+    else {
+      const assignments = ports.value.map(item => ({ stableHardwareId:item.hardwareId, role:roles.value[item.hardwareId]! }));
+      const settings = lineChanged.value ? connection() : undefined;
+      const profile = settings && port.value ? { stableHardwareId:port.value.hardwareId, connection:settings } : undefined;
+      change.value = profile && !rolesChanged.value.length ? await networkGateway.applyConnection(profile) : await networkGateway.applyRoles(assignments,profile);
+      credentials.value.password = "";
+    }
+    if (change.value.change?.state === "saved") { await load(); message.value = t('更改已应用并保存', 'Changes applied and saved'); }
+    followChange();
+  } catch { error.value = t('网络设置未能应用，请核对参数和连接后重试。', 'Could not apply network settings. Check the values and connection, then retry.'); }
+  finally { busy.value = false; }
+}
+watch([roles,address,dhcp,prefix,rangeStart,rangeEnd,lease,dns,dnsServers,ipv6,lineType,credentials,fixed], () => { reviewed.value = false; if (!pending.value) message.value = ""; }, {deep:true,flush:"sync"});
+watch([busy, pending, () => props.visible], () => runtimePoll.invalidate(), { flush: "sync" });
+watch(() => props.visible, visible => { if (visible) void runtimePoll.refresh(); });
+onMounted(async () => { await load(); if (!closed) await readChange(); if (!closed) runtimePoll.start(); });
+onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefined) window.clearTimeout(timer); });
+</script>
+
+<template>
+  <section class="network-page" aria-labelledby="network-title">
+    <PageHeading class="page-heading"><div><h1 id="network-title">{{ t('网络', 'Network') }}</h1><p>{{ t('管理物理端口、外网线路与家庭网络。', 'Manage ports, internet connections and your home network.') }}</p></div></PageHeading>
+    <p v-if="error" class="page-message" role="alert">{{ error }}</p>
+    <p v-if="runtimeError" class="page-message" role="status">{{ runtimeError }}</p>
+    <div class="page-grid">
+      <OsGlass class="card wide port-strip">
+        <div class="card-head"><div><h2>{{ t('端口与线路', 'Ports and connections') }}</h2><p>{{ t('连接状态实时更新；端口用途由你分配。', 'Live link status and port assignments.') }}</p></div><span class="badge">{{ ports.length }} {{ t('个物理端口', 'physical ports') }}</span></div>
+        <div class="port-grid">
+          <OsGlass v-for="item in ports" :key="item.hardwareId" as="article" class="port">
+            <div class="port-heading"><EthernetPortIcon /><div><strong>{{ portName(item.label) }}</strong><small>{{ roleLabel[roles[item.hardwareId] ?? item.currentRole] }}{{ roles[item.hardwareId] !== item.currentRole ? t(' · 待应用', ' · Pending') : '' }}</small></div></div>
+            <div class="port-bottom"><span :data-connected="portLink(item).startsWith(linkLabel.up)">{{ portLink(item) }}</span><button class="text-action" type="button" :aria-label="t('查看和设置 ', 'Configure ') + portName(item.label)" :aria-pressed="selected === item.hardwareId" :disabled="lineChanged && lineDraftId !== item.hardwareId" @click="choosePort(item.hardwareId)">{{ t('查看和设置 ›', 'Configure ›') }}</button></div>
+          </OsGlass>
+        </div>
+      </OsGlass>
+      <OsGlass class="card network-detail">
+        <div class="card-head"><div><h2>{{ role === 'WAN' ? lineName : (port ? portName(port.label) : undefined) ?? t('宽带', 'Internet') }}</h2><p>{{ port ? portName(port.label) + (role === 'WAN' ? t(' · 用于访问互联网', ' · Internet access') : t(' · 端口用途', ' · Port assignment')) : t('等待读取端口', 'Loading ports') }}</p></div><span v-if="role === 'WAN'" :class="['badge', line?.state === 'online' ? 'good' : '']">{{ lineStatus }}</span></div>
+        <div v-if="port" class="network-detail__form">
+          <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="lineType" :options="lineOptions" :disabled="lineLocked" @update:model-value="lineType = $event; editLine()" />
+          <template v-if="role === 'WAN' && lineType === 'pppoe'">
+            <div class="network-credentials-stack">
+              <label class="field">{{ t('拨号账号', 'PPPoE account') }}<input v-model="credentials.username" autocomplete="off" :disabled="lineLocked" @input="editLine"></label>
+              <div class="field"><label for="pppoe-password">{{ t('密码', 'Password') }}</label><div class="password-field"><input id="pppoe-password" v-model="credentials.password" :type="passwordShown ? 'text' : 'password'" autocomplete="new-password" :disabled="lineLocked" @input="editLine"><button class="text-action" type="button" @click="passwordShown = !passwordShown">{{ passwordShown ? t('隐藏', 'Hide') : t('显示', 'Show') }}</button></div></div>
+            </div>
+          </template>
+          <template v-if="role === 'WAN' && lineType === 'staticIpv4'">
+            <div class="network-static-fields">
+              <label class="field">{{ t('地址', 'Address') }}<input v-model="fixed.address" :disabled="lineLocked" @input="editLine"></label>
+              <label class="field">{{ t('子网掩码', 'Subnet mask') }}<input v-model="fixed.netmask" :disabled="lineLocked" @input="editLine"></label>
+              <label class="field">{{ t('网关', 'Gateway') }}<input v-model="fixed.gateway" :disabled="lineLocked" @input="editLine"></label>
+              <label class="field">DNS<input v-model="fixed.dnsServers" :disabled="lineLocked" @input="editLine"></label>
+            </div>
+          </template>
+          <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked" @update:model-value="setRole" />
+        </div>
+        <p v-if="role === 'WAN'" class="field-note">{{ t('线路中断时自动尝试恢复连接。', 'Automatically reconnect if the link drops.') }}</p>
+      </OsGlass>
+      <OsGlass class="card network-detail">
+        <h2>{{ t('家庭网络', 'Home network') }}</h2>
+        <div v-if="home" class="form-stack">
+          <label class="field">{{ t('路由器地址', 'Router address') }}<input v-model="address" inputmode="decimal" :disabled="houseLocked"></label>
+          <OsSelect :label="t('自动分配地址', 'DHCP server')" :model-value="dhcp" :options="[{value:'automatic',label:t('已开启', 'On')},{value:'manual',label:t('已关闭', 'Off')}]" :disabled="houseLocked" @update:model-value="dhcp = $event" />
+          <details class="form-link"><summary>{{ t('地址范围、DNS 与 IPv6 ›', 'Address range, DNS and IPv6 ›') }}</summary>
+            <OsSelect :label="t('网络大小', 'Network size')" :model-value="prefix" :options="[{value:'24',label:t('常用（最多 253 台）', 'Standard (up to 253 devices)')},{value:'23',label:t('较大（最多 509 台）', 'Large (up to 509 devices)')},{value:'22',label:t('大型（最多 1021 台）', 'Larger (up to 1,021 devices)')},{value:'16',label:t('超大型', 'Extended')}]" :disabled="houseLocked" @update:model-value="prefix = $event" />
+            <template v-if="dhcp === 'automatic'"><label class="field">{{ t('起始地址', 'Start address') }}<input v-model="rangeStart" :disabled="houseLocked"></label><label class="field">{{ t('结束地址', 'End address') }}<input v-model="rangeEnd" :disabled="houseLocked"></label><OsSelect :label="t('保留时间', 'Lease time')" :model-value="lease" :options="[{value:'2',label:t('2 小时', '2 hours')},{value:'12',label:t('12 小时', '12 hours')},{value:'24',label:t('1 天', '1 day')},{value:'168',label:t('7 天', '7 days')}]" :disabled="houseLocked" @update:model-value="lease = $event" /></template>
+            <OsSelect label="DNS" :model-value="dns" :options="[{value:'router',label:t('自动', 'Automatic')},{value:'custom',label:t('自定义', 'Custom')}]" :disabled="houseLocked" @update:model-value="dns = $event" />
+            <label v-if="dns === 'custom'" class="field">{{ t('DNS 地址', 'DNS servers') }}<input v-model="dnsServers" :disabled="houseLocked"></label>
+            <OsSelect label="IPv6" :model-value="ipv6" :options="[{value:'automatic',label:t('自动', 'Automatic')},{value:'disabled',label:t('关闭', 'Off')}]" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
+          </details>
+        </div>
+        <p v-else>{{ t('家庭网络设置暂不可用。', 'Home network settings are unavailable.') }}</p>
+      </OsGlass>
+      <OsGlass class="card wide network-feedback" aria-live="polite">
+        <template v-if="pending"><strong>{{ t('正在保存网络设置', 'Saving network settings') }}</strong><span>{{ t('保存后立即生效。设置有误时，请重新连接并手动修改。', 'Changes take effect immediately. Reconnect to correct any errors.') }}</span></template>
+        <template v-else-if="reviewed"><strong>{{ t('确认这', 'Review') }} {{ summary.length }} {{ t('项更改', 'changes') }}</strong><span v-for="text in summary" :key="text">{{ text }}</span></template>
+        <template v-else-if="message"><strong>{{ message }}</strong></template>
+        <template v-else><strong>{{ t('当前连接状态', 'Current connection') }}</strong><span>{{ statusPort ? portName(statusPort.label) + ' · ' + activeLineStatus : t('等待读取端口信息', 'Loading port details') }}</span></template>
+      </OsGlass>
+      <OsGlass class="card wide network-port-status">
+        <div class="card-head"><div><h2>{{ t('连接详情', 'Connection details') }}</h2><p>{{ statusPort ? portName(statusPort.label) + ' · ' + roleLabel[statusPort.currentRole] : t('等待读取端口信息', 'Loading port details') }}</p></div><div class="network-port-status__actions"><span :class="['badge', activeLineStatus === linkLabel.up ? 'good' : '']">{{ activeLineStatus }}</span><button v-if="activeLine?.canReconnect" class="pill" type="button" :disabled="reconnecting" @click="reconnect">{{ reconnecting ? t('连接中…', 'Connecting…') : t('重新连接', 'Reconnect') }}</button></div></div>
+        <dl v-if="statusPort" class="network-port-details"><div v-for="detail in portDetails" :key="detail.label"><dt>{{ detail.label }}</dt><dd v-for="value in detail.values" :key="value">{{ value }}</dd></div></dl>
+        <p v-else class="network-port-status__empty">{{ t('物理端口信息暂不可用。', 'Port information is unavailable.') }}</p>
+      </OsGlass>
+      <OsGlass v-if="configuredAccess.length" class="card wide network-services">
+        <h2>{{ t('已配置的网络服务', 'Configured network services') }}</h2>
+        <div v-for="item in configuredAccess" :key="item.id" class="service-line">
+          <span>{{ item.kind }} · {{ item.label }}</span><strong>{{ item.value }}</strong>
+        </div>
+      </OsGlass>
+    </div>
+    <div class="network-action">
+      <span v-if="reviewed && houseChanged && address !== home?.routerAddress">{{ t('应用后请使用', 'After applying, reconnect at') }} {{ address }} {{ t('重新连接。', '.') }}</span>
+      <span v-else-if="dirty">{{ valid ? t('有 ', 'You have ') + summary.length + t(' 项待应用的更改', ' pending changes') : wanPorts.length > 1 ? t('当前设备暂不能通过此页修改多条外网线路。', 'Multiple WAN connections cannot be edited here.') : t('请检查设置中的必填项。', 'Check the required fields.') }}</span>
+      <span v-else-if="change?.change?.state === 'saved'">{{ t('所有更改已保存', 'All changes saved') }}</span>
+      <ActionButton class="primary" :action="apply" :disabled="locked || !dirty || !valid">{{ pending ? t('验证连接中', 'Checking connection') : reviewed ? t('应用更改', 'Apply changes') : change?.change?.state === 'saved' && !dirty ? t('已应用', 'Applied') : t('检查并应用', 'Review changes') }}</ActionButton>
+    </div>
+  </section>
+</template>
