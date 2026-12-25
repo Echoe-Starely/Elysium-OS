@@ -10,6 +10,8 @@ import OsGlass from "../components/OsGlass.vue";
 import PageHeading from "../components/PageHeading.vue";
 import ActionButton from "../components/ActionButton.vue";
 import OsSelect from "../components/OsSelect.vue";
+import WorldPresetEditor from "../components/WorldPresetEditor.vue";
+import { buildPreset, newPreset, presetId, presetProblem, readPreset } from "../services/worldPreset";
 import WorldGroupCard from "../components/WorldGroupCard.vue";
 import WorldConnectionDiagnostics from "../components/WorldConnectionDiagnostics.vue";
 import WorldRecentDials from "../components/WorldRecentDials.vue";
@@ -18,6 +20,8 @@ import { worldGateway as gateway } from "../services/worldGateway";
 import { GatewayHttpError } from "../services/authGateway";
 import { providerFailureMessage, providerRefreshErrorMessage, worldErrorMessage, worldGlobalModeIssueMessage } from "../services/worldErrors";
 import { worldPreconnectDraft } from "../services/worldPreconnectDraft";
+import { packWorldGroups } from "../services/worldLayout";
+import { selectionsToRestore, type SelectionGroup } from "../services/worldSelection";
 import { interfaceLocale, interfaceTimeZone } from "../services/interfacePreferences";
 import { formatBytes } from "../services/storageFormat";
 import { createVisiblePoller } from "../services/visiblePoller";
@@ -100,6 +104,20 @@ const resetPaths = computed(() => new Map(pathEvents.value
 const importName = ref("");
 const subscriptionUrl = ref("");
 const editedName = ref("");
+const otherProfiles = computed(() => profiles.value.filter(item => item.name !== presetId));
+const presetProfile = computed(() => profiles.value.find(item => item.name === presetId));
+const preset = ref(newPreset());
+const originalPreset = ref(JSON.stringify(preset.value));
+const presetDirty = computed(() => originalPreset.value !== JSON.stringify(preset.value));
+const presetRevision = ref<string>();
+const manualPreset = ref(false);
+function setPreset(draft: ReturnType<typeof newPreset>, revision?: string) {
+  preset.value = draft;
+  originalPreset.value = JSON.stringify(draft);
+  presetRevision.value = revision;
+  manualPreset.value = false;
+}
+watch(() => props.session?.csrfToken, () => { setPreset(newPreset()); editors.delete(presetId); });
 const editors = reactive(new Map<string, { source: WorldConfigSource; draft: string }>());
 const editorLoading = ref(false);
 const editorError = ref("");
@@ -151,21 +169,20 @@ function packGroups(grid: HTMLElement) {
   const gap = Number.parseFloat(style.getPropertyValue("--world-group-gap"));
   const cards = Array.from(grid.children) as HTMLElement[];
   const heights = cards.map(card => card.getBoundingClientRect().height);
-  const nextTop = [0, 0];
+  const layout = packWorldGroups(heights, gap);
   for (const [index, card] of cards.entries()) {
-    const column = index % 2;
-    const top = nextTop[column] ?? 0;
-    card.style.setProperty("--world-group-top", `${top}px`);
-    nextTop[column] = top + heights[index]! + gap;
+    const placement = layout.placements[index]!;
+    card.style.setProperty("--world-group-top", `${placement.top}px`);
+    card.dataset.column = String(placement.column);
   }
-  grid.style.setProperty("--world-groups-height", `${Math.max(0, Math.max(...nextTop) - gap)}px`);
+  grid.style.setProperty("--world-groups-height", `${layout.height}px`);
   grid.dataset.packed = "true";
 }
 
 watch([groupGrid, () => JSON.stringify(dashboard.value?.groups.map(group => group.name))], ([grid], _, onCleanup) => {
   if (!grid || typeof ResizeObserver === "undefined") return;
-  // Measure both columns before writing positions. Each keeps its original
-  // group order while growing and shrinking independently.
+  // Measure all cards before repositioning. Source order stays stable while
+  // each next card fills the currently shorter column.
   const observer = new ResizeObserver(() => packGroups(grid));
   delete grid.dataset.packed;
   for (const card of grid.children) observer.observe(card);
@@ -213,7 +230,7 @@ async function refresh() {
     status.value = state.status === "fulfilled" ? state.value : undefined;
     if (sources.status === "fulfilled") {
       profiles.value = sources.value.profiles;
-      if (!editedProfile.value) editedName.value = profiles.value.find(item => item.active)?.name ?? profiles.value[0]?.name ?? "";
+      if (editedName.value !== presetId && !editedProfile.value) editedName.value = profiles.value.find(item => item.active)?.name ?? presetId;
     }
     if (state.status === "rejected") throw state.reason;
     if (sources.status === "rejected") throw sources.reason;
@@ -373,7 +390,7 @@ function newProfileName(fallback: string) {
   const name = importName.value.trim() || fallback;
   if (!/^[a-z0-9_-][a-z0-9._-]{0,63}$/i.test(name)) {
     error.value = "配置名称支持 1 到 64 个英文字母、数字、点、下划线和短横线。";
-  } else if (profiles.value.some(profile => profile.name === name)) {
+  } else if (name === presetId || profiles.value.some(profile => profile.name === name)) {
     error.value = "同名配置已存在，请从配置列表打开编辑，或使用其他名称。";
   } else return name;
 }
@@ -432,12 +449,30 @@ async function loadEditor(useLatestRevision = false, resetDraft = false) {
   const name = editedName.value;
   const token = props.session?.csrfToken;
   if (!name || !token || props.preview || !subscriptionsShown.value) return;
+  if (name === presetId && !presetProfile.value) {
+    if (resetDraft || !presetDirty.value) setPreset(newPreset());
+    editorError.value = "";
+    return;
+  }
   const request = ++sourceRequest;
   editorLoading.value = true;
   editorError.value = "";
   try {
     const source = await gateway.source(name, token);
     if (request !== sourceRequest) return;
+    if (name === presetId) {
+      const parsed = source.kind === "subscription" ? undefined : readPreset(source.content);
+      if (presetDirty.value && !resetDraft && (!parsed || presetRevision.value !== source.revision)) {
+        editorError.value = "预设已在其他页面更改。草稿已保留，请重新读取后再编辑。";
+        return;
+      }
+      manualPreset.value = !parsed;
+      if (parsed) {
+        if (resetDraft || !presetDirty.value) setPreset(parsed, source.revision);
+        editors.delete(name);
+        return;
+      }
+    }
     const current = editors.get(name);
     if (!resetDraft && current && current.draft !== sourceText(current.source)) {
       if ((source.kind === "subscription") !== (current.source.kind === "subscription")) {
@@ -580,6 +615,75 @@ function refreshSummary(receipt: WorldTask["receipt"], subscription: boolean) {
     parts.push(`检查时间 ${time}（北京时间）`);
   }
   return parts.join("。");
+}
+
+async function savePreset() {
+  if (!editorWritable.value || manualPreset.value || presetProblem(preset.value)) return;
+  let revision = presetRevision.value;
+  if (revision !== presetProfile.value?.revision) {
+    editorError.value = "预设已更改，请重新读取后再编辑。";
+    return;
+  }
+  const wasActive = presetProfile.value?.active === true;
+  const sessionToken = props.session?.csrfToken ?? "";
+  let previousSelections: SelectionGroup[] | undefined;
+  if (wasActive) {
+    try {
+      previousSelections = (await gateway.dashboard()).groups;
+    } catch {
+      // Saving still proceeds when the selection snapshot cannot be read.
+    }
+  }
+  const changed = presetDirty.value || !revision;
+  if (changed) {
+    const text = buildPreset(preset.value);
+    const normalized = readPreset(text);
+    if (!normalized) { error.value = "无法完整回读预设，请检查订阅和落地信息。"; return; }
+    const blob = yamlBlob(text);
+    const problem = yamlProblem(text, blob);
+    if (problem) { error.value = problem; return; }
+    const saved = await writeSource(async token => {
+      const result = await gateway.validateYaml(blob, token);
+      if (!result.valid) { error.value = syntaxHint(result); return; }
+      if (!mounted || token !== props.session?.csrfToken) return;
+      return gateway.importFile(presetId, blob, token, revision);
+    }, "正在检查并保存预设…", receipt => {
+      revision = receipt?.source === presetId && typeof receipt.revision === "string" ? receipt.revision : undefined;
+      return "预设已保存";
+    });
+    if (!saved || !mounted || sessionToken !== props.session?.csrfToken) return;
+    if (!revision) {
+      editorError.value = "预设已保存，未收到版本号。请重新读取后更新节点。";
+      return;
+    }
+    setPreset(normalized, revision);
+    if (!running.value) selectedProfile.value = presetId;
+  }
+  const version = revision;
+  if (!version) return;
+  const updated = await writeSource(token => gateway.refreshSource(presetId, version, "yaml", token),
+    "正在更新节点列表…", receipt => {
+      const info = receipt?.refresh;
+      const summary = refreshSummary(receipt, false);
+      if (!isWorldSubscriptionRefresh(info) || info.providersFailed.length || info.refreshError) return summary;
+      return presetProfile.value?.active ? summary : summary + "。启用配置后可在控制面板选择节点。";
+    });
+  if (!updated && changed) error.value = "预设已保存，节点更新未确认。" + error.value;
+  if (wasActive && previousSelections && mounted && running.value && sessionToken === (props.session?.csrfToken ?? "")) {
+    try {
+      const latest = await gateway.dashboard();
+      const restore = selectionsToRestore(previousSelections, latest.groups);
+      if (restore.length) {
+        for (const item of restore) {
+          await gateway.select(item.group, item.member, sessionToken);
+          localSelectionRevision.value++;
+        }
+        await refreshDashboard();
+      }
+    } catch (cause) {
+      if (mounted) error.value = "预设已更新，但原有节点选择未能恢复：" + worldErrorMessage(cause);
+    }
+  }
 }
 
 async function refreshNodeLists() {
@@ -738,10 +842,16 @@ onBeforeUnmount(() => {
         <p v-if="feedback" class="world-feedback" role="status">{{ feedback }}</p>
         <div class="world-layout world-layout--subscriptions">
           <OsGlass class="card world-subscription-list">
-            <div class="world-card-title"><div><h2>配置列表</h2><small>{{ profiles.length }} 个配置</small></div>
+            <div class="world-card-title"><div><h2>配置列表</h2><small>{{ otherProfiles.length + 1 }} 个配置</small></div>
               <ActionButton glass :disabled="loading || busy" :action="refresh">刷新</ActionButton></div>
             <div class="world-source-items">
-              <ActionButton v-for="item in profiles" :key="item.name" plain class="world-tile world-source-item"
+              <ActionButton plain class="world-tile world-source-item" :aria-pressed="editedName === presetId"
+                :disabled="busy" :action="() => chooseEditor(presetId)">
+                <strong>Elysium.yaml</strong>
+                <span v-if="presetProfile?.active" class="world-chip" data-status="ready">当前使用</span>
+                <span v-else class="world-chip">{{ manualPreset ? "已有配置" : "预设" }}</span>
+              </ActionButton>
+              <ActionButton v-for="item in otherProfiles" :key="item.name" plain class="world-tile world-source-item"
                 :aria-pressed="item.name === editedName" :aria-label="'编辑 ' + item.name" :disabled="busy"
                 :action="() => chooseEditor(item.name)">
                 <strong>{{ item.name }}</strong>
@@ -750,12 +860,22 @@ onBeforeUnmount(() => {
                   {{ item.status === 'pending' ? '待更新' : '更新失败' }}
                 </span>
               </ActionButton>
-              <p v-if="!profiles.length" class="world-empty">还没有导入配置。</p>
             </div>
           </OsGlass>
 
           <OsGlass class="card world-source-detail" :aria-busy="editorLoading">
-            <template v-if="editedProfile">
+            <template v-if="editedName === presetId && !manualPreset">
+              <p v-if="editorLoading" class="world-editor-status" role="status">正在读取预设…</p>
+              <template v-else-if="editorError">
+                <p class="world-editor-status world-editor-error" role="alert">{{ editorError }}</p>
+                <ActionButton :action="() => loadEditor(true, true)" :disabled="busy">重新读取并放弃草稿</ActionButton>
+              </template>
+              <WorldPresetEditor v-else :draft="preset" :disabled="!editorWritable" :dirty="presetDirty"
+                :saved="!!presetRevision" :active="!!presetProfile?.active" :save="savePreset"
+                :activate="activateEditedProfile" :reset="() => loadEditor(true, true)" />
+            </template>
+            <template v-else-if="editedProfile">
+              <p v-if="editedName === presetId" class="world-editor-status">同名配置含有自定义内容，已保留原编辑方式。</p>
               <div class="world-card-title world-source-heading">
                 <div><h2>{{ editedProfile.name }}</h2>
                   <small>{{ editedProfile.kind === 'subscription' ? '订阅链接' : 'YAML' }} · {{ editedProfile.nodes }} 个内置节点 · {{ editedProfile.groups }} 个策略组</small></div>

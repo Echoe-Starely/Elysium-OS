@@ -278,7 +278,7 @@
     inset-block-start: var(--world-group-top);
     inset-inline-start: 0;
   }
-  .world-native-dashboard[data-packed] > .world-group-slot:nth-child(even) {
+  .world-native-dashboard[data-packed] > .world-group-slot[data-column="1"] {
     inset-inline-start: auto;
     inset-inline-end: 0;
   }
