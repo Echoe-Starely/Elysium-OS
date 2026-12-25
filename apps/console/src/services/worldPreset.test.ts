@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { buildPreset, newLanding, newPreset, presetProblem, readPreset } from "./worldPreset";
 
 function example(count = 1) {
@@ -69,10 +69,31 @@ describe("Elysium preset", () => {
   it("protects an existing custom profile and rejects partial or invalid landings", () => {
     expect(readPreset("rules: []")).toBeUndefined();
     const draft = example();
+    const canonical = buildPreset(draft);
+    for (const stored of [
+      canonical.trimEnd(),
+      canonical.replaceAll("\n", "\r\n"),
+      canonical.replace("mode: rule\n", "mode: rule\n\n"),
+    ]) expect(readPreset(stored)).toEqual(draft);
     expect(readPreset(buildPreset(draft) + "custom: true\n")).toBeUndefined();
     for (const bad of [{port:"1e3"}, {port:"65536"}, {port:"0"}, {server:"999.2.1.3"}, {server:"http://a"}, {username:"a"}, {name:"全部"}]) {
       draft.landings = [{ ...newLanding(), server:"192.0.2.1", port:"80", ...bad }];
       expect(() => buildPreset(draft)).toThrow();
     }
+  });
+  it("keeps reading presets created before provider health checks and DNS defaults were added", () => {
+    const draft = example();
+    draft.landings = [{ ...newLanding(), name: "东京", server: "203.0.113.7", port: "1080" }];
+    const current = buildPreset(draft);
+    const oldConfig = parse(current);
+    for (const provider of Object.values(oldConfig["proxy-providers"]) as Record<string, unknown>[]) {
+      delete provider["health-check"];
+    }
+    for (const key of ["cache-algorithm", "prefer-h3", "use-hosts", "use-system-hosts"]) delete oldConfig.dns[key];
+    const old = current.slice(0, current.indexOf("\n") + 1) + stringify(oldConfig, { lineWidth: 0 });
+    expect(old).not.toBe(current);
+    expect(readPreset(old)).toEqual(draft);
+    expect(readPreset(old.replaceAll("\n", "\r\n"))).toEqual(draft);
+    expect(readPreset(old.replace("mode: rule\n", "mode: rule\ncustom: true\n"))).toBeUndefined();
   });
 });

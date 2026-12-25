@@ -27,6 +27,8 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 系统在线更新从 [Elysium-OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 读取公开的签名文件，不需要 GitHub 令牌。应用在控制台的「生态」页面单独更新。
 
+系统包同时携带当前完整的 World 与 Chat 应用包。升级或首次启动时，相同发布来源的已装应用只有在内置版本和发布计数都更新时才会升级；用户已安装同版或更高版本时保持不动。应用的账户、配置和聊天等用户数据始终保存在独立数据卷，不随系统或应用更新覆盖。
+
 r1284 及更早版本的更新器仍带有旧的私有仓库令牌检查。请先从 Release 下载 r1285 或更新的更新包，在「系统 → 系统升级」中手动安装并重启一次；确认运行带匿名更新修复的版本后，后续正式版可以直接在线更新。
 
 ## 安装介质

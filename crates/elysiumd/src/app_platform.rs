@@ -269,29 +269,58 @@ fn restore(id: &str, firmware: u64) -> Result<()> {
 }
 pub(crate) fn boot() -> Result<()> {
     let firmware = os()?;
-    let _guard = WRITER.lock().map_err(storage)?;
     let volume = data::open_root().map_err(storage)?;
     application_data::private_child(&volume, ROOT).map_err(storage)?;
-    let mut others = Vec::new();
-    for f in fs::read_dir(root()).map_err(storage)? {
-        let f = f.map_err(storage)?;
-        if let Some(id) = f.file_name().to_str()
-            && valid(id)
-            && !native(id)
-            && f.file_type().map_err(storage)?.is_dir()
+    {
+        let _guard = WRITER.lock().map_err(storage)?;
+        let mut others = Vec::new();
+        for f in fs::read_dir(root()).map_err(storage)? {
+            let f = f.map_err(storage)?;
+            if let Some(id) = f.file_name().to_str()
+                && valid(id)
+                && !native(id)
+                && f.file_type().map_err(storage)?.is_dir()
+            {
+                others.push(id.to_string());
+            }
+        }
+        for id in ["world", "chat"]
+            .into_iter()
+            .chain(others.iter().map(String::as_str))
         {
-            others.push(id.to_string());
+            if let Err(e) = restore(id, firmware) {
+                eprintln!("App {id} could not be restored: {e}")
+            }
         }
     }
-    for id in ["world", "chat"]
-        .into_iter()
-        .chain(others.iter().map(String::as_str))
-    {
-        if let Err(e) = restore(id, firmware) {
-            eprintln!("App {id} could not be restored: {e}")
+    for id in ["world", "chat"] {
+        let seed = Path::new("/usr/share/elysium/console/assets")
+            .join(format!("bundle-{id}.elypkg"));
+        if !seed.try_exists().map_err(storage)? {
+            continue;
+        }
+        let bundled = Kit::decode(trusted_file(&seed, LIMIT as u64).map_err(storage)?, firmware)?;
+        if bundled.meta.id != id
+            || bundled.meta.legacy == 0
+            || !replace_with_bundle(
+                APPS.lock()
+                    .map_err(storage)?
+                    .get(id)
+                    .map(|active| active.kit.as_ref()),
+                &bundled,
+            )
+        {
+            continue;
+        }
+        if let Err(error) = install(bundled, firmware) {
+            eprintln!("Bundled app {id} could not be installed: {error}");
         }
     }
     Ok(())
+}
+
+fn replace_with_bundle(installed: Option<&Kit>, bundled: &Kit) -> bool {
+    bundled.meta.legacy > 0 && installed.is_none_or(|old| same_owner(old, bundled).is_ok())
 }
 pub(crate) fn list() -> Result<Value> {
     let firmware = os()?;
@@ -678,6 +707,16 @@ mod tests {
             hash: "0".repeat(64),
         }
     }
+    fn native(version: &str, counter: u64, legacy: usize) -> Kit {
+        let mut kit = example();
+        kit.meta.id = "world".into();
+        kit.meta.repository = "echoe-starely/elysium-world".into();
+        kit.meta.permissions = vec!["native".into()];
+        kit.meta.version = version.into();
+        kit.meta.counter = counter;
+        kit.meta.legacy = legacy;
+        kit
+    }
     #[test]
     fn app_ids_cannot_escape_data_root() {
         for id in [
@@ -705,6 +744,20 @@ mod tests {
         new.meta.permissions = old.meta.permissions.clone();
         new.meta.id = "chat".into();
         assert_eq!(same_owner(&old, &new), Err("source_mismatch"));
+    }
+    #[test]
+    fn bundled_native_app_replaces_only_older_installs() {
+        let legacy = example();
+        let current = native("1.1.2", 5, 1024);
+        let mut bundled = native("1.1.3", 6, 1024);
+        assert!(replace_with_bundle(Some(&current), &bundled));
+        assert!(replace_with_bundle(None, &bundled));
+        assert!(!replace_with_bundle(Some(&bundled), &bundled));
+        bundled = native("1.1.2", 5, 1024);
+        assert!(!replace_with_bundle(Some(&current), &bundled));
+        bundled = native("1.1.4", 7, 1024);
+        assert!(!replace_with_bundle(Some(&bundled), &current));
+        assert!(!replace_with_bundle(Some(&legacy), &bundled));
     }
     #[test]
     fn malformed_headers_cannot_select_an_executable() {
