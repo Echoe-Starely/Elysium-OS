@@ -1,0 +1,30 @@
+# Elysium OS
+
+面向 x86-64 软路由的 OpenWrt 发行版。通过浏览器管理系统与网络，在同一控制台打开 [Elysium World](https://github.com/Echoe-Starely/Elysium-World) 和 [Elysium Chat](https://github.com/Echoe-Starely/Elysium-Chat)。
+
+## 功能模块
+
+| 模块 | 目录 |
+| --- | --- |
+| 管理控制台 | [Vue 前端](apps/console) · [共享数据契约](packages/contracts) |
+| 系统服务 | [管理网关](crates/elysiumd) · [OpenWrt 软件包与镜像](platform/openwrt) |
+| 网络应用 | [World 路由核心](crates/world-core) · [订阅与配置](crates/elysium-world) |
+| 构建与测试 | [基础设施](Infrastructure) · [测试](tests) |
+
+## 本地构建与测试
+
+在仓库根目录使用 Node.js 22.12 或更高版本和 Rust 工具链。
+
+```sh
+npm ci
+npm run build
+npm test
+cargo test --locked --workspace
+cargo test --locked --manifest-path crates/world-core/Cargo.toml
+```
+
+制作签名升级包还需要 OpenWrt 构建环境、对应的发行输入和授权签名环境。
+
+系统在线更新从 [Elysium-OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 读取公开的签名文件，不需要 GitHub 令牌。应用在控制台的「生态」页面单独更新。
+
+[第三方声明](THIRD_PARTY_NOTICES.md)
