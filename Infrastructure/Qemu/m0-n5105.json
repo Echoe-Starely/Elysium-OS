@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "profile": "../../platform/openwrt/profiles/n5105/profile.json",
+  "machine": "q35",
+  "memoryMiB": 2048,
+  "cpus": 2,
+  "acceleration": "auto",
+  "disk": {
+    "artifact": "qemuSmoke",
+    "format": "raw",
+    "interface": "virtio",
+    "writeMode": "temporary-snapshot"
+  },
+  "firmware": {
+    "mode": "uefi",
+    "codeReadOnly": true
+  },
+  "networks": [
+    {
+      "role": "lan",
+      "backend": "user",
+      "restrict": true,
+      "ipv4Network": "192.168.1.0/24",
+      "hostAddress": "192.168.1.2",
+      "model": "virtio-net-pci",
+      "mac": "52:54:00:60:02:01",
+      "hostForwardings": []
+    },
+    {
+      "role": "wan",
+      "backend": "user",
+      "restrict": true,
+      "ipv4Network": "10.60.1.0/24",
+      "hostAddress": "10.60.1.2",
+      "model": "virtio-net-pci",
+      "mac": "52:54:00:60:01:01",
+      "hostForwardings": []
+    }
+  ],
+  "optionalLocalSsh": {
+    "enabledByDefault": false,
+    "bindAddress": "127.0.0.1",
+    "hostPort": 22022,
+    "guestPort": 22,
+    "guestAddress": "192.168.1.1",
+    "networkRole": "lan"
+  }
+}

@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+
+START=15
+STOP=10
+
+STATE_ROOT=/etc/elysium-test/multi-uplink-transaction
+PROBE=/usr/sbin/openwrt-multi-uplink-transaction-probe
+CONFIG_DIRECTORY=/etc/config
+
+start() {
+	mkdir -p "$STATE_ROOT"
+	"$PROBE" executor-recover "$STATE_ROOT" "$CONFIG_DIRECTORY" \
+		>"$STATE_ROOT/boot-recovery-result.json" \
+		2>"$STATE_ROOT/boot-recovery-error.log"
+}
