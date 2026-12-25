@@ -1,0 +1,31 @@
+--- a/platform/openwrt/package/elysiumd/files/chat_bili_fish.py
++++ b/platform/openwrt/package/elysiumd/files/chat_bili_fish.py
+@@ -684,6 +684,7 @@
+             status = self._diary_status(day, now)
+             if op == "diary":
+                 diary = self.diary.view(state, day, status)
++                diary["impressions"] = self._impressions(state, day, diary)
+                 if status == "ready" and self.x_database and diary["privateEnabled"] and diary["sources"]:
+                     keys = {bvid: row["recallKey"] for bvid, row in self.diary._materials(uid, day).items()
+                             if "recallKey" in row}
+@@ -816,6 +817,20 @@
+         self.active = (uid, asyncio.create_task(self._run(state, data["model"], requested,
+                                                           recall_question=data.get("recallQuestion", False))), state)
+         return {"status": "started"} if op == "tick" else self._public(state, now)
++
++    def _impressions(self, state, day, diary):
++        uid = state["uid"]
++        thoughts = self.diary._thoughts(uid, day) if diary["privateEnabled"] else {}
++        recent = {row["bvid"]: row for row in state["records"] if day_at(row["createdAt"]) == day}
++        impressions = []
++        for source in diary["sources"]:
++            bvid = source["bvid"]
++            row = recent.get(bvid) or self.store.get(uid, "video-" + bvid)
++            outcomes = {}
++            if _valid_record(row) and row["bvid"] == bvid and day_at(row["createdAt"]) == day:
++                outcomes = publishing.history(self.store, uid, row)
++            impressions.append({"bvid": bvid, "thought": thoughts.get(bvid, ""), "publications": outcomes})
++        return impressions
+ 
+     def _public(self, state, now):
+         _, next_at, error = _plan(state, now, self.model_retry)

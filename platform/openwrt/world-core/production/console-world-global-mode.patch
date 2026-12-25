@@ -1,0 +1,138 @@
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -16,7 +16,7 @@
+ import { pathEventRows } from "../services/worldPathEvents";
+ import { worldGateway as gateway } from "../services/worldGateway";
+ import { GatewayHttpError } from "../services/authGateway";
+-import { providerFailureMessage, providerRefreshErrorMessage, worldErrorMessage } from "../services/worldErrors";
++import { providerFailureMessage, providerRefreshErrorMessage, worldErrorMessage, worldGlobalModeIssueMessage } from "../services/worldErrors";
+ import { worldPreconnectDraft } from "../services/worldPreconnectDraft";
+ import { interfaceLocale, interfaceTimeZone } from "../services/interfacePreferences";
+ import { formatBytes } from "../services/storageFormat";
+@@ -75,6 +75,13 @@
+ const busy = ref(false);
+ const refreshQueued = ref(false);
+ const error = ref("");
++const pendingMode = ref<WorldProxyMode>();
++const modeError = ref("");
++const modeFeedback = computed(() => {
++  if (modeError.value) return "无法切换到全局模式。" + modeError.value;
++  const issue = status.value?.mode === "rule" && worldGlobalModeIssueMessage(status.value.globalModeIssue);
++  return issue ? "全局模式未能恢复，当前使用规则模式。" + issue : "";
++});
+ const refreshError = ref("");
+ const notice = ref("");
+ const feedback = computed(() => error.value || refreshError.value || notice.value);
+@@ -240,7 +247,7 @@
+   while (mounted && next?.id === initial.id) {
+     if (next.state === "succeeded") return { ok: true, receipt: next.receipt };
+     if (next.state === "failed") {
+-      error.value = worldErrorMessage(next.error);
++      if (!showModeIssue(next.error)) error.value = worldErrorMessage(next.error);
+       onFailure?.(next);
+       return { ok: false };
+     }
+@@ -265,7 +272,7 @@
+     return ok;
+   } catch (cause) {
+     notice.value = "";
+-    error.value = worldErrorMessage(cause);
++    if (!showModeIssue(cause)) error.value = worldErrorMessage(cause);
+     return false;
+   } finally {
+     busy.value = false;
+@@ -288,8 +295,17 @@
+   }
+ }
+
++function showModeIssue(error: unknown): boolean {
++  if (pendingMode.value !== "global") return false;
++  modeError.value = worldGlobalModeIssueMessage(error);
++  return !!modeError.value;
++}
+ async function changeMode(mode: WorldProxyMode) {
+-  if (mode !== status.value?.mode) await action({ action: "mode", mode }, "已切换代理模式");
++  if (!writable.value || mode === status.value?.mode) return;
++  modeError.value = "";
++  pendingMode.value = mode;
++  try { await action({ action: "mode", mode }, "已切换代理模式"); }
++  finally { pendingMode.value = undefined; }
+ }
+
+ async function selectNode(group: string, target: string) {
+@@ -663,11 +679,14 @@
+           </OsGlass>
+           <OsGlass class="card world-home-card">
+             <h2>代理模式</h2>
+-            <div class="world-modes">
+-              <ActionButton v-for="mode in modes" :key="mode.value" plain class="world-tile world-choice"
+-                :aria-pressed="status?.mode === mode.value" :disabled="!writable || !running" :action="() => changeMode(mode.value)">
+-                <strong>{{ mode.label }}</strong><span class="world-choice-dot"></span>
+-              </ActionButton>
++            <p id="world-mode-feedback" class="world-mode-feedback" role="status">{{ modeFeedback }}</p>
++            <div class="world-modes" role="group" aria-label="代理模式">
++              <button v-for="mode in modes" :key="mode.value" class="world-tile world-choice" type="button"
++                :aria-pressed="running && status?.mode === mode.value" :aria-describedby="mode.value === 'global' && modeFeedback ? 'world-mode-feedback' : undefined"
++                :aria-busy="pendingMode === mode.value || undefined" :aria-disabled="!writable || undefined"
++                :disabled="!canWrite || !running" @click="changeMode(mode.value)">
++                <strong>{{ mode.label }}</strong><span class="world-choice-dot" aria-hidden="true"></span>
++              </button>
+             </div>
+           </OsGlass>
+         </div>
+--- a/apps/console/src/services/worldErrors.ts
++++ b/apps/console/src/services/worldErrors.ts
+@@ -19,8 +19,24 @@
+   return (Object.hasOwn(reasons, code) ? reasons[code] : "节点列表更新未完成") + "，原配置继续使用";
+ }
+
++export function worldGlobalModeIssueMessage(error: unknown): string {
++  const code = error instanceof GatewayHttpError ? error.code : error;
++  switch (code) {
++    case "world_global_outbound_required":
++      return "当前配置未选定全局出口。请在控制面板选择可用的代理节点。";
++    case "world_global_outbound_ambiguous":
++      return "当前配置有多条落地线路。请在配置中用「全部」策略组选定一条代理线路。";
++    case "world_global_outbound_unusable":
++      return "选定的全局出口无法代理。请在控制面板选择其他代理节点。";
++    default:
++      return "";
++  }
++}
++
+ export function worldErrorMessage(error: unknown): string {
+   const code = error instanceof GatewayHttpError ? error.code : typeof error === "string" ? error : null;
++  const modeIssue = worldGlobalModeIssueMessage(code);
++  if (modeIssue) return "无法切换到全局模式。" + modeIssue;
+   const download = /^world_(download|provider|rule)_(http_unauthorized|http_forbidden|http_not_found|http_rate_limited|http_server_failed|http_rejected|tls_failed|timeout|connect_failed|tool_unavailable|too_large|empty)$/.exec(code ?? "");
+   if (download) {
+     const stage = download[1] === "provider" ? "配置中的节点来源下载" : download[1] === "rule" ? "配置中的规则资源下载" : "订阅下载";
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -48,6 +48,8 @@
+ .world-card-title > .pill { min-height: 36px; min-width: 112px; margin-block: -4px 0; }
+ .world-card-title > div { min-width: 0; }
+ .world-feedback { margin: -8px 0 16px; color: var(--os-text); }
++.world-mode-feedback { margin: 0; color: var(--os-text); }
++.world-mode-feedback:not(:empty) { margin-top: 12px; }
+ .world-empty { padding-block: 16px; color: var(--os-muted); }
+ .world-tile {
+   background: var(--world-tile-fill); color: var(--os-text); border: 1px solid var(--os-divider);
+--- a/packages/contracts/src/world.ts
++++ b/packages/contracts/src/world.ts
+@@ -9,6 +9,7 @@
+   source?: string | null;
+   revision?: string | null;
+   mode: WorldProxyMode;
++  globalModeIssue?: string | null;
+   error?: string | null;
+   diagnostics?: WorldDiagnostics | null;
+   diagnosticNodeLabels?: Record<string, string> | null;
+@@ -268,6 +269,7 @@
+       && Object.keys(value.diagnosticNodeLabels).length <= 128
+       && Object.entries(value.diagnosticNodeLabels).every(([id,label]) => nodeId(id) && text(label,128)
+         && /^[\p{L}\p{N}\p{Regional_Indicator} _|·-]+$/u.test(label))))
++    && (value.globalModeIssue == null || typeof value.globalModeIssue === "string")
+     && (value.error === undefined || value.error === null || text(value.error, 512));
+ }
+ function isWorldDiagnostics(value: unknown): value is WorldDiagnostics {

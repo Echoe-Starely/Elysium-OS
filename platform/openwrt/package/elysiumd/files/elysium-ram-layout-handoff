@@ -1,0 +1,62 @@
+#!/bin/sh
+set -eu
+umask 077
+
+session=/tmp/elysium-ram-layout
+export PATH="$session/payload/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+cd "$session"
+exec >"$session/handoff.log" 2>&1
+trap 'status=$?; if [ "$status" -ne 0 ]; then cat "$session/handoff.log" > /dev/console; while :; do sleep 60; done; fi' EXIT
+echo "ELYSIUM_RAM_HANDOFF_START"
+
+fail() {
+	echo "RAM maintenance refused: $*"
+	printf '%s\n' '{"status":"RAM_PREFLIGHT_REFUSED","physicalWrites":false}' > "$session/result.json"
+	exit 2
+}
+
+[ "$(/bin/busybox id -u)" = 0 ] || fail 'local root required'
+[ -f "$session/session.json" ] || fail 'missing session'
+[ -f "$session/SHA256SUMS" ] || fail 'missing runtime digest inventory'
+sha256sum -c "$session/SHA256SUMS" || fail 'runtime file digest differs'
+
+# stage2 may have detached a read-only root after pivoting. Reject any remaining
+# block-backed mount, including Data and Docker bind mounts, before any worker.
+awk '$2 == "/" { if ($3 != "tmpfs" && $3 != "rootfs") exit 1; found=1 } END { if (!found) exit 1 }' /proc/mounts || fail 'root is not RAM backed'
+while read -r device mountpoint kind options rest; do
+	case "$device" in
+		/dev/*) fail "block device remains mounted at $mountpoint" ;;
+	esac
+done < /proc/mounts
+
+interface=$("$session/payload/bin/python3" -c 'import json; s=json.load(open("/tmp/elysium-ram-layout/session.json")); n=s["lanInterface"]; assert n and len(n)<=15 and all(c.isalnum() or c in "_-" for c in n); print(n)')
+[ -d "/sys/class/net/$interface" ] || fail 'LAN interface disappeared'
+ip link set dev "$interface" up
+ip -4 address replace 10.0.11.11/24 dev "$interface"
+
+"$session/payload/bin/python3" -c 'import fcntl, hashlib, json, os, pathlib, shutil, socket, ssl, struct, subprocess, uuid, zlib; print("private Python modules loaded", ssl.OPENSSL_VERSION)' || fail 'private Python runtime incomplete'
+for tool in debugfs dumpe2fs e2fsck; do
+	"$session/payload/bin/$tool" -V || fail "private $tool failed"
+done
+tune_version=$("$session/payload/bin/tune2fs" 2>&1) || true
+printf '%s\n' "$tune_version" | grep '^tune2fs [0-9]' >/dev/null || fail 'private tune2fs failed'
+echo "ELYSIUM_RAM_PREFLIGHT_PASS"
+
+mode=$("$session/payload/bin/python3" -c 'import json; print(json.load(open("/tmp/elysium-ram-layout/session.json"))["mode"])')
+case "$mode" in
+	probe)
+		if [ -x "$session/payload/worker" ]; then
+			"$session/payload/worker" --session "$session/session.json"
+		else
+			"$session/payload/bin/python3" -c 'import json, pathlib; pathlib.Path("/tmp/elysium-ram-layout/result.json").write_text(json.dumps({"status":"RAM_HANDOFF_PROBE_PASS","root":"RAM","blockMounts":0,"privateRuntimeVerified":True,"physicalWrites":False})+"\n")'
+		fi
+		echo "ELYSIUM_RAM_PROBE_PASS"
+		# The probe remains available for host inspection until an explicit reboot.
+		"$session/payload/bin/python3" "$session/payload/probe_server.py"
+		;;
+	fixture)
+		[ -x "$session/payload/worker" ] || fail 'missing fixture worker'
+		"$session/payload/worker" --session "$session/session.json"
+		;;
+	*) fail 'production migration is not enabled' ;;
+esac

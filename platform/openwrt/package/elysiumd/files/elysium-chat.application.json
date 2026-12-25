@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "elysium.chat",
+  "name": "Elysium Chat",
+  "version": "0.1.0",
+  "package": "elysiumd",
+  "runtime": "systemService",
+  "services": ["elysium-chat", "elysiumd"],
+  "requestedCapabilities": ["system.read", "system.update.write"]
+}

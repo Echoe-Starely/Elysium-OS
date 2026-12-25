@@ -1,0 +1,14 @@
+--- a/src/lib/vterm_action.cpp
++++ b/src/lib/vterm_action.cpp
+@@ -533,5 +533,11 @@
+ 		case 49:
+ 			char_attr.bcolor = cur_bcolor;
+ 			break;
++		case 90 ... 97:
++			char_attr.fcolor = 8 + param[n] - 90;
++			break;
++		case 100 ... 107:
++			char_attr.bcolor = 8 + param[n] - 100;
++			break;
+ 		default :
+ 			break;

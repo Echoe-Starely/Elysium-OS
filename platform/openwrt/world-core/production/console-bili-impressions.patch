@@ -1,0 +1,142 @@
+--- a/apps/console/src/components/ChatBiliDay.vue
++++ b/apps/console/src/components/ChatBiliDay.vue
+@@ -5,13 +5,14 @@
+ import OsTabs from "./OsTabs.vue";
+ import cover from "./fish-writing-scene.webp";
+ import { ChatRequestError, createChatRequest } from "../services/chatGateway";
+-import { biliDiaryGateway, fishMessages, validFishDate, type DiaryPart, type FishDiary, type FishReady } from "../services/chatBiliFish";
++import { biliDiaryGateway, fishMessages, publicationLabels, validFishDate, type DiaryPart, type FishDiary, type FishReady } from "../services/chatBiliFish";
+ 
+ const props = defineProps<{ account?: FishReady; csrfToken?: string | null; active: boolean; biliIdle: boolean; biliError: string; diaryTime: string; disabled: boolean; retryDate: string; notice: string }>();
+ const emit = defineEmits<{ write: [date: string]; settled: [date: string]; refreshAccount: []; login: [] }>();
+ const transport = createChatRequest({ csrfTokenProvider: () => props.csrfToken ?? null });
+ const request = biliDiaryGateway(transport);
+ const tabs = [
++  { value: "impressions", label: "感想" },
+   { value: "reader", label: "写给你的日记" },
+   { value: "personal", label: "她自己的日记" },
+   { value: "conversation", label: "朋友对话" },
+@@ -140,6 +141,26 @@
+   refreshTimer = setInterval(refreshVisible, 60_000);
+ });
+ onBeforeUnmount(() => { revision++; clearInterval(refreshTimer); document.removeEventListener("visibilitychange", refreshVisible); });
++const activityKinds = [
++  { key: "comment", label: "评论" },
++  { key: "danmaku", label: "弹幕" },
++] as const;
++const impressions = computed(() => {
++  const diary = entry.value;
++  if (!diary) return [];
++  const saved = new Map(diary.impressions?.map(row => [row.bvid, row]));
++  const recent = new Map((props.account?.records ?? [])
++    .filter(row => beijingDay.format(new Date(row.createdAt * 1000)) === diary.date)
++    .map(row => [row.bvid, row]));
++  return diary.sources.map(source => {
++    const material = saved.get(source.bvid) ?? recent.get(source.bvid);
++    return { ...source, thought: diary.privateEnabled ? material?.thought : undefined,
++      activity: activityKinds.map(action => {
++        const status = material?.publications?.[action.key];
++        return { ...action, status: status ? publicationLabels[status] : "无发送记录" };
++      }) };
++  });
++});
+ const privateEnabled = computed(() => entry.value?.privateEnabled !== false && props.account?.settings.thoughts !== false);
+ const sections = computed(() => {
+   const day = entry.value;
+@@ -209,6 +230,24 @@
+         <OsTabs v-model="chapter" place-on-first-layout :items="tabs" label="当天分册" class="reading-tabs">
+           <template #rail-end>
+             <button type="button" class="pill type-trigger" aria-haspopup="dialog" aria-label="调整正文字号" @click="appearance?.showModal()">字号</button>
++          </template>
++          <template #impressions>
++            <div class="reading-content">
++              <p v-if="!impressions.length" class="day-status">这一天还没有视频阅读记录。</p>
++              <ul v-else class="impression-list">
++                <li v-for="video in impressions" :key="video.bvid">
++                  <h3><a :href="video.url" target="_blank" rel="noreferrer">{{ video.title }}</a></h3>
++                  <p v-if="video.thought" class="journal-prose">{{ video.thought }}</p>
++                  <p v-else class="impression-note">{{ privateEnabled ? "没有保存感想。" : "感想保存已关闭。" }}</p>
++                  <dl class="impression-activity">
++                    <div v-for="action in video.activity" :key="action.key">
++                      <dt>{{ action.label }}</dt>
++                      <dd>{{ action.status }}</dd>
++                    </div>
++                  </dl>
++                </li>
++              </ul>
++            </div>
+           </template>
+           <template v-for="section in sections" :key="section.key" #[section.key]>
+             <div class="reading-content">
+@@ -462,6 +501,19 @@
+   user-select: text;
+ }
+ .journal-prose p + p { margin-top: 1.1em; }
++.impression-list { list-style: none; margin: 0; padding: 0; }
++.impression-list > li + li {
++  margin-block-start: 22px;
++  padding-block-start: 20px;
++  border-block-start: 1px solid var(--journal-divider);
++}
++.impression-list h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
++.impression-list h3 a { color: var(--journal-link); text-underline-offset: .18em; }
++.impression-note { color: var(--journal-muted); font-size: 14px; }
++.impression-activity { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 9px 0 0; font-size: 13px; }
++.impression-activity div { display: flex; gap: 6px; }
++.impression-activity dt { color: var(--journal-muted); }
++.impression-activity dd { margin: 0; }
+ .reading-content ::selection { background: var(--journal-divider); color: var(--journal-ink); }
+ .fish-day .text-action {
+   min-height: 44px;
+--- a/apps/console/src/services/chatBiliFish.ts
++++ b/apps/console/src/services/chatBiliFish.ts
+@@ -61,10 +61,16 @@
+   observations: { at: number; description: string }[]; reflection: string;
+ }
+ export type DiaryStatus = "collecting" | "waiting_for_reading" | "ready";
++interface VideoImpression {
++  bvid: string;
++  thought: string;
++  publications: NonNullable<FishRecord["publications"]>;
++}
+ export interface FishDiary {
+   status: "diary"; uid: string; date: string; count: number; privateEnabled: boolean; question: string; pending?: boolean;
+   diaryStatus?: DiaryStatus;
+   sources: { bvid: string; page: 1; title: string; url: string }[];
++  impressions?: VideoImpression[];
+   recalled?: FishRecollection[];
+   summary: DiaryPart | null; publicDiary: DiaryPart | null; privateDiary: DiaryPart | null; reply: DiaryPart | null;
+ }
+@@ -239,6 +245,16 @@
+         row.page !== 1 || row.url !== `https://www.bilibili.com/video/${row.bvid}/?p=1` || !text(row.title, 240) || !row.title.trim()) return false;
+     sourceIds.add(row.bvid);
+   }
++  if (value.impressions !== undefined) {
++    if (!Array.isArray(value.impressions) || value.impressions.length !== sourceIds.size) return false;
++    const seen = new Set<string>();
++    for (const row of value.impressions) {
++      if (!object(row) || typeof row.bvid !== "string" || !sourceIds.has(row.bvid) || seen.has(row.bvid) ||
++          !text(row.thought, 400) || (!value.privateEnabled && row.thought !== "") ||
++          !validPublications(row.publications)) return false;
++      seen.add(row.bvid);
++    }
++  }
+   if (value.recalled !== undefined) {
+     const seen = new Set<string>();
+     if (!Array.isArray(value.recalled) || value.recalled.length > 20) return false;
+@@ -256,10 +272,12 @@
+     part === null || (object(part) && diaryProse(part.text, max) && Array.isArray(part.refs) && part.refs.length >= 1 &&
+       part.refs.length <= 8 && new Set(part.refs).size === part.refs.length && part.refs.every(ref => sourceIds.has(ref))));
+ }
++function validPublications(value: unknown): boolean {
++  return object(value) && Object.entries(value).every(([kind, status]) =>
++    (kind === "comment" || kind === "danmaku") && typeof status === "string" && Object.hasOwn(publicationLabels, status));
++}
+ function validRecord(x: unknown): x is FishRecord {
+-  if (object(x) && x.publications !== undefined &&
+-      (!object(x.publications) || !Object.entries(x.publications).every(([kind, status]) =>
+-        (kind === "comment" || kind === "danmaku") && typeof status === "string" && Object.hasOwn(publicationLabels, status)))) return false;
++  if (object(x) && x.publications !== undefined && !validPublications(x.publications)) return false;
+   if (!object(x) || typeof x.bvid !== "string" || !/^BV[A-Za-z0-9]{10}$/.test(x.bvid) || x.page !== 1 ||
+       x.url !== `https://www.bilibili.com/video/${x.bvid}/?p=1` || !text(x.title, 240) || !x.title.trim() ||
+       typeof x.createdAt !== "number" || !Number.isSafeInteger(x.createdAt) || x.createdAt < 0 ||

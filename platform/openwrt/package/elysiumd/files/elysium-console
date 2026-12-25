@@ -1,0 +1,53 @@
+#!/bin/sh
+# Small static terminal logo; no service, network access or system writes.
+plain=0
+case "${1:-}" in
+    ''|--welcome) ;;
+    --plain) plain=1 ;;
+    --artwork) artwork=1 ;;
+    *) printf 'Usage: elysium-console [--plain|--welcome|--artwork]\n' >&2; exit 2 ;;
+esac
+[ "$#" -le 1 ] || exit 2
+
+if [ "${artwork:-0}" -ne 1 ]; then
+    accent= reset=
+    if [ "$plain" -eq 0 ] && [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+        case "${TERM:-dumb}" in
+            linux|xterm*|screen*|tmux*|rxvt*|vt100*) accent=$(printf '\033[33m'); reset=$(printf '\033[0m') ;;
+        esac
+    fi
+    printf '\n%s     /\\_/\\\n    ( o.o )%s   Elysium OS\n%s     > ^ <___\n    /|___|__/%s  Your network. Your space.\n\n' "$accent" "$reset" "$accent" "$reset"
+    exit 0
+fi
+
+columns=80
+if [ -t 1 ]; then
+    dimensions=$(stty size 2>/dev/null)
+    candidate=${dimensions##* }
+    case "$candidate" in
+        ''|*[!0-9]*) ;;
+        *) [ "$candidate" -gt 0 ] && columns=$candidate ;;
+    esac
+fi
+
+if [ "$columns" -ge 149 ]; then
+    layout=wide
+elif [ "$columns" -ge 48 ]; then
+    layout=compact
+else
+    printf '\nElysium OS\n\n'
+    exit 0
+fi
+
+format=txt
+if [ "$plain" -eq 0 ] && [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    case "${TERM:-dumb}" in
+        linux|xterm*|screen*|tmux*|rxvt*|vt100*) format=ansi ;;
+    esac
+fi
+
+asset=/usr/share/elysium/terminal/banner-$layout.$format
+[ -r "$asset" ] || exit 1
+printf '\n'
+cat "$asset" || exit 1
+printf '\n'

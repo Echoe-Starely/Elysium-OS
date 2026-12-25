@@ -1,0 +1,172 @@
+#!/bin/sh
+# Install the verified distribution into a private native application directory.
+set -eu
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+files=/usr/lib/elysium-chat
+state=/var/run/elysium-chat-state
+app=/mnt/elysium-data/applications/elysium.chat
+# The working directory is pinned to the verified application directory before
+# using these paths, including during downloads and atomic publication.
+data=./qq-runtime
+cache=./components
+root="$data/native-r1206"
+stage="$data/.native-stage"
+record="$files/component.json"
+mode=${1:-requested}
+case "$mode" in requested|cached|data-identity|current-identity) ;; *) exit 2 ;; esac
+directory_identity() {
+    # Open the directory itself. The kernel reports both the mount instance
+    # and inode even when a mountpoint reuses the same backing block device.
+    awk '
+        $1 == "mnt_id:" && $2 ~ /^[0-9]+$/ { mount_id=$2 }
+        $1 == "ino:" && $2 ~ /^[0-9]+$/ { inode=$2 }
+        END { if (!mount_id || !inode) exit 1; print mount_id ":" inode }
+    ' /proc/self/fdinfo/6 6<"$1"
+}
+if [ "$mode" = current-identity ]; then directory_identity .; exit; fi
+data_identity() {
+    local before after result attempt=0
+    while :; do
+        # The CLI checks the installed device, mount flags, catalogue and
+        # ownership. A directory on the system partition is never a fallback.
+        if awk '$5 == "/mnt/elysium-data" { found=1 } END { exit !found }' /proc/self/mountinfo; then
+            before=$(directory_identity "$app" 2>/dev/null) || before=
+            if result=$(/usr/sbin/elysiumd --application-data-directory elysium.chat 2>&1); then
+                [ "$result" = "$app" ] || return 1
+                after=$(directory_identity "$app") || return 1
+                if [ "$before" = "$after" ]; then printf '%s\n' "$after"; return 0; fi
+                # The CLI may have created the directory on first use. Verify
+                # that same inode before releasing its identity to a caller.
+                [ -z "$before" ] && [ "$attempt" -lt 8 ] || return 1
+                attempt=$((attempt + 1))
+                continue
+            fi
+            case "$result" in *'(os error 11)') ;; *) return 1 ;; esac
+        fi
+        [ "$attempt" -lt 8 ] || return 1
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+}
+if [ "$mode" = data-identity ]; then data_identity; exit; fi
+directory() {
+    [ ! -L "$1" ] && mkdir -p -m 0700 "$1" && [ -d "$1" ] && [ ! -L "$1" ]
+}
+fail() {
+    # Exit status belongs to this invocation even when another preheater is
+    # waiting on the same lock. A shared error file could be cleared by it.
+    case "$1" in
+        dataUnavailable) logger -t elysium-chat "dataUnavailable stage=${2:-componentStorage}" || :; exit 10 ;;
+        componentInvalid) exit 11 ;;
+        componentMissing) exit 12 ;;
+        imageUnavailable) exit 13 ;;
+        storageFull) exit 14 ;;
+        *) exit 1 ;;
+    esac
+}
+directory "$state"
+exec 7>"$state/native-install.lock"
+flock -x 7
+identity=$(data_identity) && cd -P "$app" && [ "$(directory_identity .)" = "$identity" ] || fail dataUnavailable appDirectory
+directory "$data" && directory "$cache" || fail dataUnavailable
+digest=$(jsonfilter -i "$record" -e '@.sha256')
+bytes=$(jsonfilter -i "$record" -e '@.bytes')
+file=$(jsonfilter -i "$record" -e '@.filename')
+[ "$file" = qq-linux-amd64-045cb917c7d6.tar ] &&
+    [ "$digest" = 61f10969c654ddefd0b2ddd991f0dd12db15ed3dca787a1974d30cbe1b7c5b7f ] || fail componentInvalid
+# Runtime and login adapter have independent receipts. A login fix never
+# requires deleting or reinstalling an already verified runtime or QQ data.
+patch=$(sha256sum "$files/patch-login.py" | cut -d' ' -f1)
+stamp="native-v1:$digest"
+installed_r1206="r1206:$digest:79ec5ca69c678e698a54cf6759c94e0d51f16f214e58d07d518d140d0b1bfa00"
+prepare_login() {
+    local target="$data/native-login-v7" staging="$data/.native-login-stage"
+    local receipt="v7:$digest:$patch"
+    if [ ! -L "$target" ] && [ -f "$target/.ready" ] && [ ! -L "$target/.ready" ] &&
+       [ "$(cat "$target/.ready")" = "$receipt" ] && [ -f "$target/napcat.mjs" ] &&
+       [ -L "$target/etc/resolv.conf" ]; then return 0; fi
+    [ ! -L "$target" ] && [ ! -L "$staging" ] || fail componentInvalid
+    rm -rf "$staging"
+    mkdir -m 0700 "$staging" || fail dataUnavailable
+    "$files/native-jail" patch-login || fail componentInvalid
+    printf '%s\n' "$receipt" > "$staging/.ready"
+    chmod 0755 "$staging"
+    sync
+    # Each released adapter uses its own directory. Only an incomplete
+    # unpublished stage can exist after interruption before this rename.
+    [ ! -e "$target" ] || fail componentInvalid
+    mv "$staging" "$target" || fail dataUnavailable
+    sync
+}
+if [ ! -L "$root" ] && [ ! -L "$root/.elysium-ready" ] && [ -f "$root/.elysium-ready" ]; then
+    current=$(cat "$root/.elysium-ready")
+    case "$current" in
+        "$stamp"|"$installed_r1206") prepare_login; exit 0 ;;
+        *) fail componentInvalid ;;
+    esac
+fi
+archive="$cache/$file"
+inbox="/mnt/elysium-data/files/$file"
+[ ! -L "$archive" ] || fail componentInvalid
+if [ "$mode" = cached ] && [ ! -f "$archive" ] && [ ! -f "$inbox" ]; then exit 0; fi
+free=$(df -Pk "$data" | tail -1 | awk '{print $4}')
+case "$free" in ''|*[!0-9]*) fail dataUnavailable ;; esac
+need=2621440
+[ -f "$archive" ] || need=$((need+(bytes+1023)/1024))
+[ "$free" -ge "$need" ] || fail storageFull
+if [ ! -f "$archive" ]; then
+    part="$cache/native-download.partial"
+    rm -f "$part"
+    if [ ! -L "$inbox" ] && [ -f "$inbox" ]; then
+        [ "$(wc -c < "$inbox")" -eq "$bytes" ] || fail componentInvalid
+        head -c "$bytes" "$inbox" > "$part" || fail dataUnavailable
+    else
+        channel=/etc/elysium/update/channel.json
+        base=$(jsonfilter -i "$channel" -e '@.baseUrl') || fail componentMissing
+        case "$base" in https://*) ;; *) fail componentMissing ;; esac
+        curl --disable --fail --silent --show-error --proto '=https' --location --proto-redir '=https' \
+            --max-redirs 3 --connect-timeout 15 --max-time 1800 --max-filesize "$bytes" \
+            -o "$part" -- "${base%/}/components/$file" || fail imageUnavailable
+    fi
+    archive="$part"
+fi
+if [ "$(wc -c < "$archive")" -ne "$bytes" ] ||
+    [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$digest" ]; then
+    fail componentInvalid
+fi
+if [ "$archive" != "$cache/$file" ]; then mv -f "$archive" "$cache/$file"; archive="$cache/$file"; fi
+if [ -e "$root" ] || [ -L "$root" ]; then
+    # A published directory is only ever produced by the atomic move below.
+    # Never delete a runtime that could still be serving another session.
+    fail componentInvalid
+fi
+# Only the fixed staging tree belongs to this installer. QQ's profile, chat
+# history, persona and rules are siblings outside its cleanup boundary.
+[ ! -L "$stage" ] || fail dataUnavailable
+rm -rf "$stage"
+mkdir -m 0700 "$stage" "$stage/root" "$stage/root/.bootstrap"
+trap 'rm -rf "$stage"' EXIT
+# The eight inputs are pinned by the digest above. The package has no whiteouts.
+# Extract the outer archive once. Only the six layers containing runtime
+# files or QQ startup code are needed; application deployment templates are omitted.
+tar -xf "$archive" -C "$stage" || fail componentInvalid
+for blob in \
+    6414378b647780fee8fd903ddb9541d134a1947ce092d08bdeb23a54cb3684ac \
+    490f82e472ca8db02fef02d020d6cadeb58dea37642c5d42814fa9819fe58eb6 \
+    c8fb03e4b66dff876ecd8bfb4ea9871779318f66519a8c1e5d9376d5bc7bab66 \
+    52e2fe7f4983ddfa6dd6ef876e188fa8d3d11feabb5d6b2a4f38123ef37adfcb \
+    c190a9c5e86a04c473bf596177eb0862fbb54da390004320f90c40ec0d212eb7 \
+    bcfec8c010dcbc0e122f87176a9bce19e9eacdd8d577c4c057b429e48d18c861
+do
+    "$files/native-jail" unpack < "$stage/blobs/sha256/$blob" || fail componentInvalid
+    rm -f "$stage/blobs/sha256/$blob"
+done
+mkdir -p "$stage/root/usr/lib/elysium-chat"
+"$files/native-jail" seal || fail componentInvalid
+chmod 0755 "$stage/root"
+printf '%s\n' "$stamp" > "$stage/root/.elysium-ready"
+sync
+mv "$stage/root" "$root" || fail dataUnavailable
+sync
+prepare_login

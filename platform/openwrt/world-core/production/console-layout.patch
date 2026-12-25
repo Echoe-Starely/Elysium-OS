@@ -1,0 +1,167 @@
+diff --git a/apps/console/src/components/WorldGroupCard.vue b/apps/console/src/components/WorldGroupCard.vue
+--- a/apps/console/src/components/WorldGroupCard.vue
++++ b/apps/console/src/components/WorldGroupCard.vue
+@@ -155,6 +155,10 @@
+   if (!sample.hops?.length) return "测量线路未记录";
+   if (sample.hops.length === 2) return "前置 " + sample.hops[0] + " → 落地 " + sample.hops[1];
+   return sample.hops[0] === "DIRECT" ? "直连" : "单前置 " + sample.hops[0];
++}
++function showRoute(member: WorldNativeTarget) {
++  const hops = results.value.get(member.name)?.sample.hops;
++  return hops?.length && (hops.length > 1 || hops[0] !== member.name) && !measuring.value.has(member.name);
+ }
+ const eligible = computed(() => props.group.all.filter(member => member.status !== "unavailable"));
+ async function measure(members: WorldNativeTarget[]) {
+@@ -223,9 +227,9 @@
+     <small v-if="measuring.size || message" class="world-measure-status" role="status">{{ measuring.size ? (activeTargets.size ? '正在测量 ' : '等待测量 ') + completed + '/' + total : message }}</small>
+     <div :id="membersId" ref="memberPanel" class="world-group-members-panel" :data-animating="animating || undefined" :inert="!open || undefined">
+       <div v-if="renderMembers" ref="memberList" class="world-group-members-list">
+-        <div class="world-native-members" role="group" tabindex="0" :aria-label="group.name + '成员'">
++        <div class="world-native-members" role="group" :aria-label="group.name + '成员'">
+           <div v-for="member in group.all" :key="member.name" class="world-native-member" :data-selected="member.name === group.now"
+-            :data-has-sample="!!results.get(member.name) || undefined"
++            :data-has-delay="!!latency(member) || undefined"
+             :data-pending="pendingSelection === member.name || undefined" :title="[member.name, member.type, capabilityReason(member)].filter(Boolean).join(' · ')">
+             <ActionButton plain class="world-member-select" :aria-pressed="member.name === group.now" :aria-busy="pendingSelection === member.name"
+               :disabled="!writable || !!pendingSelection || group.type !== 'Selector' || member.supported === false" :action="() => select(group.name, member.name)">
+@@ -234,12 +238,12 @@
+               <small v-else-if="capabilityReason(member)" class="world-member-note">{{ capabilityReason(member) }}</small>
+               <small v-else>{{ member.type || '节点' }}{{ member.udp ? ' / UDP' : '' }}</small>
+             </ActionButton>
+-            <ActionButton v-if="!capabilityReason(member) && pendingSelection !== member.name" plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), reuseLabel(member), measuredRoute(member), probeHelp].filter(Boolean).join('。')" :title="probeHelp"
++            <ActionButton v-if="!capabilityReason(member) && pendingSelection !== member.name" plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), reuseLabel(member), measuredRoute(member), probeHelp].filter(Boolean).join('。')" :title="[measuredRoute(member), probeHelp].filter(Boolean).join('。')"
+               :disabled="!writable || probesPaused || !!measuring.size || member.status === 'unavailable'" :action="() => measure([member])">
+               <template v-if="latency(member)"><span>{{ latency(member) }}</span><span v-if="reuseLabel(member)">{{ reuseLabel(member) }}</span></template>
+               <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M1 11h4l3-8 4 15 3-8h4"/></svg>
+             </ActionButton>
+-            <small v-if="measuredRoute(member)" class="world-measured-route">{{ measuredRoute(member) }}</small>
++            <small v-if="showRoute(member)" class="world-measured-route">{{ measuredRoute(member) }}</small>
+           </div>
+         </div>
+       </div>
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -679,16 +679,13 @@
+       <template #dashboard>
+         <PageHeading class="world-dashboard-heading"><h1>控制面板</h1>
+-          <div class="world-runtime-actions">
+-            <ActionButton glass :action="refresh" :disabled="loading || busy">刷新</ActionButton>
+-            <OsSelect label="当前配置" :model-value="selectedProfile" :options="profileOptions"
+-              :disabled="busy || !profiles.length || (running && !writable)" @update:model-value="selectProfile" />
+-          </div>
++          <OsSelect label="当前配置" :model-value="selectedProfile" :options="profileOptions"
++            :disabled="busy || !profiles.length || (running && !writable)" @update:model-value="selectProfile" />
+           <small v-if="running && dashboard">测速向 gstatic 发送两次 HTTPS 小请求。首次包含建连，复用在同一条连接上测量。“历史”保留之前线路的结果。</small>
+         </PageHeading>
+         <p v-if="feedback" class="world-feedback" role="status">{{ feedback }}</p>
+         <OsGlass v-if="!running || !dashboard" class="card world-empty-state">
+           <h2>{{ !status ? "代理内核状态待检测" : running ? "正在读取 World 内核状态" : "代理内核未启动" }}</h2>
+-          <p>{{ !status || running ? "刷新后会显示真实策略组、节点和延迟。" : status.enabled ? "请查看 World 日志。需要恢复普通上网时，可在 World 主页关闭总开关。" : "先在订阅页导入配置，再启用。" }}</p>
++          <p v-if="status && !running">{{ status.enabled ? "请查看 World 日志。需要恢复普通上网时，可在 World 主页关闭总开关。" : "先在订阅页导入配置，再启用。" }}</p>
+         </OsGlass>
+         <div v-else ref="groupGrid" class="world-native-dashboard">
+           <div v-for="group in dashboard.groups" :key="JSON.stringify([dashboard.profile, dashboard.revision, group.name])" class="world-group-slot">
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -223,9 +223,18 @@
+ .world-source-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 46px; padding: 7px 11px; }
+ .world-source-item strong { min-width: 0; overflow-wrap: anywhere; }
+ .world-source-item .world-chip { flex: none; padding-inline: 9px; }
+-.world-view .world-dashboard-heading { display: grid; align-content: start; justify-content: start; gap: 10px; padding-bottom: 16px; }
+-.world-dashboard-heading .world-runtime-actions { display: flex; align-items: flex-end; flex-wrap: nowrap; max-width: 100%; gap: 12px; }
+-.world-runtime-actions .os-select { width: min(220px, 52vw); min-width: 0; }
++.world-view .page-heading.world-dashboard-heading {
++  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center;
++  min-height: 0; gap: 6px 12px; padding-block: 12px;
++}
++.world-dashboard-heading h1 { margin: 0; }
++.world-dashboard-heading > small { grid-column: 1 / -1; color: var(--os-muted); line-height: 1.4; }
++.world-dashboard-heading .os-select {
++  justify-self: end; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px;
++  width: clamp(180px, 22vw, 270px); min-width: 0; max-width: 100%;
++}
++.world-dashboard-heading .os-select__label { margin: 0; }
++.world-dashboard-heading .os-select__value > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .world-empty-state, .world-rule-panel { min-height: 260px; }
+ .world-native-dashboard {
+   --world-group-columns: 1;
+@@ -265,31 +274,15 @@
+ .world-native-group svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+ .world-measure-status { display: block; margin-top: 6px; }
+ .world-group-members-panel[data-animating] { overflow: clip; }
+-.world-group-members-list { padding-block: 12px 4px; }
++.world-group-members-list { padding-top: 8px; }
+ .world-native-members {
+-  --world-member-height: 66px;
+-  --world-member-rows: 7;
+-  --world-member-gap: 6px;
+-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 152px), 1fr));
+-  grid-auto-rows: minmax(var(--world-member-height), auto); align-content: start; gap: var(--world-member-gap);
+-  max-block-size: calc((var(--world-member-height) + var(--world-member-gap)) * var(--world-member-rows) - var(--world-member-gap) + 4px);
+-  overflow-y: auto; scrollbar-width: none; padding: 2px;
+-}
+-@media (hover: hover) and (pointer: fine) {
+-  .world-native-group:not(:focus-within) .world-native-members { overflow-y: hidden; }
+-}
+-.world-native-members::-webkit-scrollbar { display: none; }
+-.world-native-members:focus-visible { outline: 2px solid var(--world-accent); outline-offset: 2px; border-radius: 13px; }
+-@media (max-width: 760px), (max-height: 800px) {
+-  .world-native-members { --world-member-rows: 5; }
+-}
+-@media (max-height: 540px) {
+-  .world-native-members { --world-member-rows: 4; }
++  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 138px), 1fr));
++  align-content: start; gap: 5px; padding: 2px;
+ }
+ .world-native-member {
+-  position: relative; min-width: 0; padding: 0; display: grid; text-align: start;
+-  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr;
+-  color: var(--os-text); border: 1px solid var(--os-divider); border-radius: 13px; background: var(--world-tile-fill);
++  min-width: 0; display: grid; align-content: start; text-align: start;
++  grid-template-columns: minmax(0, 1fr) auto;
++  color: var(--os-text); border: 1px solid var(--os-divider); border-radius: 10px; background: var(--world-tile-fill);
+ }
+ .world-native-member:hover:has(.world-member-select:not(:disabled)) {
+   border-color: var(--world-selection-edge);
+@@ -298,20 +291,27 @@
+ .world-native-member[data-selected=true] {
+   color: var(--world-accent); border-color: var(--world-selection-edge); background: var(--world-selected);
+ }
+-.world-native-member strong { grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+-.world-native-member small { color: var(--os-muted); }
++.world-native-member strong { grid-column: 1 / -1; min-width: 0; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
++.world-native-member small { color: var(--os-muted); font-size: 12px; line-height: 1.3; }
+ .world-native-member .world-member-select {
+-  grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid;
+-  align-items: center; column-gap: 4px; padding: 7px 8px 6px 10px; min-width: 0; border: 0; text-align: start; color: inherit; background: transparent; cursor: pointer;
+-}
+-.world-member-select small { grid-area: 2 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++  grid-area: 1 / 1 / 3 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid;
++  align-items: center; gap: 1px 4px; padding: 5px 7px; min-width: 0; min-height: 44px;
++  border: 0; border-radius: inherit; text-align: start; color: inherit; background: transparent; cursor: pointer;
++}
++.world-member-select small { grid-area: 2 / 1; overflow-wrap: anywhere; }
+ .world-member-select .world-member-note { grid-column: 1 / -1; }
+-.world-native-member[data-has-sample] { grid-template-rows: auto auto auto auto; align-content: start; }
+-.world-native-member[data-has-sample] .world-member-select { grid-row: 1 / 3; }
+-.world-native-member[data-has-sample] .world-member-select small { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+-.world-native-member[data-has-sample] .world-node-delay { grid-area: 3 / 1 / 4 / -1; justify-self: start; flex-wrap: wrap; justify-content: start; column-gap: 8px; margin: 0 6px 2px; border-radius: 6px; max-width: calc(100% - 12px); }
+-.world-measured-route { grid-area: 4 / 1 / 5 / -1; padding: 1px 10px 5px; overflow-wrap: anywhere; font-size: 11px; }
+-.world-node-delay { grid-area: 2 / 2; place-self: end; z-index: 1; margin: 0 4px 3px 0; min-width: 28px; min-height: 24px; padding-inline: 5px; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
++.world-node-delay {
++  grid-area: 2 / 2; place-self: end; z-index: 1; margin: 0 3px 2px 0;
++  min-width: 24px; min-height: 24px; padding: 2px 4px; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums;
++}
++.world-native-member[data-has-delay] .world-member-select { padding-bottom: 2px; }
++.world-native-member[data-has-delay] .world-member-select small { grid-column: 1 / -1; }
++.world-native-member[data-has-delay] .world-node-delay {
++  grid-area: 3 / 1 / 4 / -1; justify-self: stretch; justify-content: start; flex-wrap: wrap; column-gap: 6px;
++  margin: 0 5px 3px; padding: 2px 3px; border-radius: 5px;
++}
++.world-node-delay span { white-space: nowrap; }
++.world-measured-route { grid-column: 1 / -1; padding: 0 7px 4px; overflow-wrap: anywhere; }
+ .world-rule-search { max-width: 280px; }
+ .world-rule-table { display: grid; gap: 8px; margin-top: 18px; }
+ .world-rule-row {

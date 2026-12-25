@@ -1,0 +1,9 @@
+{
+  "filename": "qq-linux-amd64-045cb917c7d6.tar",
+  "bytes": 612136960,
+  "sha256": "61f10969c654ddefd0b2ddd991f0dd12db15ed3dca787a1974d30cbe1b7c5b7f",
+  "sourceIndex": "sha256:b101b8968cc31ae428ec0f8e117386e4ced7773b2d8226ed9f7ddfcec55f1b7e",
+  "platformManifest": "sha256:69c5ca84ec226d658d0d5cd19997c6c89169da3206faa2948c2dc67d669b6406",
+  "imageId": "sha256:045cb917c7d6f0147447eb272902a153f51e8cbdb1dc0e6df270ebd4253b4337",
+  "installFreeKiB": 2621440
+}

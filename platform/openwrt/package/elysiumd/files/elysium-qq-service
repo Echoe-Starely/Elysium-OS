@@ -1,0 +1,183 @@
+#!/bin/sh
+# procd owns the native QQ process group and optional website helper.
+set -eu
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state=/var/run/elysium-chat-state
+ipc=/var/run/elysium-chat
+files=/usr/lib/elysium-chat
+# The isolated candidate supplies the subscription service. A newly installed
+# account has no scheduled work until its owner logs in and enables a feed.
+if [ -r "$files/chat_social_service.py" ]; then
+    : "${ELYSIUM_CHAT_SOCIAL:=1}"
+    export ELYSIUM_CHAT_SOCIAL
+fi
+launch=${1:-resume}
+case "$launch" in boot|resume) login_mode=resume ;; qr) login_mode=qr ;; *) exit 2 ;; esac
+startup="$state/startup"
+child=
+browser_child=
+cleanup() {
+	# Both independent supervisors receive their grace period concurrently.
+	[ -z "$child" ] || kill "$child" 2>/dev/null || :
+	[ -z "$browser_child" ] || kill "$browser_child" 2>/dev/null || :
+	[ -z "$child" ] || wait "$child" 2>/dev/null || :
+	[ -z "$browser_child" ] || wait "$browser_child" 2>/dev/null || :
+}
+trap cleanup EXIT
+
+directory() {
+	local path="$1" owner="$2" mode="$3"
+	[ ! -L "$path" ] && mkdir -p "$path" && [ ! -L "$path" ] && [ -d "$path" ] || return 1
+	chown "$owner" "$path" && chmod "$mode" "$path"
+}
+status() {
+	local tmp
+	tmp=$(mktemp "$state/status.XXXXXXXX") &&
+		printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$state/status"
+}
+fail() {
+	[ "$1" != dataUnavailable ] || logger -t elysium-chat "dataUnavailable stage=${2:-runtimeState}" || :
+	status "$1"
+	exit 1
+}
+boot_policy() {
+	local attempt=0 result
+	while :; do
+		if result=$(/usr/sbin/elysiumd --system-boot-status 2>&1); then
+			printf '%s' "$result" | jsonfilter -e '@.optionalContainersSuppressed'
+			return
+		fi
+		case "$result" in
+			*'boot mode not initialized'|*'(os error 2)'|*'(os error 11)') ;;
+			*) return 1 ;;
+		esac
+		[ ! -f "$state/stop-request" ] && [ "$attempt" -lt 8 ] || return 1
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+}
+has_uplink_route() {
+	# Inspect both families' kernel routes without sending probe traffic.
+	local family
+	for family in -4 -6; do
+		ip "$family" route show default 2>/dev/null | awk '
+			$1 == "default" && $0 !~ /[[:space:]]linkdown([[:space:]]|$)/ {
+				for (i = 2; i < NF; i++) if ($i == "dev" && $(i+1) != "lo") found=1
+			}
+			END { exit !found }
+		' && return 0
+	done
+	return 1
+}
+wait_boot_route() {
+	local seconds=0
+	while [ "$seconds" -lt 8 ]; do
+		[ ! -f "$state/stop-request" ] || return 1
+		[ ! -f "$state/start-now" ] || return 0
+		has_uplink_route && return 0
+		sleep 1
+		seconds=$((seconds + 1))
+	done
+	# A policy-routed or offline router can have no main-table default.
+	# Hand over to QQ's own login/reconnect handling at the deadline.
+	[ ! -f "$state/stop-request" ]
+}
+stop() {
+	trap '' TERM INT
+	exit 0
+}
+directory "$state" 0:0 0700
+trap stop TERM INT
+[ ! -L "$state/runner.lock" ] || exit 1
+exec 8>"$state/runner.lock"
+flock -n -x 8 || exit 1
+[ ! -f "$state/stop-request" ] && [ ! -f "$state/shutdown-request" ] || exit 0
+status preparing
+boot=$(boot_policy) || { [ ! -f "$state/stop-request" ] || exit 0; fail dataUnavailable bootMode; }
+case "$boot" in
+	false) ;;
+	true) fail safeMode ;;
+	*) fail dataUnavailable bootMode ;;
+esac
+app=/mnt/elysium-data/applications/elysium.chat
+identity=$("$files/native-install" data-identity) || { [ ! -f "$state/stop-request" ] || exit 0; fail dataUnavailable appDirectory; }
+cd -P "$app" && [ "$("$files/native-install" current-identity)" = "$identity" ] || fail dataUnavailable appDirectory
+[ ! -f "$state/stop-request" ] || exit 0
+data=./qq-runtime
+directory "$data" 0:0 0700 || fail dataUnavailable profile
+directory "$data/qq" 1000:1000 0700 || fail dataUnavailable profile
+directory "$data/messages" 10001:10001 0700 || fail dataUnavailable messages
+directory "$data/secrets" 0:10001 0750 || fail dataUnavailable credentials
+directory "$startup" 0:0 0700 || fail dataUnavailable runtimeState
+directory "$ipc" 0:10001 0770 || fail dataUnavailable ipc
+directory "$ipc/browser" 10003:10001 0750 || fail dataUnavailable ipc
+directory "$ipc/browser-net" 10001:10001 0750 || fail dataUnavailable ipc
+for key in web-token onebot-token website-key; do
+	path="$data/secrets/$key"
+	[ ! -L "$path" ] || fail dataUnavailable credentials
+	if [ ! -f "$path" ]; then
+		hexdump -v -n 32 -e '1/1 "%02x"' /dev/urandom > "$path.new" || fail dataUnavailable credentials
+		[ "$(wc -c < "$path.new")" -eq 64 ] || fail dataUnavailable credentials
+		chown 0:10001 "$path.new" && chmod 0440 "$path.new" && mv "$path.new" "$path" || fail dataUnavailable credentials
+	fi
+	[ "$(wc -c < "$path")" -eq 64 ] && grep -qE '^[0-9a-f]{64}$' "$path" || fail dataUnavailable credentials
+done
+status loadingComponent
+"$files/native-install" requested 8>&- &
+child=$!
+if wait "$child"; then :; else
+    result=$?; child=
+    case "$result" in
+        10) fail dataUnavailable componentStorage ;;
+        12) fail componentMissing ;;
+        13) fail imageUnavailable ;;
+        14) fail storageFull ;;
+        *) fail componentInvalid ;;
+    esac
+fi
+child=
+status starting
+if [ "$launch" = boot ]; then wait_boot_route || exit 0; fi
+TZ=$(uci -q get 'system.@system[0].timezone') || TZ=
+: "${TZ:=CST-8}"
+export TZ
+# Pass only the account already bound by the panel, never the settings file.
+bound=
+if [ ! -L ./settings.json ] && [ -f ./settings.json ]; then
+	bound=$(jsonfilter -i ./settings.json -e '@.contacts.accountId' 2>/dev/null) || bound=
+	case "$bound" in
+		''|0*|*[!0-9]*) bound= ;;
+		*) [ "${#bound}" -le 20 ] || bound= ;;
+	esac
+fi
+options=$(mktemp "$startup/options.XXXXXXXX") || fail runtimeFailed
+printf '%s\n%s\n' "$login_mode" "$bound" > "$options" && mv -f "$options" "$startup/options" || fail runtimeFailed
+for allow_recovery in 1 0; do
+    [ ! -f "$state/stop-request" ] && [ ! -f "$state/shutdown-request" ] || exit 0
+    status starting
+    rm -f "$ipc/control.sock"
+    ELYSIUM_CHAT_RESTART_ON_QR_STALL=$allow_recovery "$files/native-jail" qq 8>&- &
+    child=$!
+    attempt=0
+    until [ -S "$ipc/control.sock" ]; do
+        [ ! -f "$state/stop-request" ] && [ ! -f "$state/shutdown-request" ] || stop
+        kill -0 "$child" 2>/dev/null && [ "$attempt" -lt 30 ] || fail runtimeFailed
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    : > "$data/enabled"
+    [ ! -f "$state/stop-request" ] || { rm -f "$data/enabled"; stop; }
+    [ ! -f "$state/shutdown-request" ] || stop
+    status running
+    if [ -z "$browser_child" ]; then
+        "$files/browser-runner" </dev/null 8>&- &
+        browser_child=$!
+    fi
+    result=0
+    wait "$child" || result=$?
+    child=
+    [ ! -f "$state/stop-request" ] && [ ! -f "$state/shutdown-request" ] || exit 0
+    [ "$result" = 75 ] && [ "$allow_recovery" = 1 ] || fail runtimeFailed
+    logger -t elysium-chat 'Restarting QQ after two unanswered QR requests' || :
+done

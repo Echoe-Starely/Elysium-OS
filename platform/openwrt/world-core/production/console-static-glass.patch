@@ -1,0 +1,13 @@
+diff --git a/apps/console/src/components/WorldGroupCard.vue b/apps/console/src/components/WorldGroupCard.vue
+index 8914376..a265bd2 100644
+--- a/apps/console/src/components/WorldGroupCard.vue
++++ b/apps/console/src/components/WorldGroupCard.vue
+@@ -207,7 +207,7 @@ async function measure(members: WorldNativeTarget[]) {
+ </script>
+ 
+ <template>
+-  <OsGlass class="card world-native-group" tabindex="-1" :suspend-refraction="animating">
++  <OsGlass class="card world-native-group" tabindex="-1" :suspend-refraction="animating" disabled>
+     <div class="world-group-heading">
+       <div class="world-group-caption">
+         <h2>{{ group.name }}</h2>

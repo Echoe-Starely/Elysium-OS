@@ -1,0 +1,15 @@
+--- a/apps/console/src/pages/ChatPage.vue
++++ b/apps/console/src/pages/ChatPage.vue
+@@ -15,5 +15,4 @@
+ import ChatLoginAccounts from "../components/ChatLoginAccounts.vue";
+ import ChatAccountOverview from "../components/ChatAccountOverview.vue";
+ import ChatFishPersona from "../components/ChatFishPersona.vue";
+-import ChatWebsitePanel from "../components/ChatWebsitePanel.vue";
+ import { chatFishTabs, chatQqTabs, chatWorkspaceTab, chatWorkspaceTabs, readApplicationTab, writeApplicationTab } from "../services/workspacePreferences";
+@@ -260,6 +259,5 @@
+               </section>
+             </template>
+           </ChatBehaviorSettings>
+-          <ChatWebsitePanel v-if="online && props.visible" :key="state.qq.accountId" :account="state.qq.accountId" :csrf-token="props.csrfToken" />
+         </template>
+ 

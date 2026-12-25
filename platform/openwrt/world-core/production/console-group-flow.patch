@@ -1,0 +1,45 @@
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -138,5 +138,3 @@
+   return current && current.source.kind !== "subscription" ? worldPreconnectDraft(current.draft) : undefined;
+ });
+-const anytlsPreconnectDraft = computed(() => preconnectDraft.value?.enabled && editor.value
+-  ? worldPreconnectDraft(editor.value.draft, "elysium-anytls-preconnect") : undefined);
+ const maxConfigBytes = 8 * 1024 * 1024;
+@@ -163,7 +161,7 @@
+   // Measure both columns before writing positions. Each keeps its original
+   // group order while growing and shrinking independently.
+   const observer = new ResizeObserver(() => packGroups(grid));
++  delete grid.dataset.packed;
+   for (const card of grid.children) observer.observe(card);
+-  if (!grid.childElementCount) delete grid.dataset.packed;
+   onCleanup(() => observer.disconnect());
+ }, { flush: "post" });
+@@ -689,7 +687,7 @@
+         </OsGlass>
+         <div v-else ref="groupGrid" class="world-native-dashboard">
+-          <div v-for="group in dashboard.groups" :key="JSON.stringify([dashboard.profile, dashboard.revision, group.name])" class="world-group-slot">
+-            <WorldGroupCard :group="group" :probe-context="probeContext" :schedule-probe="scheduleProbe" :writable="canSelect" :probes-paused="!writable" :pending-selection="selecting.get(group.name)"
++          <div v-for="group in dashboard.groups" :key="group.name" class="world-group-slot">
++            <WorldGroupCard :key="JSON.stringify([dashboard.profile, dashboard.revision])" :group="group" :probe-context="probeContext" :schedule-probe="scheduleProbe" :writable="canSelect" :probes-paused="!writable" :pending-selection="selecting.get(group.name)"
+               :expanded="!collapsedGroups.has(group.name)" @update:expanded="setGroupExpanded(group.name, $event)"
+               :token="session?.csrfToken ?? undefined" :select="selectNode" />
+           </div>
+@@ -760,14 +758,7 @@
+                       :model-value="preconnectDraft.enabled ? 'on' : 'off'" :options="preconnectOptions"
+                       :disabled="!editorWritable" @update:model-value="value => changePreconnect(value, preconnectDraft)" />
+-                    <p v-if="preconnectDraft" class="world-editor-status">保存后，Trojan 和 Hysteria2 前置共用此设置，为 HTTP、SOCKS5 落地预连接。</p>
+-                    <p v-else class="world-editor-status">可在配置顶层手动设置 <code>elysium-socks5-preconnect</code> 和 <code>elysium-anytls-preconnect</code>。</p>
+-                  </div>
+-                  <div v-if="preconnectDraft?.enabled" class="world-subscription-label">
+-                    <OsSelect v-if="anytlsPreconnectDraft" label="AnyTLS 前置预连接（试验）"
+-                      :model-value="anytlsPreconnectDraft.enabled ? 'on' : 'off'" :options="preconnectOptions"
+-                      :disabled="!editorWritable" @update:model-value="value => changePreconnect(value, anytlsPreconnectDraft)" />
+-                    <p v-else class="world-editor-status">可在配置顶层手动设置 <code>elysium-anytls-preconnect</code>。</p>
+-                    <p class="world-editor-status">AnyTLS 尚待真实节点验证。两个开关都开启并保存后，才会为 AnyTLS 前置尝试预连接。</p>
++                    <p v-if="preconnectDraft" class="world-editor-status">开启并保存后，World 会通过 Trojan、Hysteria2 或 AnyTLS 前置提前连接 HTTP 或 SOCKS5 落地节点。</p>
++                    <p v-else class="world-editor-status">可在配置顶层手动设置 <code>elysium-socks5-preconnect</code>。</p>
+                   </div>
+                   <WorldDesktopFronts v-if="editedProfile.active" :key="editedName" :draft="editor.draft" :writable="editorWritable"
+                     :groups="dashboard?.profile === editedName && dashboard.revision === editor.source.revision ? dashboard.groups : []"

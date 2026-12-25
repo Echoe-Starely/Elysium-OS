@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 3,
+  "id": "x86-physical-ethernet-role-policy",
+  "scope": "Elysium OS product networking; independent of upstream OpenWrt interface defaults",
+  "supportedPortCount": {
+    "discoveryMinimum": 1,
+    "operationMinimum": 1,
+    "maximum": null,
+    "validationRange": {
+      "minimum": 1,
+      "maximum": 10,
+      "step": 1
+    },
+    "validationSamples": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    "modelValidationSamples": [1, 2, 3, 10, 32, 100]
+  },
+  "discovery": {
+    "source": "/sys/class/net",
+    "physicalEthernetRequiresDevicePath": true,
+    "excludeKinds": ["loopback", "bridge", "bond", "vlan", "tunnel", "wireless"],
+    "stableIdentityFields": ["devicePath", "pciAddress", "vendorId", "deviceId"],
+    "kernelInterfaceNameIsStableIdentity": false,
+    "collectMacAddresses": false
+  },
+  "roleModel": {
+    "wan": {
+      "minimum": 1,
+      "maximum": null
+    },
+    "lan": {
+      "minimum": 0,
+      "maximum": null,
+      "defaultGrouping": "single-lan-bridge"
+    },
+    "futureMultiWanAllowed": true
+  },
+  "assignment": {
+    "existingInstallation": "preserve-confirmed-roles-by-stable-hardware-identity",
+    "freshKnownDevice": "apply-device-profile-by-stable-hardware-identity",
+    "freshGenericInstallation": "auto-assign-kernel-eth0-as-wan-and-all-remaining-physical-ports-as-lan",
+    "singlePortInstallation": "allow-full-system-operation-with-the-only-physical-port-as-wan-and-no-physical-lan",
+    "freshGenericFallbackWhenEth0IsAbsent": "auto-assign-first-stable-ordered-physical-port-as-wan",
+    "kernelInterfacePresentationOrder": "natural-numeric-eth-name-then-stable-hardware-order",
+    "expectedContinuousKernelNamesWhenAvailable": "eth0-through-ethN",
+    "nonContinuousKernelNames": "preserve-live-kernel-name-and-map-to-continuous-product-port-order",
+    "fallbackStableOrder": ["devicePath", "pciAddress", "kernelInterfaceName"],
+    "persistFirstAssignmentBy": ["devicePath", "pciAddress", "vendorId", "deviceId"],
+    "remainingDetectedPorts": "auto-assign-as-one-lan-group",
+    "newlyDetectedPortsAfterSetup": "unassigned-until-user-confirms",
+    "userRoleAssignment": {
+      "enabled": true,
+      "assignableRoles": ["wan", "lan", "unassigned"],
+      "wanCandidates": "any-detected-physical-port",
+      "minimumActiveWanCount": 1,
+      "applyMode": "atomic",
+      "persistByStableHardwareIdentity": true
+    }
+  },
+  "userInterface": {
+    "showLinuxInterfaceNamesByDefault": false,
+    "showPciAddressesByDefault": false,
+    "primaryLabels": ["外网", "内网", "待分配"],
+    "setupPrompt": "系统默认将 eth0 对应的物理网口设为外网，其余网口作为内网使用；你可以随时调整任意网口的角色。",
+    "singlePortStatus": "已进入单网口模式；系统可以正常运行，如需有线内网可继续配置网络。"
+  }
+}

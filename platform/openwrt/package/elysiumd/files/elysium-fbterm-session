@@ -1,0 +1,40 @@
+#!/bin/sh
+# Called only after login. The framebuffer owns tty1, ash owns the child PTY.
+if [ "${1:-}" = --shell ]; then
+    [ "$#" = 5 ] && [ -t 0 ] && [ -t 1 ] || exit 1
+    case "$HOME" in /tmp/elysium-tty1.??????) ;; *) exit 1 ;; esac
+    : > "$HOME/started" || exit 1
+    HOME=$2
+    unset FONTCONFIG_FILE LC_ALL XDG_CACHE_HOME
+    [ -z "$3" ] || export FONTCONFIG_FILE="$3"
+    [ -z "$4" ] || export LC_ALL="$4"
+    [ -z "$5" ] || export XDG_CACHE_HOME="$5"
+    export HOME ELYSIUM_FBTERM=1 TERM=linux
+    exec /bin/ash -il
+fi
+
+base=/usr/libexec/elysium-terminal
+fonts=/usr/share/elysium/terminal/antialias
+[ -c /dev/fb0 ] && [ -w /dev/fb0 ] && [ -x "$base/fbterm" ] &&
+    [ -r "$fonts/fonts.conf" ] && [ -s "$fonts/fonts/ElysiumTerminalMono.ttf" ] &&
+    [ -s "$fonts/fonts/ElysiumTerminalSong.ttf" ] || exit 1
+[ -z "${FAILSAFE:-}${SSH_CONNECTION:-}${SSH_TTY:-}" ] || exit 1
+[ "$(readlink /proc/self/fd/0 2>/dev/null)" = /dev/tty1 ] &&
+    [ "$(readlink /proc/$$/fd/1 2>/dev/null)" = /dev/tty1 ] || exit 1
+
+# FbTerm writes a default configuration on first use. Keep that and the font
+# cache private to this login in tmpfs, along with the successful-start marker.
+runtime=$(mktemp -d /tmp/elysium-tty1.XXXXXX) || exit 1
+trap 'rm -rf -- "$runtime"' EXIT
+set -- "$base/fbterm" --font-names='Elysium Terminal Mono,Elysium Terminal Song' \
+    --font-size=16 --font-width=8 --font-height=18 -- \
+    "$base/session" --shell "$HOME" "${FONTCONFIG_FILE:-}" "${LC_ALL:-}" "${XDG_CACHE_HOME:-}"
+if [ -d "$base/lib" ]; then
+    # Scope private libraries to the renderer, including on the fallback path.
+    set -- /lib/ld-musl-x86_64.so.1 --library-path "$base/lib:/lib:/usr/lib" "$@"
+fi
+HOME="$runtime" XDG_CACHE_HOME="$runtime/cache" FONTCONFIG_FILE="$fonts/fonts.conf" \
+    LC_ALL=C.UTF-8 "$@"
+# FbTerm also returns zero for some initialization failures. Only a PTY that
+# actually launched ash should cause the original login shell to log out.
+[ -f "$runtime/started" ]

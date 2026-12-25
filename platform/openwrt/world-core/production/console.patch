@@ -1,0 +1,399 @@
+diff --git a/apps/console/src/components/WorldConnectionDiagnostics.vue b/apps/console/src/components/WorldConnectionDiagnostics.vue
+new file mode 100644
+index 0000000..445766e
+--- /dev/null
++++ b/apps/console/src/components/WorldConnectionDiagnostics.vue
+@@ -0,0 +1,49 @@
++<script setup lang="ts">
++import type { WorldDiagnostics } from "@elysium/os-contracts";
++
++defineProps<{ diagnostics: WorldDiagnostics }>();
++const entryNames: Record<string, string> = {
++  socks: "本地代理", transparentTcp: "透明 TCP", transparentUdp: "透明 UDP",
++};
++const stageNames: Record<string, string> = {
++  other: "其他阶段", ingress: "接收入站请求", "fake-ip": "还原目标地址", "hy2-overlap": "Hysteria2 并行握手",
++  route: "选择线路", policy: "策略拒绝或选路失败", "policy-dns": "分流地址解析", "direct-dns": "直连 DNS", direct: "直连目标",
++  "front-dns": "前置 DNS", "front-open": "连接前置", "front-stream": "打开前置数据流",
++  "front-tcp": "前置 TCP", "front-tls": "前置 TLS", "front-certificate": "前置证书校验", "front-reality": "前置 REALITY",
++  "front-websocket": "前置 WebSocket", "hy2-quic": "Hysteria2 握手",
++  "hy2-auth": "Hysteria2 认证", "hy2-session": "Hysteria2 会话",
++  "anytls-login": "AnyTLS 认证", "anytls-stream": "AnyTLS 数据流",
++  "trojan-command": "Trojan 请求", "vless-command": "VLESS 请求",
++  "landing-tls": "落地 TLS", "http-connect": "HTTP 落地建连", "socks-method": "SOCKS5 方法协商",
++  "socks-auth": "SOCKS5 认证", "socks-connect": "SOCKS5 连接目标",
++  "socks-associate": "SOCKS5 建立 UDP 转发", "stale-standby-redial": "备用连接失效后重拨",
++  "udp-route": "UDP 选路", "udp-relay": "UDP 转发", "udp-first-send": "发送首个 UDP 包",
++  "udp-first-reply": "等待首个 UDP 应答", "udp-transfer": "UDP 收发",
++  "udp-cache-hit": "UDP 拒绝缓存", "udp-cache-record": "记录 UDP 拒绝",
++};
++</script>
++
++<template>
++  <section class="world-diagnostics" aria-label="建连统计">
++    <h2>建连统计</h2>
++    <p>本次内核运行期间累计 · 落地预连接{{ diagnostics.preconnect.enabled ? "已开启" : "已关闭" }}</p>
++    <p v-if="diagnostics.preconnect.enabled">当前备用连接{{ diagnostics.preconnect.available ? "已就绪" : "未就绪" }}</p>
++    <dl>
++      <div><dt>命中</dt><dd>{{ diagnostics.preconnect.hit }}</dd></div>
++      <div><dt>未命中</dt><dd>{{ diagnostics.preconnect.miss }}</dd></div>
++      <div><dt>就绪后过期</dt><dd>{{ diagnostics.preconnect.expired }}</dd></div>
++      <div><dt>取用后失效</dt><dd>{{ diagnostics.preconnect.stale }}</dd></div>
++      <div v-if="diagnostics.preconnect.replaced !== undefined"><dt>让给其他连接</dt><dd>{{ diagnostics.preconnect.replaced }}</dd></div>
++      <div><dt>准备超时</dt><dd>{{ diagnostics.preconnect.prepareTimeout }}</dd></div>
++      <div><dt>准备出错</dt><dd>{{ diagnostics.preconnect.prepareError }}</dd></div>
++    </dl>
++    <table v-if="diagnostics.failures.length" aria-label="建连失败阶段">
++      <thead><tr><th>入口</th><th>失败阶段</th><th>出错</th><th>超时</th></tr></thead>
++      <tbody><tr v-for="row in diagnostics.failures" :key="row.ingress + '/' + row.stage">
++        <td>{{ entryNames[row.ingress] ?? row.ingress }}</td><td>{{ stageNames[row.stage] ?? row.stage }}</td>
++        <td>{{ row.errors }}</td><td>{{ row.timeouts }}</td>
++      </tr></tbody>
++    </table>
++    <p v-else>尚无建连失败记录。</p>
++  </section>
++</template>
+diff --git a/apps/console/src/components/WorldGroupCard.vue b/apps/console/src/components/WorldGroupCard.vue
+index 84f1360..62798b4 100644
+--- a/apps/console/src/components/WorldGroupCard.vue
++++ b/apps/console/src/components/WorldGroupCard.vue
+@@ -17,0 +18,2 @@ const props = defineProps<{
++  probesPaused: boolean;
++  pendingSelection?: string;
+@@ -34 +36 @@ const animating = ref(false);
+-const results = ref(new Map<string, WorldDelayResult>());
++const results = ref(new Map<string, { sample: WorldDelayResult; context: string }>());
+@@ -40 +42 @@ const message = ref("");
+-const probeHelp = "测量到 gstatic 的 HTTPS 小请求延迟。历史值来自内核，测量时的线路未知。";
++const probeHelp = "测量到 gstatic 的 HTTPS 小请求延迟。历史结果来自之前的线路或未记录线路的测量。";
+@@ -51 +53 @@ onBeforeUnmount(() => {
+-watch(() => props.probeContext, () => {
++watch([() => props.probeContext, () => props.probesPaused], () => {
+@@ -55 +56,0 @@ watch(() => props.probeContext, () => {
+-  results.value.clear();
+@@ -103,0 +105,28 @@ watch(unavailable, blocked => {
++const capabilityReasons: Record<string, string> = {
++  tls_skip_verify: "订阅要求跳过证书校验",
++  tls_certificate_fingerprint: "证书 SHA-256 指纹格式无效",
++  tls_client_fingerprint: "不支持指定的 TLS 指纹",
++  tls_alpn: "不支持指定的 ALPN",
++  unsupported_protocol: "不支持此代理协议",
++  unsupported_transport: "不支持此传输方式",
++  unsupported_transport_options: "不支持此传输参数",
++  unsupported_vless_options: "VLESS 参数不兼容",
++  vless_reality_options: "REALITY 参数不兼容",
++  vless_flow_options: "VLESS 流控参数不兼容",
++  unsupported_anytls_options: "AnyTLS 会话参数不兼容",
++  unsupported_landing_tls: "落地 TLS 设置不兼容",
++  front_requires_tls: "此类前置必须启用 TLS",
++  unsupported_obfuscation: "混淆参数不兼容",
++  tcp_fast_open: "不支持 TCP 快速打开",
++  multipath_tcp: "不支持多路径 TCP",
++  node_ip_version: "不支持指定的 IP 版本",
++  node_unresolved: "未能确定节点来源",
++  required_front_unavailable: "依赖的前置不可用",
++  unsupported_node_options: "节点参数不兼容",
++};
++function capabilityReason(member: WorldNativeTarget) {
++  if (member.unsupportedReason && Object.hasOwn(capabilityReasons, member.unsupportedReason)) {
++    return capabilityReasons[member.unsupportedReason];
++  }
++  return member.supported === false ? capabilityReasons.unsupported_node_options : "";
++}
+@@ -107,4 +136,6 @@ function latency(member: WorldNativeTarget) {
+-  const result = results.value.get(member.name);
+-  if (result) {
+-    if (result.status === "ok") return result.delay + " ms";
+-    return { timeout: "超时", failed: "失败", unavailable: "不可测" }[result.status];
++  const last = results.value.get(member.name);
++  if (last) {
++    const { sample, context } = last;
++    const label = sample.status === "ok" ? sample.delay + " ms"
++      : { timeout: "超时", failed: "失败", unavailable: "不可测" }[sample.status];
++    return context === props.probeContext ? label : "历史 " + label;
+@@ -118 +149 @@ async function measure(members: WorldNativeTarget[]) {
+-  if (!props.writable || !props.token || measuring.value.size || !members.length) return;
++  if (!props.writable || props.probesPaused || !props.token || measuring.value.size || !members.length) return;
+@@ -119,0 +151 @@ async function measure(members: WorldNativeTarget[]) {
++  const context = props.probeContext;
+@@ -130 +162 @@ async function measure(members: WorldNativeTarget[]) {
+-        if (!props.writable || !props.token) {
++        if (!props.writable || props.probesPaused || !props.token) {
+@@ -137 +169 @@ async function measure(members: WorldNativeTarget[]) {
+-      if (controller.signal.aborted) return;
++      if (controller.signal.aborted || context !== props.probeContext) return;
+@@ -139 +171 @@ async function measure(members: WorldNativeTarget[]) {
+-        if (!unavailable.value.has(result.name)) results.value.set(result.name, result);
++        if (!unavailable.value.has(result.name)) results.value.set(result.name, { sample: result, context });
+@@ -146 +178 @@ async function measure(members: WorldNativeTarget[]) {
+-      const successes = names.filter(name => results.value.get(name)?.status === "ok").length;
++      const successes = names.filter(name => results.value.get(name)?.sample.status === "ok").length;
+@@ -169 +201 @@ async function measure(members: WorldNativeTarget[]) {
+-        :disabled="!writable || !!measuring.size || !eligible.length" :action="() => measure(eligible)">
++        :disabled="!writable || probesPaused || !!measuring.size || !eligible.length" :action="() => measure(eligible)">
+@@ -183,4 +215,8 @@ async function measure(members: WorldNativeTarget[]) {
+-          <div v-for="member in group.all" :key="member.name" class="world-native-member" :data-selected="member.name === group.now">
+-            <ActionButton plain class="world-member-select" :aria-pressed="member.name === group.now" :title="member.name"
+-              :disabled="!writable || group.type !== 'Selector'" :action="() => select(group.name, member.name)">
+-              <strong>{{ member.name }}</strong><small>{{ member.type || '节点' }}{{ member.udp ? ' / UDP' : '' }}</small>
++          <div v-for="member in group.all" :key="member.name" class="world-native-member" :data-selected="member.name === group.now"
++            :data-pending="pendingSelection === member.name || undefined" :title="[member.name, member.type, capabilityReason(member)].filter(Boolean).join(' · ')">
++            <ActionButton plain class="world-member-select" :aria-pressed="member.name === group.now" :aria-busy="pendingSelection === member.name"
++              :disabled="!writable || !!pendingSelection || group.type !== 'Selector' || member.supported === false" :action="() => select(group.name, member.name)">
++              <strong>{{ member.name }}</strong>
++              <small v-if="pendingSelection === member.name" class="world-member-note" role="status">正在切换…</small>
++              <small v-else-if="capabilityReason(member)" class="world-member-note">{{ capabilityReason(member) }}</small>
++              <small v-else>{{ member.type || '节点' }}{{ member.udp ? ' / UDP' : '' }}</small>
+@@ -188,2 +224,2 @@ async function measure(members: WorldNativeTarget[]) {
+-            <ActionButton plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), probeHelp].filter(Boolean).join('。')" :title="probeHelp"
+-              :disabled="!writable || !!measuring.size || member.status === 'unavailable'" :action="() => measure([member])">
++            <ActionButton v-if="!capabilityReason(member) && pendingSelection !== member.name" plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), probeHelp].filter(Boolean).join('。')" :title="probeHelp"
++              :disabled="!writable || probesPaused || !!measuring.size || member.status === 'unavailable'" :action="() => measure([member])">
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+index b5e19e1..27a94c6 100644
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -13,0 +14 @@ import WorldGroupCard from "../components/WorldGroupCard.vue";
++import WorldConnectionDiagnostics from "../components/WorldConnectionDiagnostics.vue";
+@@ -16 +17 @@ import { GatewayHttpError } from "../services/authGateway";
+-import { worldErrorMessage } from "../services/worldErrors";
++import { providerFailureMessage, providerRefreshErrorMessage, worldErrorMessage } from "../services/worldErrors";
+@@ -43,0 +45,2 @@ const localSelectionRevision = ref(0);
++const selecting = reactive(new Map<string, string>());
++let dashboardRead = 0;
+@@ -101 +104,2 @@ const canWrite = computed(() => !props.preview
+-const writable = computed(() => canWrite.value && !busy.value);
++const canSelect = computed(() => canWrite.value && !busy.value);
++const writable = computed(() => canSelect.value && !selecting.size);
+@@ -180,0 +185,8 @@ const filteredLogs = computed(() => {
++async function refreshDashboard() {
++  const request = ++dashboardRead;
++  const latest = await gateway.dashboard();
++  if (mounted && request === dashboardRead && !selecting.size && status.value?.active) {
++    dashboard.value = latest;
++  }
++}
++
+@@ -201 +213,4 @@ async function refresh() {
+-    if (!nextStatus.active) dashboard.value = undefined;
++    if (!nextStatus.active) {
++      dashboardRead++;
++      dashboard.value = undefined;
++    }
+@@ -203 +218 @@ async function refresh() {
+-      dashboard.value = await gateway.dashboard();
++      await refreshDashboard();
+@@ -257 +272 @@ async function toggle() {
+-  if (running.value) await action({ action: "disable" }, "World 已关闭");
++  if (status.value?.enabled) await action({ action: "disable" }, "World 已关闭");
+@@ -277,2 +292,28 @@ async function selectNode(group: string, target: string) {
+-  if (writable.value && dashboard.value?.groups.find(item => item.name === group)?.now !== target) {
+-    localSelectionRevision.value++;
++  const current = dashboard.value?.groups.find(item => item.name === group);
++  if (!current || current.now === target || !canSelect.value || selecting.has(group)) return;
++  selecting.set(group, target);
++  dashboardRead++;
++  error.value = "";
++  notice.value = "";
++  try {
++    const { receipt } = await gateway.select(group, target, props.session?.csrfToken ?? "");
++    const view = dashboard.value;
++    if (mounted && view && view.profile === receipt.active) {
++      localSelectionRevision.value++;
++      for (const item of view.groups) {
++        if (item.name === group) item.now = item.selected = receipt.member;
++        // Any selector can be an upstream dependency. Refill paths from the core.
++        delete item.selectedHops;
++      }
++      notice.value = "已切换策略组节点";
++    }
++  } catch (cause) {
++    if (mounted) {
++      error.value = worldErrorMessage(cause);
++      if (cause instanceof GatewayHttpError && cause.status === 401) emit("sessionExpired");
++    }
++  } finally {
++    selecting.delete(group);
++    if (mounted && !selecting.size) void refreshDashboard().catch(cause => {
++      if (mounted) refreshError.value = worldErrorMessage(cause);
++    });
+@@ -280 +320,0 @@ async function selectNode(group: string, target: string) {
+-  await action({ action: "select", group, target }, "已切换策略组节点");
+@@ -508 +548,5 @@ function refreshSummary(receipt: WorldTask["receipt"], subscription: boolean) {
+-    parts.push(`更新失败的列表：${providersFailed.join("、")}`);
++    const names = providersFailed.map(name => {
++      const reason = providerFailureMessage(result.providerErrors?.[name]);
++      return reason ? `${name}（${reason}）` : name;
++    });
++    parts.push(`更新失败的列表：${names.join("、")}`);
+@@ -509,0 +554,3 @@ function refreshSummary(receipt: WorldTask["receipt"], subscription: boolean) {
++  if (result.refreshError) parts.push(providerRefreshErrorMessage(result.refreshError));
++  else if (result.providersChanged) parts.push("已应用有变化的节点列表");
++  else if (providersChecked && !providersFailed.length && result.providersChanged === false) parts.push("节点列表无变化");
+@@ -562,0 +610,4 @@ const logPoller = createVisiblePoller({
++async function refreshLogsAndCounters() {
++  await Promise.all([logPoller.refresh(), refresh()]);
++}
++
+@@ -601 +652 @@ onBeforeUnmount(() => {
+-              <div><strong>{{ !status ? "状态待检测" : status.safeMode ? "恢复模式" : running ? "运行中" : status.enabled ? "已启用" : "已关闭" }}</strong>
++              <div><strong>{{ !status ? "状态待检测" : status.safeMode ? "恢复模式" : running ? "运行中" : status.enabled ? "已启用，内核未运行" : "已关闭" }}</strong>
+@@ -604 +655 @@ onBeforeUnmount(() => {
+-                :aria-checked="running" :disabled="!writable" :action="toggle"><span></span></ActionButton>
++                :aria-checked="status?.enabled === true" :disabled="!writable" :action="toggle"><span></span></ActionButton>
+@@ -628 +679 @@ onBeforeUnmount(() => {
+-          <small v-if="running && dashboard">手动测速使用发往 gstatic 的 HTTPS 小请求。每组分批测量，最多两组同时进行。标为“历史”的结果未记录测量时的线路。</small>
++          <small v-if="running && dashboard">手动测速使用发往 gstatic 的 HTTPS 小请求。每组分批测量，最多两组同时进行。“历史”表示之前线路的结果，或测量时未记录线路。</small>
+@@ -632,2 +683,2 @@ onBeforeUnmount(() => {
+-          <h2>{{ !status ? "代理内核状态待检测" : running ? "正在读取 Mihomo 状态" : "代理内核未启动" }}</h2>
+-          <p>{{ !status || running ? "刷新后会显示真实策略组、节点和延迟。" : "先在订阅页导入 YAML，再启用配置。" }}</p>
++          <h2>{{ !status ? "代理内核状态待检测" : running ? "正在读取 World 内核状态" : "代理内核未启动" }}</h2>
++          <p>{{ !status || running ? "刷新后会显示真实策略组、节点和延迟。" : status.enabled ? "请查看 World 日志。需要恢复普通上网时，可在 World 主页关闭总开关。" : "先在订阅页导入配置，再启用。" }}</p>
+@@ -636,2 +687,2 @@ onBeforeUnmount(() => {
+-          <div v-for="group in dashboard.groups" :key="group.name" class="world-group-slot">
+-            <WorldGroupCard :group="group" :probe-context="probeContext" :schedule-probe="scheduleProbe" :writable="writable"
++          <div v-for="group in dashboard.groups" :key="JSON.stringify([dashboard.profile, dashboard.revision, group.name])" class="world-group-slot">
++            <WorldGroupCard :group="group" :probe-context="probeContext" :schedule-probe="scheduleProbe" :writable="canSelect" :probes-paused="!writable" :pending-selection="selecting.get(group.name)"
+@@ -649 +700 @@ onBeforeUnmount(() => {
+-            <small>{{ dashboard?.rules?.length ?? 0 }} 条来自 Mihomo 内核</small></div>
++            <small>{{ dashboard?.rules?.length ?? 0 }} 条来自 World 原生内核</small></div>
+@@ -770 +821 @@ onBeforeUnmount(() => {
+-            <ActionButton glass :disabled="loadingLogs || preview" :action="logPoller.refresh">刷新日志</ActionButton>
++            <ActionButton glass :disabled="loadingLogs || preview" :action="refreshLogsAndCounters">刷新日志</ActionButton>
+@@ -771,0 +823,2 @@ onBeforeUnmount(() => {
++          <WorldConnectionDiagnostics v-if="logKind !== 'world' && status?.diagnostics" :diagnostics="status.diagnostics" />
++          <p v-else-if="logKind !== 'world' && status?.active" class="world-empty">当前内核未提供建连统计。</p>
+diff --git a/apps/console/src/services/worldErrors.ts b/apps/console/src/services/worldErrors.ts
+index 854a142..ffa8c2f 100644
+--- a/apps/console/src/services/worldErrors.ts
++++ b/apps/console/src/services/worldErrors.ts
+@@ -2,0 +3,19 @@ import { GatewayHttpError } from "./authGateway";
++export function providerFailureMessage(code?: string): string {
++  if (/^http_[1-5][0-9]{2}$/.test(code ?? "")) return `HTTP ${code!.slice(5)}`;
++  const reasons: Record<string, string> = {
++    timeout: "下载超时", download: "下载失败", invalid_content: "返回内容无法读取为节点列表",
++    size_limit: "超过大小限制", redirect: "重定向未通过检查",
++  };
++  return code && Object.hasOwn(reasons, code) ? reasons[code] : "";
++}
++
++export function providerRefreshErrorMessage(code: string): string {
++  const reasons: Record<string, string> = {
++    profile_validation: "刷新后的配置未通过校验",
++    snapshot_unavailable: "暂缺可用的完整节点列表",
++    core_unavailable: "内核未能完成刷新",
++    preparation: "未能准备更新后的节点列表",
++  };
++  return (Object.hasOwn(reasons, code) ? reasons[code] : "节点列表更新未完成") + "，原配置继续使用";
++}
++
+@@ -39,0 +59,6 @@ export function worldErrorMessage(error: unknown): string {
++    world_preflight_dns_range: "配置中的 Fake-IP 地址范围与内核接管范围不兼容。",
++    world_preflight_dns_mode: "配置中的 DNS 模式或传输设置不受支持。",
++    world_preflight_dns_servers: "配置缺少可用的 DNS 上游，或上游地址格式不受支持。",
++    world_preflight_dns_bootstrap: "加密 DNS 需要可独立访问的引导解析器，请检查 DNS 配置。",
++    world_preflight_dns_loop: "DNS 配置存在循环引用，请检查上游和域名别名。",
++    world_preflight_rules: "配置中包含内核尚不能执行的分流规则或规则选项。",
+@@ -54 +79,4 @@ export function worldErrorMessage(error: unknown): string {
+-    world_mihomo_unavailable: "Mihomo 控制接口不可用，请先确认 World 已启动。",
++    world_flow_offload_incompatible: "请先关闭防火墙的流量卸载，再启用或切换 World 配置。",
++    world_core_unavailable: "World 内核暂时无法响应，请检查运行状态。",
++    world_tls_client_fingerprint: "此配置的所有可选节点都要求当前内核尚未支持的 TLS 客户端指纹。原配置继续生效。",
++    world_no_supported_nodes: "此配置中没有当前内核可用的代理节点。原配置继续生效。",
+diff --git a/apps/console/src/services/worldGateway.ts b/apps/console/src/services/worldGateway.ts
+index dc57463..af8db42 100644
+--- a/apps/console/src/services/worldGateway.ts
++++ b/apps/console/src/services/worldGateway.ts
+@@ -64,0 +65,9 @@ export const worldGateway = {
++  select: (group: string, target: string, token: string) => request("action", (value): value is {
++    receipt: { active: string; group: string; member: string; generation: number }
++  } => {
++    if (!isWorldTask(value) || value.task !== null || !("receipt" in value)) return false;
++    const receipt = value.receipt;
++    return !!receipt && typeof receipt === "object" && "active" in receipt && typeof receipt.active === "string"
++      && "generation" in receipt && typeof receipt.generation === "number" && Number.isSafeInteger(receipt.generation)
++      && "group" in receipt && receipt.group === group && "member" in receipt && receipt.member === target;
++  }, { method: "POST", headers: write(token), body: JSON.stringify({ action: "select", group, target }) }),
+@@ -69 +78 @@ export const worldGateway = {
+-        body: JSON.stringify({ action: "apply", source: action.profile, revision: action.revision, failure: "direct" }),
++        body: JSON.stringify({ action: "apply", source: action.profile, revision: action.revision, failure: "block" }),
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+index 5e7495a..cee597f 100644
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -201,0 +202,6 @@
++.world-diagnostics { margin-block: 16px 24px; }
++.world-diagnostics p, .world-diagnostics dt { color: var(--os-muted); }
++.world-diagnostics dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-block: 12px; }
++.world-diagnostics dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
++.world-diagnostics table { border-collapse: collapse; max-width: 100%; margin-block: 12px; }
++.world-diagnostics th, .world-diagnostics td { text-align: start; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--os-divider); }
+@@ -284,0 +291 @@
++  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr;
+@@ -287 +294,5 @@
+-.world-native-member:hover:not(:disabled), .world-native-member[data-selected=true] {
++.world-native-member:hover:has(.world-member-select:not(:disabled)) {
++  border-color: var(--world-selection-edge);
++}
++.world-native-member[data-pending=true] { border-style: dashed; }
++.world-native-member[data-selected=true] {
+@@ -290 +301 @@
+-.world-native-member strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.world-native-member strong { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@@ -292,3 +303,7 @@
+-.world-native-member .world-member-select { display: grid; gap: 5px; padding: 9px 10px; min-width: 0; border: 0; text-align: start; color: inherit; background: transparent; cursor: pointer; }
+-.world-member-select small { padding-inline-end: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+-.world-node-delay { position: absolute; inset-inline-end: 4px; bottom: 3px; min-width: 28px; min-height: 24px; padding-inline: 5px; font-size: 11px; font-variant-numeric: tabular-nums; }
++.world-native-member .world-member-select {
++  grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid;
++  align-items: center; column-gap: 4px; padding: 7px 8px 6px 10px; min-width: 0; border: 0; text-align: start; color: inherit; background: transparent; cursor: pointer;
++}
++.world-member-select small { grid-area: 2 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++.world-member-select .world-member-note { grid-column: 1 / -1; }
++.world-node-delay { grid-area: 2 / 2; place-self: end; z-index: 1; margin: 0 4px 3px 0; min-width: 28px; min-height: 24px; padding-inline: 5px; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+diff --git a/packages/contracts/src/world.ts b/packages/contracts/src/world.ts
+index 538cf7b..d6545de 100644
+--- a/packages/contracts/src/world.ts
++++ b/packages/contracts/src/world.ts
+@@ -12,0 +13,12 @@ export interface WorldStatus {
++  diagnostics?: WorldDiagnostics | null;
++}
++
++export interface WorldDiagnostics {
++  version: 1;
++  instance: string;
++  failures: { ingress: string; stage: string; errors: number; timeouts: number }[];
++  preconnect: {
++    enabled: boolean; available: boolean; started: number; ready: number; claimed: number;
++    hit: number; miss: number; expired: number; stale: number; replaced?: number;
++    prepareTimeout: number; prepareError: number;
++  };
+@@ -55,0 +68,2 @@ export interface WorldNativeTarget {
++  supported?: boolean | null;
++  unsupportedReason?: string | null;
+@@ -143,0 +158,3 @@ export interface WorldSubscriptionRefresh {
++  providersChanged?: boolean;
++  providerErrors?: Record<string, string>;
++  refreshError?: string | null;
+@@ -152,0 +170,4 @@ export function isWorldSubscriptionRefresh(value: unknown): value is WorldSubscr
++    && (value.providersChanged === undefined || typeof value.providersChanged === "boolean")
++    && (value.refreshError == null || text(value.refreshError, 48))
++    && (value.providerErrors === undefined || (object(value.providerErrors)
++      && Object.values(value.providerErrors).every(code => text(code, 48))))
+@@ -188,0 +210,2 @@ function target(value: unknown): value is WorldNativeTarget {
++    && (value.supported == null || typeof value.supported === "boolean")
++    && (value.unsupportedReason == null || text(value.unsupportedReason, 64))
+@@ -207,0 +231 @@ export function isWorldStatus(value: unknown): value is WorldStatus {
++    && (value.diagnostics == null || isWorldDiagnostics(value.diagnostics))
+@@ -209,0 +234,11 @@ export function isWorldStatus(value: unknown): value is WorldStatus {
++function isWorldDiagnostics(value: unknown): value is WorldDiagnostics {
++  if (!object(value) || value.version !== 1 || !text(value.instance, 128)) return false;
++  const pool = value.preconnect;
++  return object(pool) && typeof pool.enabled === "boolean" && typeof pool.available === "boolean"
++    && ["started", "ready", "claimed", "hit", "miss", "expired", "stale", "prepareTimeout", "prepareError"]
++      .every(key => nonNegative(pool[key]))
++    && (pool.replaced === undefined || nonNegative(pool.replaced))
++    && Array.isArray(value.failures) && value.failures.length <= 256
++    && value.failures.every(row => object(row) && text(row.ingress, 48) && text(row.stage, 64)
++      && nonNegative(row.errors) && nonNegative(row.timeouts));
++}

@@ -1,0 +1,197 @@
+diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
+index 1e2b2ef..86065a2 100644
+--- a/adapter/outbound/direct.go
++++ b/adapter/outbound/direct.go
+@@ -3,6 +3,9 @@ package outbound
+ import (
+ 	"context"
+ 	"fmt"
++	"net"
++
++	"github.com/metacubex/randv2"
+ 
+ 	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/component/loopback"
+@@ -26,7 +29,7 @@ func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 		return nil, err
+ 	}
+ 	opts := d.DialOptions()
+-	opts = append(opts, dialer.WithResolver(resolver.DirectHostResolver))
++	opts = append(opts, dialer.WithResolver(resolver.DirectHostResolver), dialer.WithDirectDestination())
+ 	c, err := dialer.DialContext(ctx, "tcp", metadata.RemoteAddress(), opts...)
+ 	if err != nil {
+ 		return nil, err
+@@ -46,16 +49,49 @@ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return d.loopBack.NewPacketConn(NewPacketConn(pc, d)), nil
++	return d.loopBack.NewPacketConn(&directPacketConn{NewPacketConn(pc, d)}), nil
++}
++
++// A UDP association can carry several targets, including cached mappings after a reload.
++type directPacketConn struct{ C.PacketConn }
++
++func (c *directPacketConn) WriteTo(payload []byte, addr net.Addr) (int, error) {
++	if target, ok := addr.(*net.UDPAddr); ok && resolver.IsFakeIP(target.AddrPort().Addr().Unmap()) {
++		return 0, resolver.ErrDirectFakeIP
++	}
++	return c.PacketConn.WriteTo(payload, addr)
+ }
+ 
+ func (d *Direct) ResolveUDP(ctx context.Context, metadata *C.Metadata) error {
+ 	if (!metadata.Resolved() || resolver.DirectHostResolver != resolver.DefaultResolver) && metadata.Host != "" {
+-		ip, err := resolveIPWithResolver(ctx, metadata.Host, d.prefer, resolver.DirectHostResolver)
++		lookup := resolver.LookupIPWithResolver
++		switch d.prefer {
++		case C.IPv4Only:
++			lookup = resolver.LookupIPv4WithResolver
++		case C.IPv6Only:
++			lookup = resolver.LookupIPv6WithResolver
++		}
++		ips, err := lookup(ctx, metadata.Host, resolver.DirectHostResolver)
+ 		if err != nil {
+ 			return fmt.Errorf("can't resolve ip: %w", err)
+ 		}
+-		metadata.DstIP = ip
++		if len(ips) == 0 {
++			return fmt.Errorf("%w: %s", resolver.ErrIPNotFound, metadata.Host)
++		}
++		ips = resolver.DirectDestinations(ips)
++		if len(ips) == 0 {
++			return resolver.ErrDirectFakeIP
++		}
++		v4, v6 := resolver.SortationAddr(ips)
++		if len(v6) > 0 && (len(v4) == 0 || d.prefer == C.IPv6Prefer) {
++			ips = v6
++		} else if len(v4) > 0 {
++			ips = v4
++		}
++		metadata.DstIP = ips[randv2.IntN(len(ips))]
++	}
++	if resolver.IsFakeIP(metadata.DstIP.Unmap()) {
++		return resolver.ErrDirectFakeIP
+ 	}
+ 	return nil
+ }
+diff --git a/component/dialer/dialer.go b/component/dialer/dialer.go
+index 6a05c8b..0351598 100644
+--- a/component/dialer/dialer.go
++++ b/component/dialer/dialer.go
+@@ -55,6 +55,13 @@ func DialContext(ctx context.Context, network, address string, options ...Option
+ 		return nil, err
+ 	}
+ 
++	if opt.directDestination && len(ips) > 0 {
++		ips = resolver.DirectDestinations(ips)
++		if len(ips) == 0 {
++			return nil, resolver.ErrDirectFakeIP
++		}
++	}
++
+ 	tcpConcurrent := GetTcpConcurrent()
+ 
+ 	switch network {
+@@ -140,6 +147,9 @@ func listenConfig(network, address string, rAddrPort netip.AddrPort, opt option)
+ func dialContext(ctx context.Context, network string, destination netip.Addr, port string, opt option) (net.Conn, error) {
+ 	var address string
+ 	destination, port = resolver.LookupIP4P(destination, port)
++	if opt.directDestination && resolver.IsFakeIP(destination.Unmap()) {
++		return nil, resolver.ErrDirectFakeIP
++	}
+ 	address = net.JoinHostPort(destination.String(), port)
+ 
+ 	netDialer := opt.netDialer
+diff --git a/component/dialer/options.go b/component/dialer/options.go
+index c1c622d..7df2ee8 100644
+--- a/component/dialer/options.go
++++ b/component/dialer/options.go
+@@ -31,16 +31,17 @@ func (f NetDialerFunc) DialContext(ctx context.Context, network, address string)
+ }
+ 
+ type option struct {
+-	interfaceName string
+-	fallbackBind  bool
+-	addrReuse     bool
+-	routingMark   int
+-	network       int
+-	prefer        int
+-	tfo           bool
+-	mpTcp         bool
+-	resolver      resolver.Resolver
+-	netDialer     NetDialer
++	interfaceName     string
++	fallbackBind      bool
++	addrReuse         bool
++	routingMark       int
++	network           int
++	prefer            int
++	tfo               bool
++	mpTcp             bool
++	resolver          resolver.Resolver
++	netDialer         NetDialer
++	directDestination bool
+ }
+ 
+ type Option func(opt *option)
+@@ -75,6 +76,13 @@ func WithResolver(r resolver.Resolver) Option {
+ 	}
+ }
+ 
++// WithDirectDestination applies the active fake-IP pool check to this outbound only.
++func WithDirectDestination() Option {
++	return func(opt *option) {
++		opt.directDestination = true
++	}
++}
++
+ func WithPreferIPv4() Option {
+ 	return func(opt *option) {
+ 		opt.prefer = 4
+diff --git a/component/resolver/resolver.go b/component/resolver/resolver.go
+index e87a910..c9a0392 100644
+--- a/component/resolver/resolver.go
++++ b/component/resolver/resolver.go
+@@ -5,6 +5,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"net/netip"
++	"slices"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/utils"
+@@ -39,11 +40,21 @@ var (
+ )
+ 
+ var (
++	ErrDirectFakeIP = errors.New("DIRECT destination belongs to the active fake-IP pool")
+ 	ErrIPNotFound   = errors.New("couldn't find ip")
+ 	ErrIPVersion    = errors.New("ip version error")
+ 	ErrIPv6Disabled = errors.New("ipv6 disabled")
+ )
+ 
++// DirectDestinations preserves resolver-owned slices and the order of usable answers.
++func DirectDestinations(ips []netip.Addr) []netip.Addr {
++	isFake := func(ip netip.Addr) bool { return IsFakeIP(ip.Unmap()) }
++	if slices.ContainsFunc(ips, isFake) {
++		return slices.DeleteFunc(slices.Clone(ips), isFake)
++	}
++	return ips
++}
++
+ type Resolver interface {
+ 	LookupIP(ctx context.Context, host string) (ips []netip.Addr, err error)
+ 	LookupIPv4(ctx context.Context, host string) (ips []netip.Addr, err error)
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+index 9b337a2..c8bcde9 100644
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -727,7 +727,7 @@ func getRules(metadata *C.Metadata) []C.Rule {
+ }
+ 
+ func shouldStopRetry(err error) bool {
+-	if errors.Is(err, resolver.ErrIPNotFound) {
++	if errors.Is(err, resolver.ErrIPNotFound) || errors.Is(err, resolver.ErrDirectFakeIP) {
+ 		return true
+ 	}
+ 	if errors.Is(err, resolver.ErrIPVersion) {

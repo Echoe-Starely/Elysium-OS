@@ -1,0 +1,84 @@
+#!/bin/sh /etc/rc.common
+
+START=80
+STOP=20
+USE_PROCD=1
+PROG=/usr/sbin/elysiumd
+
+console_listen_address() {
+	local retries=15 address
+	while ! address=$("$PROG" --console-listen-address 2>/dev/null); do
+		[ "$retries" -gt 0 ] || {
+			logger -t elysiumd 'Management LAN address unavailable; waiting for the LAN interface event'
+			return 1
+		}
+		retries=$((retries - 1))
+		sleep 1
+	done
+	printf '%s\n' "$address"
+}
+
+start_service() {
+	local enabled network_gateway_enabled authentication_enabled login_setup_enabled secure_cookie package_recovery_enabled package_workload_recovery_enabled package_release_status_enabled
+	local package_rpcd_upgrade_enabled package_managed_rpcd_enabled package_configuration package_artifact_cache package_staging_parent
+	local console_enabled bind_address
+
+	config_load elysiumd
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+	config_get_bool network_gateway_enabled main network_gateway_enabled 0
+	config_get_bool authentication_enabled main authentication_enabled 0
+	config_get_bool login_setup_enabled main login_setup_enabled 0
+	config_get_bool secure_cookie main secure_cookie 0
+	config_get_bool console_enabled main console_enabled 0
+	bind_address=127.0.0.1:9080
+	if [ "$console_enabled" -eq 1 ]; then
+		[ "$authentication_enabled" -eq 1 ] && [ "$login_setup_enabled" -eq 1 ] || return 1
+		[ -f /usr/share/elysium/console/index.html ] || return 1
+		bind_address=$(console_listen_address) || return 1
+	fi
+	config_get_bool package_recovery_enabled main package_recovery_enabled 0
+	config_get_bool package_workload_recovery_enabled main package_workload_recovery_enabled 0
+	config_get_bool package_release_status_enabled main package_release_status_enabled 0
+	config_get_bool package_rpcd_upgrade_enabled main package_rpcd_upgrade_enabled 0
+	config_get_bool package_managed_rpcd_enabled main package_managed_rpcd_enabled 0
+	config_get package_configuration main package_configuration
+	config_get package_artifact_cache main package_artifact_cache
+	config_get package_staging_parent main package_staging_parent
+	[ "$network_gateway_enabled" -eq 0 ] || [ "$authentication_enabled" -eq 1 ] || return 1
+	[ "$login_setup_enabled" -eq 0 ] || [ "$authentication_enabled" -eq 1 ] || return 1
+	[ "$package_recovery_enabled" -eq 0 ] || [ "$authentication_enabled" -eq 1 ] || return 1
+	[ "$package_workload_recovery_enabled" -eq 0 ] || [ "$package_recovery_enabled" -eq 1 ] || return 1
+	[ "$package_release_status_enabled" -eq 0 ] || [ "$authentication_enabled" -eq 1 ] || return 1
+	if [ "$package_rpcd_upgrade_enabled" -eq 1 ]; then
+		[ "$authentication_enabled" -eq 1 ] && [ "$package_recovery_enabled" -eq 1 ] &&
+		[ "$package_workload_recovery_enabled" -eq 1 ] && [ "$package_release_status_enabled" -eq 1 ] &&
+		[ "$package_managed_rpcd_enabled" -eq 1 ] && [ -n "$package_configuration" ] &&
+		[ -n "$package_artifact_cache" ] && [ -n "$package_staging_parent" ] || return 1
+	fi
+
+	procd_open_instance
+	procd_set_param command "$PROG"
+	procd_set_param env ELYSIUMD_SOURCE=openwrt ELYSIUMD_BIND="$bind_address"
+	[ "$console_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_CONSOLE=1
+	[ "$network_gateway_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_NETWORK_GATEWAY=1
+	[ "$authentication_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_AUTH_CREDENTIAL=/etc/elysium/auth/admin.json
+	[ "$login_setup_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_AUTH_SETUP=1
+	[ "$secure_cookie" -eq 0 ] || procd_append_param env ELYSIUMD_SECURE_COOKIE=1
+	[ "$package_recovery_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_PACKAGE_JOURNAL_ROOT=/etc/elysium/package-transactions
+	[ "$package_workload_recovery_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_PACKAGE_WORKLOAD_RECOVERY=1
+	[ "$package_release_status_enabled" -eq 0 ] || procd_append_param env ELYSIUMD_PACKAGE_RELEASE_ROOT=/etc/elysium/service-release
+	if [ "$package_rpcd_upgrade_enabled" -eq 1 ]; then
+		procd_append_param env ELYSIUMD_PACKAGE_RPCD_UPGRADE=1 "ELYSIUMD_PACKAGE_CONFIGURATION=$package_configuration" "ELYSIUMD_PACKAGE_ARTIFACT_CACHE=$package_artifact_cache" "ELYSIUMD_PACKAGE_STAGING_PARENT=$package_staging_parent"
+	fi
+	procd_set_param respawn 3600 5 5
+	procd_set_param limits core="0"
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "elysiumd"
+	procd_add_reload_interface_trigger "lan"
+}

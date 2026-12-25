@@ -1,0 +1,23 @@
+#!/bin/sh
+# Collect the installed kernel's modules and native tools for the independent RAM boot.
+set -e
+[ "$#" = 1 ] && [ -d "$1" ] || exit 2
+stage="$1"
+. /lib/upgrade/common.sh
+RAM_ROOT="$stage"
+for program in /bin/busybox /usr/sbin/e2fsck /usr/sbin/resize2fs /usr/sbin/tune2fs /usr/sbin/mke2fs /usr/sbin/e2image; do
+    [ -x "$program" ] || exit 1
+    install_bin "$program" || :
+done
+install_file /usr/sbin/elysiumd || :
+mkdir -p "$stage/dev" "$stage/proc" "$stage/sys" "$stage/mnt" "$stage/tmp" "$stage/run" "$stage/etc" "$stage/modules"
+for applet in sh mount umount; do ln -sf busybox "$stage/bin/$applet"; done
+ln -sf /proc/mounts "$stage/etc/mtab"
+if [ -f /etc/mke2fs.conf ]; then cp /etc/mke2fs.conf "$stage/etc/"; fi
+for module in nls_cp437 nls_iso8859-1 fat vfat loop; do
+    source="/lib/modules/$(uname -r)/$module.ko"
+    if [ -f "$source" ]; then cp "$source" "$stage/modules/$module.ko"; fi
+done
+cp /usr/share/elysium/storage/maintenance-init "$stage/init"
+chmod 755 "$stage/init"
+/bin/busybox chroot "$stage" /bin/sh -c '/bin/busybox true && /usr/sbin/e2fsck -V && /usr/sbin/mke2fs -V && test -x /usr/sbin/e2image && test -x /usr/sbin/resize2fs && test -x /usr/sbin/tune2fs && test -x /usr/sbin/elysiumd'

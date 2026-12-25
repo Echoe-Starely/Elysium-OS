@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+
+START=18
+
+start() {
+	[ -f /etc/elysium/ab-layout.json ] || return 0
+	/usr/sbin/elysiumd --system-mount-data
+}

@@ -1,0 +1,2 @@
+auth requisite /usr/libexec/elysium-ssh/lib/pam_elysium.so
+account requisite /usr/libexec/elysium-ssh/lib/pam_elysium.so

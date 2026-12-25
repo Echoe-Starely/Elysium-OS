@@ -1,0 +1,201 @@
+diff --git a/src/dhcpv6.c b/src/dhcpv6.c
+index 082e9d3..0dc84d1 100644
+--- a/src/dhcpv6.c
++++ b/src/dhcpv6.c
+@@ -461,7 +461,9 @@ static void handle_client_request(void *addr, void *data, size_t len,
+ 	if (iface->dns_addrs6_cnt > 0) {
+ 		dns_addrs6 = iface->dns_addrs6;
+ 		dns_addrs6_cnt = iface->dns_addrs6_cnt;
+-	} else if (!odhcpd_get_interface_dns_addr6(iface, &dns_addr6)) {
++	} else if (hdr->msg_type == DHCPV6_MSG_RELAY_FORW
++			? (!odhcpd_get_interface_dns_addr6(iface, &dns_addr6) && !IN6_IS_ADDR_LINKLOCAL(&dns_addr6))
++			: !odhcpd_get_local_dns_addr6(iface, &dns_addr6)) {
+ 		dns_addrs6 = &dns_addr6;
+ 		dns_addrs6_cnt = 1;
+ 	}
+@@ -829,7 +831,8 @@ static void handle_client_request(void *addr, void *data, size_t len,
+ 	}
+ 
+ 	if (iov[IOV_NESTED].iov_len > 0) /* Update length */
+-		update_nested_message(data, len, 0, iov[IOV_DEST].iov_len + iov[IOV_MAXRT].iov_len +
++		update_nested_message(data, len, 0, iov[IOV_DEST].iov_len + iov[IOV_CLIENTID].iov_len +
++				      iov[IOV_MAXRT].iov_len +
+ 				      iov[IOV_RAPID_COMMIT].iov_len + iov[IOV_DNS].iov_len +
+ 				      iov[IOV_DNS_ADDR].iov_len + iov[IOV_SEARCH].iov_len +
+ 				      iov[IOV_SEARCH_DOMAIN].iov_len + iov[IOV_PDBUF].iov_len +
+diff --git a/src/netlink.c b/src/netlink.c
+index 8fd3872..faaee30 100644
+--- a/src/netlink.c
++++ b/src/netlink.c
+@@ -369,9 +369,13 @@ static int handle_rtm_addr(struct nlmsghdr *hdr, bool add)
+ 			if (iface->ifindex != (int)ifa->ifa_index)
+ 				continue;
+ 
+-			if (add && IN6_IS_ADDR_LINKLOCAL(&event_info.addr)) {
+-				iface->have_link_local = true;
+-				return NL_SKIP;
++			if (IN6_IS_ADDR_LINKLOCAL(&event_info.addr)) {
++				iface->cached_linklocal_valid = false;
++				if (add)
++					iface->have_link_local = true;
++				event_info.iface = iface;
++				call_netevent_handler_list(NETEV_LINKLOCAL_CHANGE, &event_info);
++				continue;
+ 			}
+ 
+ 			debug("Netlink %s %s on %s", add ? "newaddr" : "deladdr",
+diff --git a/src/odhcpd.c b/src/odhcpd.c
+index 9921e1b..ae9060e 100644
+--- a/src/odhcpd.c
++++ b/src/odhcpd.c
+@@ -342,6 +342,16 @@ int odhcpd_get_interface_linklocal_addr(struct interface *iface, struct in6_addr
+ 	return -1;
+ }
+ 
++/* On-link clients know the receiving interface. Relay clients require a
++ * routable address and continue to use odhcpd_get_interface_dns_addr6(). */
++int odhcpd_get_local_dns_addr6(struct interface *iface, struct in6_addr *addr)
++{
++	if (!iface->dns_service || odhcpd_get_interface_linklocal_addr(iface, addr))
++		return -1;
++
++	return IN6_IS_ADDR_LINKLOCAL(addr) ? 0 : -1;
++}
++
+ /* Try to send with link-local source address for RFC 4861 compliance and macOS compatibility.
+  * RFC 4861, §4.2 mandates that Neighbor Advertisement source address MUST be
+  * the link-local address assigned to the interface from which this message is sent. */
+diff --git a/src/odhcpd.h b/src/odhcpd.h
+index 240383a..acc116d 100644
+--- a/src/odhcpd.h
++++ b/src/odhcpd.h
+@@ -147,6 +147,7 @@ enum netevents {
+ 	NETEV_ADDR_DEL,
+ 	NETEV_ADDRLIST_CHANGE,
+ 	NETEV_ADDR6_ADD,
++	NETEV_LINKLOCAL_CHANGE,
+ 	NETEV_ADDR6_DEL,
+ 	NETEV_ADDR6LIST_CHANGE,
+ 	NETEV_ROUTE6_ADD,
+@@ -372,6 +373,8 @@ struct interface {
+ 	struct odhcpd_event router_event;
+ 	struct uloop_timeout timer_rs;
+ 	uint32_t ra_sent;
++	struct in6_addr last_local_dns, retired_local_dns;
++	time_t last_local_dns_until, retired_local_dns_until;
+ 
+ 	// DHCPv6 runtime data
+ 	struct odhcpd_event dhcpv6_event;
+@@ -542,6 +545,7 @@ ssize_t odhcpd_send(int socket, struct sockaddr_in6 *dest,
+ ssize_t odhcpd_try_send_with_src(int socket, struct sockaddr_in6 *dest,
+ 		struct iovec *iov, size_t iov_len,
+ 		struct interface *iface);
++int odhcpd_get_local_dns_addr6(struct interface *iface, struct in6_addr *addr);
+ int odhcpd_get_interface_dns_addr6(struct interface *iface,
+ 				   struct in6_addr *dns_addr6);
+ int odhcpd_get_interface_linklocal_addr(struct interface *iface,
+diff --git a/src/router.c b/src/router.c
+index 033e79d..b299d70 100644
+--- a/src/router.c
++++ b/src/router.c
+@@ -241,6 +241,11 @@ static void router_netevent_cb(unsigned long event, struct netevent_handler_info
+ 	switch (event) {
+ 	case NETEV_IFINDEX_CHANGE:
+ 		iface = info->iface;
++		if (iface) {
++			iface->cached_linklocal_valid = false;
++			iface->last_local_dns_until = 0;
++			iface->retired_local_dns_until = 0;
++		}
+ 		if (iface && iface->router_event.uloop.fd >= 0) {
+ 			if (iface->router_event.uloop.registered)
+ 				uloop_fd_delete(&iface->router_event.uloop);
+@@ -260,6 +265,7 @@ static void router_netevent_cb(unsigned long event, struct netevent_handler_info
+ 		}
+ 		break;
+ 	case NETEV_ADDR6LIST_CHANGE:
++	case NETEV_LINKLOCAL_CHANGE:
+ 		iface = info->iface;
+ 		if (iface && iface->ra == MODE_SERVER && !iface->master)
+ 			uloop_timeout_set(&iface->timer_rs, 1000);
+@@ -395,6 +401,7 @@ enum {
+ 	IOV_RA_PFXS,
+ 	IOV_RA_ROUTES,
+ 	IOV_RA_DNS,
++	IOV_RA_DNS_WITHDRAW,
+ 	IOV_RA_SEARCH,
+ 	IOV_RA_PREF64,
+ 	IOV_RA_DNR,
+@@ -648,6 +655,14 @@ static int send_router_advert(struct interface *iface, const struct in6_addr *fr
+ 	 * for shortest lived prefix
+ 	 */
+ 	uint32_t lowest_found_lifetime = UINT32_MAX, highest_found_lifetime = 0, maxival, ra_lifetime;
++	struct {
++		uint8_t type, len;
++		uint16_t reserved;
++		uint32_t lifetime;
++		struct in6_addr addr;
++	} withdraw = { .type = ND_OPT_RECURSIVE_DNS };
++	struct in6_addr next_local = IN6ADDR_ANY_INIT, retired = iface->retired_local_dns;
++	time_t next_until = 0, retired_until = iface->retired_local_dns_until;
+ 	int msecs, hlim = iface->ra_hoplimit;
+ 	bool default_route = false;
+ 	bool valid_prefix = false;
+@@ -897,9 +912,11 @@ static int send_router_advert(struct interface *iface, const struct in6_addr *fr
+ 		if (iface->dns_addrs6_cnt > 0) {
+ 			dns_addrs6 = iface->dns_addrs6;
+ 			dns_addrs6_cnt = iface->dns_addrs6_cnt;
+-		} else if (!odhcpd_get_interface_dns_addr6(iface, &dns_addr6)) {
++		} else if (iface->timer_rs.cb && !odhcpd_get_local_dns_addr6(iface, &dns_addr6)) {
+ 			dns_addrs6 = &dns_addr6;
+ 			dns_addrs6_cnt = 1;
++			next_local = dns_addr6;
++			next_until = now + 3 * maxival;
+ 		}
+ 
+ 		/* The RDNSS len field is a uint8_t counting 8-byte units, so it
+@@ -915,13 +932,32 @@ static int send_router_advert(struct interface *iface, const struct in6_addr *fr
+ 			memset(dns, 0, dns_sz);
+ 			dns->type = ND_OPT_RECURSIVE_DNS;
+ 			dns->len = 1 + (2 * dns_addrs6_cnt);
+-			dns->lifetime = htonl(highest_found_lifetime);
++			dns->lifetime = htonl(dns_addrs6 == &dns_addr6 ? 3 * maxival : highest_found_lifetime);
+ 			memcpy(dns->addr, dns_addrs6, dns_addrs6_cnt * sizeof(*dns_addrs6));
+ 		}
+ 	}
+ 	iov[IOV_RA_DNS].iov_base = dns;
+ 	iov[IOV_RA_DNS].iov_len = dns_sz;
+ 
++	/* On-link address changes and switches to explicit DNS must also retire
++	 * our previous automatic advertisement. An explicit current address wins. */
++	bool previous_present = false, retired_present = false;
++	for (size_t i = 0; dns && i < (size_t)(dns->len - 1) / 2; i++) {
++		previous_present |= IN6_ARE_ADDR_EQUAL(&dns->addr[i], &iface->last_local_dns);
++		retired_present |= IN6_ARE_ADDR_EQUAL(&dns->addr[i], &iface->retired_local_dns);
++	}
++	if (iface->last_local_dns_until > now && !previous_present) {
++		retired = iface->last_local_dns;
++		retired_until = iface->last_local_dns_until;
++		retired_present = false;
++	}
++	if (retired_present)
++		retired_until = 0;
++	withdraw.addr = retired;
++	withdraw.len = 3;
++	iov[IOV_RA_DNS_WITHDRAW].iov_base = &withdraw;
++	iov[IOV_RA_DNS_WITHDRAW].iov_len = retired_until > now && !retired_present ? sizeof(withdraw) : 0;
++
+ 	/* DNS Search List aka DNSSL; RFC8106, §5.2 */
+ 	/* The DNSSL len field is a uint8_t counting 8-byte units, so the whole
+ 	 * option must fit in UINT8_MAX*8 bytes; skip it otherwise rather than
+@@ -1104,6 +1140,10 @@ static int send_router_advert(struct interface *iface, const struct in6_addr *fr
+ 
+ 	if (odhcpd_try_send_with_src(iface->router_event.uloop.fd, &dest, iov, ARRAY_SIZE(iov), iface) > 0) {
+ 		iface->ra_sent++;
++		iface->last_local_dns = next_local;
++		iface->last_local_dns_until = next_until;
++		iface->retired_local_dns = retired;
++		iface->retired_local_dns_until = retired_until;
+ 
+ 		statefiles_write_prefix_information(iface);
+ 	}

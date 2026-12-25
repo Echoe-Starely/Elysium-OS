@@ -1,0 +1,191 @@
+#!/bin/sh
+# Local tty1 information screen. Sampling never changes network configuration.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+case "${1:-}" in
+    --once) once=1 ;;
+    --dashboard) once=0 ;;
+    *) printf 'Usage: elysium-console-screen --once|--dashboard\n' >&2; exit 2 ;;
+esac
+[ "$#" -eq 1 ] || exit 2
+
+clean_text() {
+    LC_ALL=C tr '\000-\037\177' ' '
+}
+
+pair() {
+    if [ "$columns" -ge 88 ]; then
+        right_width=$((columns - 42))
+        printf '  %-38.38s  %.*s\n' "$1" "$right_width" "$2"
+    else
+        printf '  %s\n  %s\n' "$1" "$2"
+    fi
+}
+
+storage_summary() {
+    df -Pk "$2" 2>/dev/null | awk -v label="$1" 'NR > 1 && $2 ~ /^[0-9]+$/ && $2 > 0 {
+        printf "%s  %s of %.1f GiB", label, $5, $2 / 1048576; exit
+    }'
+}
+
+render() {
+    [ "$once" -eq 1 ] || printf '\033[2J\033[H'
+    /usr/sbin/elysium-console --welcome || printf '\nElysium OS\n\n'
+    columns=80
+    dimensions=$(stty size 2>/dev/null)
+    candidate=${dimensions##* }
+    case "$candidate" in ''|*[!0-9]*) ;; *) [ "$candidate" -gt 0 ] && columns=$candidate ;; esac
+    version=$(jsonfilter -i /etc/elysium/image.json -e '@.package.version' 2>/dev/null)
+    # Same installed-counter source as elysiumd system_update_install::STATE.
+    counter=$(jsonfilter -i /etc/elysium/update/policy.json -e '@.releaseCounter' 2>/dev/null)
+    case "$counter" in
+        ''|0|*[!0-9]*) ;;
+        *)
+            case "$version" in
+                *-r[0-9]*) version="${version%-r*}-r$counter" ;;
+                *) version="0.1.0-r$counter" ;;
+            esac
+            ;;
+    esac
+    [ -n "$version" ] || version=unavailable
+    printf '  System version  %s\n' "$version"
+    load=$(awk '{printf "Load averages   %s %s %s", $1, $2, $3; exit}' /proc/loadavg 2>/dev/null)
+    uptime=$(awk '{n=int($1); printf "Uptime  %dd %dh %dm", n / 86400, n % 86400 / 3600, n % 3600 / 60; exit}' /proc/uptime 2>/dev/null)
+    memory=$(awk '
+        $1 == "MemTotal:" {total=$2}
+        $1 == "MemAvailable:" {available=$2; has_available=1}
+        $1 == "MemFree:" {free=$2}
+        $1 == "Buffers:" {buffers=$2}
+        $1 == "Cached:" {cached=$2}
+        $1 == "SReclaimable:" {reclaimable=$2}
+        $1 == "Shmem:" {shared=$2}
+        END {
+            if (total <= 0) {printf "Memory used  unavailable"; exit}
+            if (!has_available) available=free+buffers+cached+reclaimable-shared;
+            if (available < 0) available=0; if (available > total) available=total;
+            printf "Memory used     %.0f%% of %.1f GiB", (total-available) * 100 / total, total / 1048576
+        }' /proc/meminfo 2>/dev/null)
+    cpu=$(awk -F: '/^model name[[:space:]]*:/ || /^Hardware[[:space:]]*:/ {sub(/^[[:space:]]*/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null | clean_text)
+    system_storage=$(storage_summary 'System (/)     ' /)
+    app_storage=
+    if grep -Fq ' /mnt/elysium-data ' /proc/mounts 2>/dev/null; then
+        app_storage=$(storage_summary 'Applications' /mnt/elysium-data)
+    fi
+    [ -n "$load" ] || load='Load averages   unavailable'
+    [ -n "$uptime" ] || uptime='Uptime  unavailable'
+    [ -n "$memory" ] || memory='Memory used     unavailable'
+    [ -n "$cpu" ] || cpu=unavailable
+    [ -n "$system_storage" ] || system_storage='System (/)      unavailable'
+    [ -n "$app_storage" ] || app_storage='Applications  not mounted / unavailable'
+    printf '\n'
+    pair "$load" "$uptime"
+    pair "$memory" "CPU  $cpu"
+    pair "$system_storage" "$app_storage"
+    printf '\n  Network ports (sampled link state)\n'
+    found=0
+    for port in /sys/class/net/*; do
+        [ -e "$port/device" ] || continue
+        found=1
+        name=${port##*/}
+        carrier=$(cat "$port/carrier" 2>/dev/null)
+        speed=$(cat "$port/speed" 2>/dev/null)
+        case "$carrier" in
+            1)
+                case "$speed" in
+                    ''|*[!0-9]*|0) link=connected ;;
+                    *) link="up ${speed}Mb/s" ;;
+                esac
+                ;;
+            0) link=disconnected ;;
+            *) link=unknown ;;
+        esac
+        device=$(readlink -f "$port/device" 2>/dev/null)
+        driver=$(readlink -f "$port/device/driver" 2>/dev/null)
+        driver=${driver##*/}
+        model=
+        if command -v lspci >/dev/null 2>&1; then
+            case "${device##*/}" in
+                ????\:??\:??.?)
+                    model=$(lspci -s "${device##*/}" 2>/dev/null | sed 's/^[^ ]* [^:]*: //')
+                    ;;
+            esac
+        fi
+        if [ -z "$model" ]; then
+            vendor=$(cat "$port/device/vendor" 2>/dev/null)
+            identifier=$(cat "$port/device/device" 2>/dev/null)
+            if [ -n "$vendor" ] && [ -n "$identifier" ]; then
+                model="PCI ${vendor#0x}:${identifier#0x}"
+                # Linux v6.12 igc IDs and Intel vendor 8086; no board/model inference.
+                # https://github.com/torvalds/linux/blob/v6.12/drivers/net/ethernet/intel/igc/igc_hw.h
+                # https://github.com/torvalds/linux/blob/v6.12/drivers/net/ethernet/intel/igc/igc_main.c
+                # https://github.com/torvalds/linux/blob/v6.12/include/linux/pci_ids.h
+                known_model=
+                case "$vendor:$identifier" in
+                    0x8086:0x15f2) known_model='Intel I225-LM' ;;
+                    0x8086:0x15f3) known_model='Intel I225-V' ;;
+                    0x8086:0x15f8) known_model='Intel I225-I' ;;
+                    0x8086:0x0d9f) known_model='Intel I225-IT' ;;
+                    0x8086:0x3100) known_model='Intel I225-K' ;;
+                    0x8086:0x3101) known_model='Intel I225-K2' ;;
+                    0x8086:0x5502) known_model='Intel I225-LMVP' ;;
+                    0x8086:0x125b) known_model='Intel I226-LM' ;;
+                    0x8086:0x125c) known_model='Intel I226-V' ;;
+                    0x8086:0x125d) known_model='Intel I226-IT' ;;
+                    0x8086:0x3102) known_model='Intel I226-K' ;;
+                    0x8086:0x5503) known_model='Intel I226-LMVP' ;;
+                esac
+                [ -z "$known_model" ] || model="$known_model [$model]"
+            elif [ -r "$port/device/product" ]; then
+                model=$(cat "$port/device/product")
+            else
+                model="model unavailable"
+            fi
+            [ -z "$driver" ] || model="$model ($driver)"
+        fi
+        model=$(printf '%s' "$model" | clean_text)
+        printf '  %-7s %-15s %.64s\n' "$name" "$link" "$model"
+    done
+    [ "$found" -eq 1 ] || printf '  Physical port information unavailable.\n'
+    printf '\n  Assigned addresses (not Internet reachability tests)\n'
+    addresses=$(ip -o -4 address show scope global 2>/dev/null | awk '{print "  " $2 " IPv4  " $4}')
+    if [ -n "$addresses" ]; then printf '%s\n' "$addresses"; else printf '  IPv4  no assigned address\n'; fi
+    ip -o -6 address show scope global 2>/dev/null | awk '{
+        address=tolower($4);
+        kind=(address ~ /^f[cd]/ ? "IPv6 ULA (local)" : "IPv6 address");
+        print "  " $2 " " kind "  " $4
+    }'
+    printf '\n'
+}
+
+if [ "$once" -eq 1 ]; then render; exit 0; fi
+[ -t 0 ] && [ -t 1 ] && [ "$(readlink /proc/self/fd/0 2>/dev/null)" = /dev/tty1 ] || exit 1
+[ -z "${SSH_CONNECTION:-}${SSH_TTY:-}${FAILSAFE:-}" ] || exit 1
+
+saved_terminal=$(stty -g 2>/dev/null)
+saved_level=
+suppressed=0
+restore() {
+    if [ "$suppressed" -eq 1 ]; then
+        { printf '%s\n' "$saved_level" > /proc/sys/kernel/printk; } 2>/dev/null
+        suppressed=0
+    fi
+    [ -z "$saved_terminal" ] || stty "$saved_terminal" 2>/dev/null
+}
+trap restore 0
+trap 'exit 0' HUP INT TERM
+# Only console emission changes. Kernel/syslog ring buffers remain intact.
+if [ -r /proc/sys/kernel/printk ]; then
+    read -r saved_level remaining_levels < /proc/sys/kernel/printk
+    case "$saved_level" in
+        [0-9]|1[0-5])
+            if { printf '1\n' > /proc/sys/kernel/printk; } 2>/dev/null; then suppressed=1; fi
+            ;;
+    esac
+fi
+stty -echo 2>/dev/null
+while :; do
+    render
+    printf '  [Enter] Command line  |  refreshes every 5 seconds\n'
+    if IFS= read -r -t 5 key && [ -z "$key" ]; then break; fi
+done
+restore
+printf '\n  Local command line. Type exit to return to the information screen.\n\n'

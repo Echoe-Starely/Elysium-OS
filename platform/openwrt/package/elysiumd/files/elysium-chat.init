@@ -1,0 +1,110 @@
+#!/bin/sh /etc/rc.common
+
+START=97
+STOP=13
+USE_PROCD=1
+extra_command "stop_managed" "Stop QQ until the next panel login"
+extra_command "start_qr" "Open QQ login from the panel"
+
+state=/var/run/elysium-chat-state
+
+ensure_state() {
+	[ ! -L "$state" ] && mkdir -p -m 0700 "$state" && [ -d "$state" ] && [ ! -L "$state" ]
+}
+
+lock_commands() {
+	ensure_state || return 1
+	[ ! -L "$state/commands.lock" ] || return 1
+	exec 9>"$state/commands.lock"
+	flock -x 9
+}
+
+write_status() {
+	(umask 077; tmp=$(mktemp "$state/status.XXXXXXXX") &&
+		printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$state/status")
+}
+
+wait_stopped() (
+	# A successful procd delete only acknowledges the request. The runner
+	# holds this lock until it and its managed children have stopped.
+	[ ! -L "$state/runner.lock" ] || return 1
+	exec 8>"$state/runner.lock"
+	local attempt=0 limit=${1:-25}
+	until flock -n -x 8; do
+		[ "$attempt" -lt "$limit" ] || return 1
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	rm -f /var/run/elysium-chat/control.sock
+)
+
+start_qr() (
+	lock_commands || return 1
+	[ ! -e "$state/shutdown-request" ] || return 1
+	if [ ! -e "$state/stop-request" ] && running; then
+		# An explicit panel click can release the short automatic boot wait.
+		(umask 077; : > "$state/start-now") || return 1
+		return 0
+	fi
+	# An earlier stop may have been interrupted. Wait for the old owner
+	# before clearing its stop request and admitting a new profile user.
+	if [ -e "$state/stop-request" ] && running; then
+		stop || return 1
+	fi
+	wait_stopped || { write_status runtimeFailed; return 1; }
+	rm -f "$state/stop-request" || return 1
+	# A start acknowledgment can reach the browser before procd has spawned
+	# the supervisor. Publish its new intent before returning that response.
+	write_status starting || return 1
+	start resume || { write_status runtimeFailed; return 1; }
+)
+
+stop_managed() (
+	lock_commands || return 1
+	local data=/mnt/elysium-data/applications/elysium.chat identity current
+	identity=$(/usr/lib/elysium-chat/native-install data-identity) || return 1
+	cd -P "$data" && current=$(/usr/lib/elysium-chat/native-install current-identity) && [ "$current" = "$identity" ] || return 1
+	[ ! -L qq-runtime ] || return 1
+	(umask 077; : > "$state/stop-request") || return 1
+	write_status stopping || return 1
+	rm -f qq-runtime/enabled || return 1
+	if running; then stop || return 1; fi
+	wait_stopped || { write_status runtimeFailed; return 1; }
+	write_status stopped
+)
+
+shutdown() (
+	ensure_state || return 1
+	# Fence new panel starts before requesting procd deletion. Do not take
+	# the panel lock: an in-flight manual stop may itself be waiting for QQ.
+	(umask 077; : > "$state/shutdown-request") || return 1
+	stop
+	# The K-script queue cancels the script after 15 seconds. Normally this
+	# lock is released as soon as QQ and its worker finish closing the profile.
+	wait_stopped 14 || { logger -t elysium-chat 'QQ shutdown did not complete before unmount'; return 1; }
+)
+
+boot() (
+	# Resume an environment previously requested from the Chat panel.
+	lock_commands || return 1
+	[ ! -e "$state/stop-request" ] && ! running || return 0
+	[ -f /mnt/elysium-data/applications/elysium.chat/qq-runtime/enabled ] || return 0
+	rm -f "$state/start-now" || return 1
+	start boot
+)
+
+start_service() {
+	local mode=resume
+	[ ! -e "$state/shutdown-request" ] || return 1
+	case "${1:-}" in qr|boot) mode=$1 ;; esac
+	if [ "${1:-}" != resume ] && [ "$mode" != boot ]; then
+		ensure_state || return 1
+		rm -f "$state/stop-request" || return 1
+	fi
+	procd_open_instance
+	procd_set_param command /usr/sbin/elysium-qq-service "$mode"
+	procd_set_param limits core="0"
+	procd_set_param stderr 1
+	procd_set_param term_timeout 25
+	procd_close_instance
+}

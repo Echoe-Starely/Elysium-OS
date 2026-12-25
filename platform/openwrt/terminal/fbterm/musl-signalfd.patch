@@ -1,0 +1,14 @@
+--- a/src/fbterm.cpp
++++ b/src/fbterm.cpp
+@@ -41,2 +41,1 @@
+-// <sys/signalfd.h> offered by some systems has bug with g++
+-#include "signalfd.h"
++#include <sys/signalfd.h>
+@@ -212,1 +211,1 @@
+-			s32 pid = waitpid(WAIT_ANY, 0, WNOHANG);
++			s32 pid = waitpid(-1, 0, WNOHANG);
+--- a/src/improxy.cpp
++++ b/src/improxy.cpp
+@@ -26,1 +26,2 @@
+ #include <sys/socket.h>
++#include <sys/select.h>

@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+
+START=12
+
+start() {
+	[ -f /etc/elysium/storage-repartition.json ] || return 0
+	/usr/sbin/elysiumd --system-apply-repartition > /tmp/elysium-storage-repartition.log 2>&1
+}

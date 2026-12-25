@@ -1,0 +1,284 @@
+diff --git a/adapter/outbound/base.go b/adapter/outbound/base.go
+--- a/adapter/outbound/base.go
++++ b/adapter/outbound/base.go
+@@ -210,7 +210,7 @@
+ 	cDialer := b.DialerForAPI
+ 	if cDialer == nil {
+ 		if b.DialerProxy != "" {
+-			cDialer = proxydialer.NewByName(b.DialerProxy, b.NewTunnel())
++			cDialer = proxydialer.NewForProxyFront(b.DialerProxy, b.NewTunnel())
+ 		} else {
+ 			cDialer = dialer.NewDialer(opts...)
+ 		}
+diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
+--- a/adapter/outbound/direct.go
++++ b/adapter/outbound/direct.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"fmt"
+ 	"net"
+ 
+@@ -23,8 +24,13 @@
+ 	Name string `proxy:"name"`
+ }
+ 
++var ErrDirectProxyFront = errors.New("required proxy front resolved to direct")
++
+ // DialContext implements C.ProxyAdapter
+ func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	if metadata.RequireProxyFront {
++		return nil, ErrDirectProxyFront
++	}
+ 	if err := d.loopBack.CheckConn(metadata); err != nil {
+ 		return nil, err
+ 	}
+@@ -39,6 +45,9 @@
+ 
+ // ListenPacketContext implements C.ProxyAdapter
+ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
++	if metadata.RequireProxyFront {
++		return nil, ErrDirectProxyFront
++	}
+ 	if err := d.loopBack.CheckPacketConn(metadata); err != nil {
+ 		return nil, err
+ 	}
+diff --git a/component/proxydialer/byname.go b/component/proxydialer/byname.go
+--- a/component/proxydialer/byname.go
++++ b/component/proxydialer/byname.go
+@@ -15,36 +15,46 @@
+ }
+ 
+ type byNameProxyDialer struct {
+-	proxyName string
+-	tunnel    C.Tunnel
++	proxyName         string
++	tunnel            C.Tunnel
++	requireProxyFront bool
+ }
+ 
+-func (d byNameProxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
++func (d byNameProxyDialer) resolve() (proxyDialer, error) {
+ 	tunnel, _ := d.tunnel.(Tunnel)
+ 	if tunnel == nil {
+-		return nil, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
++		return proxyDialer{}, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
+ 	}
+ 	proxies := tunnel.Proxies()
+ 	proxy, ok := proxies[d.proxyName]
+ 	if !ok {
+-		return nil, fmt.Errorf("proxyName[%s] not found", d.proxyName)
++		return proxyDialer{}, fmt.Errorf("proxyName[%s] not found", d.proxyName)
+ 	}
+-	return New(proxy, true).DialContext(ctx, network, address)
++	return proxyDialer{proxy: proxy, statistic: true, requireProxyFront: d.requireProxyFront}, nil
++}
++
++func (d byNameProxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
++	dialer, err := d.resolve()
++	if err != nil {
++		return nil, err
++	}
++	return dialer.DialContext(ctx, network, address)
+ }
+ 
+ func (d byNameProxyDialer) ListenPacket(ctx context.Context, network, address string, rAddrPort netip.AddrPort) (net.PacketConn, error) {
+-	tunnel, _ := d.tunnel.(Tunnel)
+-	if tunnel == nil {
+-		return nil, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
++	dialer, err := d.resolve()
++	if err != nil {
++		return nil, err
+ 	}
+-	proxies := tunnel.Proxies()
+-	proxy, ok := proxies[d.proxyName]
+-	if !ok {
+-		return nil, fmt.Errorf("proxyName[%s] not found", d.proxyName)
+-	}
+-	return New(proxy, true).ListenPacket(ctx, network, address, rAddrPort)
++	return dialer.ListenPacket(ctx, network, address, rAddrPort)
+ }
+ 
+ func NewByName(proxyName string, tunnel C.Tunnel) C.Dialer {
+ 	return byNameProxyDialer{proxyName: proxyName, tunnel: tunnel}
+ }
++
++// NewForProxyFront requires an intermediary unless the configuration literally
++// names DIRECT. The decision is enforced by the selected leaf on each dial.
++func NewForProxyFront(proxyName string, tunnel C.Tunnel) C.Dialer {
++	return byNameProxyDialer{proxyName: proxyName, tunnel: tunnel, requireProxyFront: proxyName != "DIRECT"}
++}
+diff --git a/component/proxydialer/proxydialer.go b/component/proxydialer/proxydialer.go
+--- a/component/proxydialer/proxydialer.go
++++ b/component/proxydialer/proxydialer.go
+@@ -13,8 +13,9 @@
+ )
+ 
+ type proxyDialer struct {
+-	proxy     C.ProxyAdapter
+-	statistic bool
++	proxy             C.ProxyAdapter
++	statistic         bool
++	requireProxyFront bool
+ }
+ 
+ func New(proxy C.ProxyAdapter, statistic bool) C.Dialer {
+@@ -22,7 +23,7 @@
+ }
+ 
+ func (p proxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+-	currentMeta := &C.Metadata{Type: C.INNER}
++	currentMeta := &C.Metadata{Type: C.INNER, RequireProxyFront: p.requireProxyFront}
+ 	if err := currentMeta.SetRemoteAddress(address); err != nil {
+ 		return nil, err
+ 	}
+@@ -54,7 +55,7 @@
+ 	if !strings.HasPrefix(network, "udp") {
+ 		return nil, fmt.Errorf("proxyDialer only support udp network, but got: %s", network)
+ 	}
+-	currentMeta := &C.Metadata{Type: C.INNER, DstIP: rAddrPort.Addr(), DstPort: rAddrPort.Port()}
++	currentMeta := &C.Metadata{Type: C.INNER, DstIP: rAddrPort.Addr(), DstPort: rAddrPort.Port(), RequireProxyFront: p.requireProxyFront}
+ 	return p.listenPacket(ctx, currentMeta)
+ }
+ 
+diff --git a/constant/metadata.go b/constant/metadata.go
+--- a/constant/metadata.go
++++ b/constant/metadata.go
+@@ -215,6 +215,8 @@
+ 
+ 	RawSrcAddr net.Addr `json:"-"`
+ 	RawDstAddr net.Addr `json:"-"`
++	// Only set on internal dials to a landing through a named proxy front.
++	RequireProxyFront bool `json:"-"`
+ 	// Only domain rule
+ 	SniffHost string `json:"sniffHost"`
+ }
+diff --git a/adapter/outboundgroup/elysium_required_front_test.go b/adapter/outboundgroup/elysium_required_front_test.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outboundgroup/elysium_required_front_test.go
+@@ -0,0 +1,122 @@
++package outboundgroup
++
++import (
++	"errors"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/adapter"
++	"github.com/metacubex/mihomo/adapter/outbound"
++	C "github.com/metacubex/mihomo/constant"
++	P "github.com/metacubex/mihomo/constant/provider"
++	"github.com/stretchr/testify/require"
++)
++
++type frontTestTunnel struct {
++	C.Tunnel
++	proxies map[string]C.Proxy
++}
++
++func (r frontTestTunnel) Proxies() map[string]C.Proxy { return r.proxies }
++
++type frontTestProvider struct {
++	P.ProxyProvider
++	version uint32
++	nodes   []C.Proxy
++}
++
++func (p *frontTestProvider) Version() uint32    { return p.version }
++func (p *frontTestProvider) Touch()             {}
++func (p *frontTestProvider) Proxies() []C.Proxy { return p.nodes }
++func (p *frontTestProvider) replace(nodes ...C.Proxy) {
++	p.nodes = nodes
++	p.version++
++}
++
++func TestElysiumRequiredProxyFront(t *testing.T) {
++	landing, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	require.NoError(t, err)
++	defer landing.Close()
++	dest := landing.Addr().String()
++	udpDest := netip.MustParseAddrPort(dest)
++	direct := adapter.NewProxy(outbound.NewDirect())
++	compatible := adapter.NewProxy(outbound.NewCompatible())
++	list := &frontTestProvider{version: 1}
++	inner, err := NewSelector(GroupCommonOption{Name: "nodes"}, SelectorOption{}, compatible, []P.ProxyProvider{list})
++	require.NoError(t, err)
++	outerList := &frontTestProvider{version: 1, nodes: []C.Proxy{adapter.NewProxy(inner)}}
++	outer, err := NewSelector(GroupCommonOption{Name: "front"}, SelectorOption{}, direct, []P.ProxyProvider{outerList})
++	require.NoError(t, err)
++	router := frontTestTunnel{proxies: map[string]C.Proxy{"front": adapter.NewProxy(outer), "DIRECT": direct}}
++	options := outbound.BasicOption{DialerProxy: "front", TunnelForAPI: router}
++	dialer := options.NewDialer(nil)
++	ctx := t.Context()
++	checkBlocked := func() {
++		t.Helper()
++		for _, addr := range []string{dest, "unresolvable.invalid:443"} {
++			conn, err := dialer.DialContext(ctx, "tcp", addr)
++			require.ErrorIs(t, err, outbound.ErrDirectProxyFront)
++			require.Nil(t, conn)
++		}
++		conn, err := dialer.DialContext(ctx, "udp", dest)
++		require.ErrorIs(t, err, outbound.ErrDirectProxyFront)
++		require.Nil(t, conn)
++		pc, err := dialer.ListenPacket(ctx, "udp", "", udpDest)
++		require.ErrorIs(t, err, outbound.ErrDirectProxyFront)
++		require.Nil(t, pc)
++	}
++	checkBlocked() // Empty nested provider resolves to COMPATIBLE.
++	list.replace(direct)
++	checkBlocked() // A group that now selects DIRECT cannot reach the landing.
++	outerList.replace()
++	checkBlocked() // Explicit empty-fallback: DIRECT on the outer group.
++	outerList.replace(adapter.NewProxy(inner))
++
++	requests := make(chan string, 1)
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		requests <- r.Method + " " + r.Host
++		w.WriteHeader(http.StatusOK)
++	}))
++	defer server.Close()
++	frontAddr := server.Listener.Addr().(*net.TCPAddr)
++	front, err := outbound.NewHttp(outbound.HttpOption{Name: "real front", Server: frontAddr.IP.String(), Port: frontAddr.Port})
++	require.NoError(t, err)
++	list.replace(adapter.NewProxy(front))
++	conn, err := dialer.DialContext(ctx, "tcp", dest)
++	require.NoError(t, err)
++	conn.Close()
++	require.Equal(t, "CONNECT "+dest, <-requests)
++	server.Close()
++	conn, err = dialer.DialContext(ctx, "tcp", dest)
++	require.Error(t, err)
++	require.False(t, errors.Is(err, outbound.ErrDirectProxyFront)) // A real front failed on its own path.
++	require.Nil(t, conn)
++	list.replace()
++	checkBlocked() // Provider removed the front after a successful connection.
++	require.NoError(t, landing.SetDeadline(time.Now().Add(50*time.Millisecond)))
++	unexpected, err := landing.Accept()
++	if err == nil {
++		unexpected.Close()
++		t.Fatal("landing received a direct connection")
++	}
++	var timeout net.Error
++	require.ErrorAs(t, err, &timeout)
++	require.True(t, timeout.Timeout())
++
++	options.DialerProxy = "DIRECT" // Explicit direct operation remains usable.
++	directDialer := options.NewDialer(nil)
++	require.NoError(t, landing.SetDeadline(time.Now().Add(2*time.Second)))
++	conn, err = directDialer.DialContext(ctx, "tcp", dest)
++	require.NoError(t, err)
++	conn.Close()
++	accepted, err := landing.Accept()
++	require.NoError(t, err)
++	accepted.Close()
++	pc, err := directDialer.ListenPacket(ctx, "udp", "", udpDest)
++	require.NoError(t, err)
++	pc.Close()
++}

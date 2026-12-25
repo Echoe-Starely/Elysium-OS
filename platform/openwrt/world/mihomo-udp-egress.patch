@@ -1,0 +1,14 @@
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -684,4 +684,10 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, error
+ 				if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
++					// A matched World LAN policy owns this UDP/443 request. Reject it
++					// before a lower-priority rule or the implicit direct route can
++					// change its egress. TCP clients can reconnect through the policy.
++					if metadata.InName == "world-transparent" && metadata.DstPort == 443 {
++						return proxies["REJECT"], rule, nil
++					}
+ 					log.Debugln("%s UDP is not supported", adapter.Name())
+ 					continue
+ 				}

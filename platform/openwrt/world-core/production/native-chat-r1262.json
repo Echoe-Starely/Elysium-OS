@@ -1,0 +1,52 @@
+{
+  "parentBundleSha256": "0211b27fbb152c31497d36b01bfc3499d5e73824393b17ffbb8ab916c30b937a",
+  "parentReleaseCounter": 1261,
+  "parentDaemonSha256": "11a2765fd2634fa7214de4a94f295640cbe05b32ccf3eeb63b32ca9a64cfb910",
+  "daemonSha256": "11a2765fd2634fa7214de4a94f295640cbe05b32ccf3eeb63b32ca9a64cfb910",
+  "nativeLoginAdapterSha256": "05dd412f41644acca4556fda41b07335b560ee2eaebfce7ad47850f5176164de",
+  "parentComponents": {
+    "usr/lib/elysium-chat/bili-reader": "5a4ab3ceff35002a142535cc45822b8afa42ddba0345f0f095cb93ea295a34de",
+    "usr/lib/elysium-chat/chat_behavior.py": "df7fd86d825aa3e1b5186ea0700b698aa0b5582fbf7027e1d23ae50fe82f717e",
+    "usr/lib/elysium-chat/chat_bili.py": "27e833c6540379d7ea93f1422475bf12dc61735fc5a2594730c86be2d07bbe44",
+    "usr/lib/elysium-chat/chat_bili_account.py": "4120de3d08b2cb0a4f20c1d590e5bb88d953afca85c5ce7232a01bebde7bdfc8",
+    "usr/lib/elysium-chat/chat_browser.py": "b8efe9c665807da3f3c04cd37327f8ec9e05a9fc8241b878358a62ea9eae51b5",
+    "usr/lib/elysium-chat/chat_fish.py": "fa0e2e1caea4c06b96ea5ff7f01ddd7db960017ea7136713ebfeadf102d76d06",
+    "usr/lib/elysium-chat/chat_media.py": "8fd8def7d187ff4f1e31fe01ef504a89d68d6c0386598a582f59285e3f20ec63",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "fd3648a7738e9844e14f21dad62dd1d170c7b16f95a0161f71f43980ba08ed60",
+    "usr/lib/elysium-chat/chat_web.py": "43f4ed263fa43d4174249a3f378c3d8b894a306c55d8a746aeefc6f9055fafd4",
+    "usr/lib/elysium-chat/native-install": "27e56260af4177b6e404d1b3788d6791379de65968e43d10c9005c19aa49df2b",
+    "usr/lib/elysium-chat/native-jail": "c874dbfa8e1749d1628f418ef1f57619090e5316944f951bdcffdf583b4fcb12",
+    "usr/lib/elysium-chat/patch-login.py": "5469e558ad8a8e3ed0c569315ad2a11f1078200f93a227e6bbe886379bee549a",
+    "usr/lib/elysium-chat/qq-native.py": "e85abb1a9a016a29e5782fe25b35dd0f8332464eab4e66eba223a5bf5c8eb888",
+    "usr/lib/elysium-chat/worker.py": "35f26331817aaf609e8985dd66ccf8ca3455bd0b1f2045fef7fa4df334554699",
+    "usr/sbin/elysium-qq-service": "b6293f8bd98c51506c273632742c9b051f1c920b7a22bc91871d7616313bc8c8"
+  },
+  "components": {
+    "usr/lib/elysium-chat/bili-reader": "5a4ab3ceff35002a142535cc45822b8afa42ddba0345f0f095cb93ea295a34de",
+    "usr/lib/elysium-chat/chat_behavior.py": "df7fd86d825aa3e1b5186ea0700b698aa0b5582fbf7027e1d23ae50fe82f717e",
+    "usr/lib/elysium-chat/chat_bili.py": "27e833c6540379d7ea93f1422475bf12dc61735fc5a2594730c86be2d07bbe44",
+    "usr/lib/elysium-chat/chat_bili_account.py": "4120de3d08b2cb0a4f20c1d590e5bb88d953afca85c5ce7232a01bebde7bdfc8",
+    "usr/lib/elysium-chat/chat_browser.py": "b8efe9c665807da3f3c04cd37327f8ec9e05a9fc8241b878358a62ea9eae51b5",
+    "usr/lib/elysium-chat/chat_fish.py": "fa0e2e1caea4c06b96ea5ff7f01ddd7db960017ea7136713ebfeadf102d76d06",
+    "usr/lib/elysium-chat/chat_media.py": "8fd8def7d187ff4f1e31fe01ef504a89d68d6c0386598a582f59285e3f20ec63",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "fd3648a7738e9844e14f21dad62dd1d170c7b16f95a0161f71f43980ba08ed60",
+    "usr/lib/elysium-chat/chat_web.py": "43f4ed263fa43d4174249a3f378c3d8b894a306c55d8a746aeefc6f9055fafd4",
+    "usr/lib/elysium-chat/native-install": "27e56260af4177b6e404d1b3788d6791379de65968e43d10c9005c19aa49df2b",
+    "usr/lib/elysium-chat/native-jail": "c874dbfa8e1749d1628f418ef1f57619090e5316944f951bdcffdf583b4fcb12",
+    "usr/lib/elysium-chat/patch-login.py": "5469e558ad8a8e3ed0c569315ad2a11f1078200f93a227e6bbe886379bee549a",
+    "usr/lib/elysium-chat/qq-native.py": "e85abb1a9a016a29e5782fe25b35dd0f8332464eab4e66eba223a5bf5c8eb888",
+    "usr/lib/elysium-chat/worker.py": "35f26331817aaf609e8985dd66ccf8ca3455bd0b1f2045fef7fa4df334554699",
+    "usr/sbin/elysium-qq-service": "b6293f8bd98c51506c273632742c9b051f1c920b7a22bc91871d7616313bc8c8"
+  },
+  "console": {
+    "index.html": "0f0584bd5c2fe89bf3695c6ca6e78eca1d496bd84e8cbe220e435d6d5380c90a",
+    "yaml-LICENSE.txt": "05acf00ef5ba06a2ed6e4b324087711e553bee113eca01beb5561745ded1444e",
+    "assets/elysium-logo-translucent.svg": "1dcca888ab71bc4def64502a94eaf313745641e67712320ed186d7f014f97877",
+    "assets/fish-writing-scene-DsM4I_WP.webp": "935cdf71877df510bf1b4792a5cf8e7f9e0f2e6bddba97960cb94a54cd210eb7",
+    "assets/index-DgV925BX.css": "5a2b4004d50a829144d59f991b66e49038556b7f4d8325e588453cb9ff731c00",
+    "assets/index-DYa6gFi5.js": "f30956602d8e4ef6631ca5759110ce64919e1f87410b8c606c3266f5ca6294e4",
+    "assets/login-nebula.jpg": "cfc267059c4b415891225bb5ed590c2a7f2b3f3b7277157c224d2b400d615d92"
+  },
+  "chatInherited": true,
+  "worldInherited": false
+}

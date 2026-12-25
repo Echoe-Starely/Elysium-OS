@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-09-14",
+  "openWrtRelease": "25.12.5",
+  "architecture": "x86_64",
+  "kernelAbi": "6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95",
+  "extends": "multi-uplink-artifacts.json",
+  "directDependencies": [
+    "ddns-scripts=2.8.3-r5",
+    "ddns-scripts-services=2.8.3-r5",
+    "wireguard-tools=1.0.20250521-r1",
+    "kmod-wireguard=6.12.94-r1"
+  ],
+  "additionalPackageCount": 12,
+  "additionalTotalBytes": 158030,
+  "repositoryOverrides": [
+    {
+      "id": "base",
+      "index": { "remoteFilename": "packages.adb", "localFilename": "base.adb", "bytes": 110848, "sha256": "852de56eb6681d227f7b4080af0edefd678591d9c62e14394f55d4a9c0832ba5" },
+      "signatureAsc": { "remoteFilename": "packages.adb.asc", "localFilename": "base.adb.asc", "bytes": 299, "sha256": "540460952c93a53319c0fb7c9f1c27080d7e8a772689d1ddb30d7282a601f7aa" }
+    },
+    {
+      "id": "packages",
+      "index": { "remoteFilename": "packages.adb", "localFilename": "packages.adb", "bytes": 747514, "sha256": "4943078d7694a79a370a5ff8cc9d9db26ae0d8c3abd58466cd9cc9f2238fdec7" },
+      "signatureAsc": { "remoteFilename": "packages.adb.asc", "localFilename": "packages.adb.asc", "bytes": 299, "sha256": "e54449b1b8d07a05b3f2f5fa54c68c2776c94244fcbde525d800907f5d6bdf0d" }
+    }
+  ],
+  "packageOverrides": [
+    {
+      "name": "mwan3",
+      "version": "2.12.0-r3",
+      "repository": "packages",
+      "filename": "mwan3-2.12.0-r3.apk",
+      "bytes": 24470,
+      "url": "https://downloads.openwrt.org/releases/25.12.5/packages/x86_64/packages/mwan3-2.12.0-r3.apk",
+      "sha256": "566fe8e042c13ca2705705b6d34d6ebbb9bb6fb96a9b358ef0419ab7d55a584c",
+      "replacesSha256": "08338750fe9f98db0281d57553c229c65f5f15730992f3c3a6ecbb3b7456b5d4"
+    }
+  ],
+  "artifacts": [
+    { "name": "ddns-scripts", "version": "2.8.3-r5", "repository": "packages", "filename": "ddns-scripts-2.8.3-r5.apk", "bytes": 23373, "indexPackageHash": "917983c44072664b73164a69ee03a5919ab46059f3af04300057637ecb5040d8", "url": "https://downloads.openwrt.org/releases/25.12.5/packages/x86_64/packages/ddns-scripts-2.8.3-r5.apk", "sha256": "f9fccfda70718725e5fa4baa4835a0a256646a1a1aebe75d73683693e061673a" },
+    { "name": "ddns-scripts-services", "version": "2.8.3-r5", "repository": "packages", "filename": "ddns-scripts-services-2.8.3-r5.apk", "bytes": 7658, "indexPackageHash": "638cdb69a9f7c45eaac36a2682749273f7be6f2132269642eb432564c40bc22d", "url": "https://downloads.openwrt.org/releases/25.12.5/packages/x86_64/packages/ddns-scripts-services-2.8.3-r5.apk", "sha256": "bbe7e68ef8d5f1c3cb30df1a6fdb776eae84ce7a3ff0ac45e36da8ef26afd104" },
+    { "name": "resolveip", "version": "2", "repository": "base", "filename": "resolveip-2.apk", "bytes": 2248, "indexPackageHash": "4990b9012169a10ded6b3a200f769b5316360276926e6ca86541daab8da929ca", "url": "https://downloads.openwrt.org/releases/25.12.5/packages/x86_64/base/resolveip-2.apk", "sha256": "57fc465e64d46e0cc7a1a77d4a62b3514c97b3b96867c9adde1506b3ca4a749f" },
+    { "name": "wireguard-tools", "version": "1.0.20250521-r1", "repository": "base", "filename": "wireguard-tools-1.0.20250521-r1.apk", "bytes": 27751, "indexPackageHash": "051b3241fa01c01817522d9995ccbcab75e328903d42cca476e5015d55649946", "url": "https://downloads.openwrt.org/releases/25.12.5/packages/x86_64/base/wireguard-tools-1.0.20250521-r1.apk", "sha256": "110e26ea1b8b56a7649439374453a6c90c6f234d19cd2cda2b11298fd5db8a47" },
+    { "name": "kmod-wireguard", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-wireguard-6.12.94-r1.apk", "bytes": 33994, "indexPackageHash": "231714dbd1a81bc69154a7cc42f0dfe3caf2e86eff57b4669eb206868b3f694e", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-wireguard-6.12.94-r1.apk", "sha256": "dfcb67b0d7df9ba31c021442775b62fb99b2a194676c5b9b168ec04149ffe7d1" },
+    { "name": "kmod-crypto-kpp", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-crypto-kpp-6.12.94-r1.apk", "bytes": 2286, "indexPackageHash": "173c872110d9d52729c1ab8d0356c6ef4d042d671a233a60acae023b1d436992", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-crypto-kpp-6.12.94-r1.apk", "sha256": "b4b8c4445ddd6151ffab92ce1316251fab241082bde583f702fbb0b5b0953dc3" },
+    { "name": "kmod-crypto-lib-chacha20", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-crypto-lib-chacha20-6.12.94-r1.apk", "bytes": 8678, "indexPackageHash": "e36f95ee8551606815dd016035fa9b8dc91063a405b225aa09ad8f7976f56729", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-crypto-lib-chacha20-6.12.94-r1.apk", "sha256": "ce3227c543f891460bf0bae58e9bf1162fe8ab705dd080d81297ea19504dceb2" },
+    { "name": "kmod-crypto-lib-chacha20poly1305", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-crypto-lib-chacha20poly1305-6.12.94-r1.apk", "bytes": 4117, "indexPackageHash": "04fb460b0149114d99c68eb0c2a396f6743dafd49e0dbbfa7ed4223ca310914f", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-crypto-lib-chacha20poly1305-6.12.94-r1.apk", "sha256": "afc748d5c776d6ac79b3593851151281299f4f58cd36960b582c7be62fd95ffe" },
+    { "name": "kmod-crypto-lib-curve25519", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-crypto-lib-curve25519-6.12.94-r1.apk", "bytes": 27154, "indexPackageHash": "0cec6a469c9f58de772ea33cbb8c8904cfdd42508d33780f1d40b79ec4343cdc", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-crypto-lib-curve25519-6.12.94-r1.apk", "sha256": "a9865ea1f2b4ca7d5f15b914694713f3bbe27f3a098a956aea451d0169acecbc" },
+    { "name": "kmod-crypto-lib-poly1305", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-crypto-lib-poly1305-6.12.94-r1.apk", "bytes": 9491, "indexPackageHash": "7a2882fb5f5052bece7f30ee7edba456e4c05934d973a7899dfe6015f0373341", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-crypto-lib-poly1305-6.12.94-r1.apk", "sha256": "5e3453f269c8e168f1505b48bf541acd2ea6a89ebf9c68ebdcd1781c904ec487" },
+    { "name": "kmod-udptunnel4", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-udptunnel4-6.12.94-r1.apk", "bytes": 8082, "indexPackageHash": "fb5450eb5a16d4f9a5b5ce72f810f1c55bfbce8e769deb1cb64d4d179292f581", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-udptunnel4-6.12.94-r1.apk", "sha256": "3524327b6c02ca91ee87e55c13dd17c6ec78a3a5418abe04b95b662007850d26" },
+    { "name": "kmod-udptunnel6", "version": "6.12.94-r1", "repository": "kmods", "filename": "kmod-udptunnel6-6.12.94-r1.apk", "bytes": 3198, "indexPackageHash": "f5376aa896d1f5849406e26850733341e0aa01d2f4b09c5a10978d02173696c7", "url": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/kmods/6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95/kmod-udptunnel6-6.12.94-r1.apk", "sha256": "3c186a7a971a078070f7daf1209ed654b9b5cb9ec2f97298e4a801e457f0efeb" }
+  ]
+}

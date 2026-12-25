@@ -1,0 +1,22 @@
+{
+  "platform": "linux/amd64",
+  "engineFile": "firefox-153.6.0esr-385593bc.tar",
+  "engineBytes": 296734720,
+  "engineSha256": "c81d72cc2b75bdb3e602527a296101acad1c475f7ed7be5539811c404424efac",
+  "engineTree": "385593bc68b23ec22f7904982af1843a50a202d10de6adb901ccaf1a1fbf2eeb",
+  "engineOmniZipTimes": [
+    [2096, "2026-11-07T02:54:28"],
+    [366, "2026-11-07T02:54:30"]
+  ],
+  "engineMaxBytes": 503316480,
+  "engineSource": "sha256:991b7ea122bbd63e8ab65a5205042f748d9db319664571cdf1713243cc0c3f0c",
+  "engineUpstreamSha512": "b2ed0f8d5dd1f363aae0e5d09554eee00c6beb980d5ea40db2a5dd7cc478b01b4f7059f0c981d97aec8af2ef64629de4349aedf075be8ebdd39cc3d814a6a17f",
+  "legacyBuildInputsSha256": "2f15f82eda782e3aaef179bdd94a4b12e3659cce9e9b2c386e44e7e22d72e061",
+  "legacyVersion": "0.1.56",
+  "workerFile": "firefox-worker-linux-amd64-41fd3c14",
+  "workerBytes": 1134448,
+  "workerSha256": "41fd3c14da6b035cbcbafc633f2456abe60abc15138ef0c8eeb4fb380d1c9992",
+  "workerEntrySha256": "b59f0a8ad39ccb22a9963a8abbce2154f8c72acdb5662c4cc6f6b0e9970d6277",
+  "workerBuildCache": "sha256:417adc84d6bd296164373176bbe9b3e8f0c61cfeee7349fd82a472839f4be83b",
+  "workerToolchain": "rust:1-bookworm@sha256:48b7f435b8fc6378ce43b44f15e3a47fd8919b2825f835c39bd4bd3da50af5b8"
+}

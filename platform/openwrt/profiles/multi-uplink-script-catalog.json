@@ -1,0 +1,1169 @@
+{
+  "schemaVersion": 1,
+  "scope": "frozenArtifactScriptDigestsOnly",
+  "artifactCatalogSha256": "e7420a7e1b869f767fed8d1a66e15fc3e37b0bfcd572b8419113f4b171ddc7ba",
+  "tools": {
+    "apk": "80f43005c3f321669bcdc0997223c9e03a31df663eb838d9937bab51bdeaa5ac",
+    "libc.so": "2edc9c0799ce7c84f6df04ea4c4eaa149fab7d107f3333d6c4ba4528e95c1787",
+    "libmbedcrypto.so.16": "ba271b86093ecc059ed7721a7218bda9f7b787a6678e1abfba3d35fc2138b4c6",
+    "libz.so.1": "8bee26b23ad58457139c40cbc4403e4a0227da4e273d97a63ca06610e11079e3",
+    "libgcc_s.so.1": "ccb765bb595832f7ace16d3c7c45875e5bb60ed94aeda458e275c3fcafe5facc"
+  },
+  "packages": [
+    {
+      "name": "ip-tiny",
+      "version": "6.18.0-r2",
+      "artifactSha256": "d66e76239af16c93200087b2be5d9108906d2854280d1b39a29b2ca440a1d130",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 229,
+          "sha256": "29cde8a40db346a32d1b7e853a71944610b75962d6ae6cbdc738313534ee7ee9"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 250,
+          "sha256": "22172c72a63605bf8cdb400106b08130d2217c1123ef999d1e3b69f36e54bdca"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 167,
+          "sha256": "87a97a719cdc7c46445a610d0f97c7b1210d3f584fdad563bc90e870b3127079"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "ip6tables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "4a64ee4021bb81621b4c0f7050460375fbec9de0cb400e83502799ff93e4af3e",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 235,
+          "sha256": "f4e4e602447618e7f3f39d25373e68bd4f0ebba47f01707f31c210b0600db560"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 256,
+          "sha256": "9906e9e061a91b2d164e7bfc3cb27c4f90ea66ec6ea9d13956613e24e090ce19"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 173,
+          "sha256": "8e8d927933c03293307ec25cdc3c12bd33a828b55670680a0161dc3ae72587ba"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "ipset",
+      "version": "7.24-r1",
+      "artifactSha256": "87c666a1161302f71bc47f29f1a0596764890fc8a554058645d69e583b04735e",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 227,
+          "sha256": "7b3d2caa95a49d4927a54916a210173efcac7c98cc9ca4af26b232acb4755318"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 248,
+          "sha256": "d4234dbe6554851dacaf2c8a6b03e2dac42bd1533fb5747bad62e5c6096876b3"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 165,
+          "sha256": "c080043943e77c33645cc6ff9b3bf8ffdcd6b614e41bec5a1fe2ce031febf187"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "iptables-mod-conntrack-extra",
+      "version": "1.8.10-r3",
+      "artifactSha256": "7f7b567e355d832b38f2156b5d73a89494f6999148447b294fe8b392d4344121",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 250,
+          "sha256": "a147b39370d27240d380220de10fda1b46c55de1596e68d8bd1cc7047ddacacf"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 271,
+          "sha256": "9987fcff8f3102a4eb907183002c7adf9a734b2cd89767e17fc51e9e40cb6ad4"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 188,
+          "sha256": "a0b6cb83cbbfc5d275eca6985a6a0ec81c8fcf3405fc4bc7f572392b059a39fb"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "iptables-mod-ipopt",
+      "version": "1.8.10-r3",
+      "artifactSha256": "4d2ba98dddc30570f8bcb3837be096cdede9c3200ee50fddcaf0c8672e0cee85",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 240,
+          "sha256": "fe3316434ddc708c9f847645df141c6db0c6715b07bf0fa71e198651f994e1f8"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 261,
+          "sha256": "4fc22d074678f30138f75717e10030452eccb81e5f2592d5f77618b428d6e6ed"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 178,
+          "sha256": "409bfb2ed054c46332a1223ded2ea230ff8f23afdb0b9f61d2b6e9195a2ecd84"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "iptables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "63bb8b89f36d2a6e0613bc590eabdb6fb94569ce205c6f31ddab7cfcf27e7193",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 234,
+          "sha256": "fbb41fba97ea2377c43825069430c5cc51ce4bdc1c912d60832239bacd907036"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 255,
+          "sha256": "8435ef3646331678393f1022f47c3afd899b891ed95f932c22743c92901dc9dc"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 172,
+          "sha256": "5aa9907ee33485f35731872bf8a51fef410dba8431cedd187d1c45947468f4bd"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "jshn",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "e93499541c0602053cf0b826b96fb68f701e619ea5f938a8ccc6be2d412c2683",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 226,
+          "sha256": "4bd048575cefc947f8194d0b593c83c3da59526a11d56123c62717a45790da5e"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 247,
+          "sha256": "160d519e740ff8bb9fbe5310d4b2d36d59d5981848502bd7d1ca69235dfd05e6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 164,
+          "sha256": "8c9b721ef39d540de66af78368d7b2f7e98e2ff4230cc9f4b11721e66bbb58f7"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kernel",
+      "version": "6.12.94~a7bc15f451f9652701ba04af9cfb0b95-r1",
+      "artifactSha256": "d9b15235482e245b2c0f214794f8ff8032afc37d7dcc91c63ce242acbeb60cd7",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 228,
+          "sha256": "3ea83c81f39717f795fb8591d2d3f531ceef650818d4c0ea5e2f24748ba7c04c"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 249,
+          "sha256": "f2955dc970a95ba83e1e8fa9a630099da642947949015795ce9ba3b65e45cd69"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 166,
+          "sha256": "cf24cc7fa57d2a26096db80bca533971fd839976e55b1dbd6f3bd07fe333a9bc"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-crypto-crc32c",
+      "version": "6.12.94-r1",
+      "artifactSha256": "5c60e8b22f9e6e2bf6c4e188ff7809c5b08c6e236775385742affd9e034c464e",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 240,
+          "sha256": "780dccd92f922631193b7ce5b00387b754c42acbcc573eba18b58e63da66aefd"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 261,
+          "sha256": "ae75b933fde773210e7d9868c0cd630f21673b761c53a3b20a6275a5ce23b355"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 178,
+          "sha256": "24b04a43872289f144d199b9e6caa9194ca9f4dc4e5b07c534e7575b1af1d723"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-crypto-hash",
+      "version": "6.12.94-r1",
+      "artifactSha256": "1552548d8cf68eff0eb35f2fbca6edbf933cc1455a712e974e522904f7e07657",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 238,
+          "sha256": "4ecc3b23409797355ff5f852a050328c4589b0694eab82b91cc2ce6259094d0b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 259,
+          "sha256": "b2126bb0e3a68e15bc956e14e347c8fd09953e5b5c4efcf7e9825fabe082c4d6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 176,
+          "sha256": "b82524272a6da87b27f8ae525da760b329c28603be6d74a383ae4c7048277a0b"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ip6tables",
+      "version": "6.12.94-r1",
+      "artifactSha256": "230e2fc5e8d799991fcae3b0e77ae101cc14861861169cedbcb9028c2ec3f465",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "143fe4c6907311cdf0846a8dfcd5a551e514669168172069519bb297e9957cc6"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "6e10a532ae11530aae08d3fc7448b7e986c28873440989601f27163dc6e067f7"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "21951368fd175c67d37d5b94c8910a779a5ad57c2103c430efdcd244c1fcc33a"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ipt-conntrack",
+      "version": "6.12.94-r1",
+      "artifactSha256": "f84a7282c460a8362572f01489fbb4824655ad59969a4e1883e958c091c9edba",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 240,
+          "sha256": "41b1a958c922c70325218b7ae2c3d26c048f79f968789791d8ce2900100d3a9b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 261,
+          "sha256": "079d2ad6f968efe9f353cc7b4aa0f8df62e8ffb24163161838b5a084abac5108"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 178,
+          "sha256": "38500d9b69aa5935ce349c3e48d0dc2433c69056e26dddce77d1e693ac6a27cf"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ipt-conntrack-extra",
+      "version": "6.12.94-r1",
+      "artifactSha256": "655d0fe6162e87a226819ebbdae51da6aa0e3f1967877c610045783c1f155828",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 246,
+          "sha256": "a933fa9ae6d2ea9281a505f5fbd59c897fa18838628f494cb317a5a90996c08d"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 267,
+          "sha256": "e9cc8e67768740c075fbb9b498c98518dd9f03eb5d8c54465479a08ff93929b3"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 184,
+          "sha256": "fba22c37c34c6b95074f22127dbc5168966d123ab6602c72193f0af142e26a4e"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ipt-core",
+      "version": "6.12.94-r1",
+      "artifactSha256": "d67f71e562a798f6a268dafe90858e663bd660666d56a2b5c4978a6c2e0241aa",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 235,
+          "sha256": "fcb5a3fd0b1d4f65a6be1c0eb592a49961186fe500c80ff6f00192512627fb20"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 256,
+          "sha256": "84cb818abd1eec13927b73b91da1a1e7275369ef105225f2eb0b8c9b68c04963"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 173,
+          "sha256": "cf721853e30f5e1e2176d8582ab4bd58a8bf824c762bea43656cdc29ef7bfe8a"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ipt-ipopt",
+      "version": "6.12.94-r1",
+      "artifactSha256": "5c9d85d5a426da61b02e47c2359db11afcefa6515051d002875635699bdd1537",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "b9dc640cb22fbe7c3747c6d1eb288eaff69497db5fc89aaa5ab243ac1749117a"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "f899f7ee8c35afc6f720f5cd50e4679182b40f66bf4246449b761c5f20564ad6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "7b65c5879e4287b45ba494eb788c11e30bbfa517464dc6d6493be32f56ea2f56"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-ipt-ipset",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3f5613450f5dde7f68957d38ec957a581c3493736f5ef59fd044ab09b8f3c4ca",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "4f8d45b1ba5823788f1f9132d88b1585b1e6d42f2f465769817afde92e64ac42"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "df4008a5c52ba4d3d1f9a7ac0c5f2cbf0b71dac6e2f14cbf54165796e29c878c"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "d6b0fc7151296e9ec0290882e60a3dde688abd17e857335c46d12cf8cd0054f0"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-lib-crc32c",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3926b9d33403be4893aa04832dfffce83afffb766c0adc9640d27ea5835b2b68",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 237,
+          "sha256": "40b32cc2764ac12ce8f25582cc12dbfb637bf0c5914fc22881de7dad233bc742"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 258,
+          "sha256": "468c185e99f73219460d67207ae971c68509c5d5b3397f0f27d553db1e08c191"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 175,
+          "sha256": "bbdf90867181fde0f9790e791282cef3314189411d74f292d06583da1cfd0166"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-conncount",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3b61790ed0d888b9f60523b2e3f21467244029351f28addc1eff1235c16ebca7",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 239,
+          "sha256": "24b72b6a64d6acdafe4698cb9c7e2da76e14eeb921909f9c89da36eb43d5961b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 260,
+          "sha256": "adff14988803feebac66a71b84badd6023f6a72a03d4c0b5793695562a14693a"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 177,
+          "sha256": "4303e4fc51ac149938e61a03ff723eb5d94ac7fda5f8ead32b9984d6700c8fdb"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-conntrack",
+      "version": "6.12.94-r1",
+      "artifactSha256": "46a674b74a5580a21c184cdf96cc90d23df39db0ef5d413ba6e0326aec3518fb",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 239,
+          "sha256": "8c0fae0123a708cb7e879d4fae4c4a93fa19fd59ba24de394fdeb733c08c4f2c"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 260,
+          "sha256": "c7e5c22a169b4dd2bd99cb7dd6e843befee83a807a85b8f8a0fc28fcf6b8e4a7"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 177,
+          "sha256": "f67e592f4c19a6acbeaa957c14d6179be0b4e93e459affdca537b2e375e984b1"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-conntrack6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "657c5ab6504c155a8dfedbeee9447c280d27bfb0d5514d6aeaba97ebca6f3dc6",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 240,
+          "sha256": "8e40bc9382e01a4b16b118193a71ab4f442894a46752c4693d8bcc5b0e7fb2b1"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 261,
+          "sha256": "619d7e0f3488cf547a1ff9f43fc8a45b6b7f75d78c9cd192cd5c95d884e7e5a4"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 178,
+          "sha256": "3433fbc0308dc751a1be330e55569219374db348f4323c66b8ad669ee52b0d4c"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-ipt",
+      "version": "6.12.94-r1",
+      "artifactSha256": "b4a69eb62a91a7f187568d4814344b7a550f78fa9828c32840a32d9fdee7d41c",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 233,
+          "sha256": "3c0f6ea257dd2dabd5ab75b3b3820da91b2a2f65ea64bcab377aa93a08d124b1"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 254,
+          "sha256": "beb5b88783218d350493e228ca41d55e018a284d79f194d3715b8838795f4bef"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 171,
+          "sha256": "b8e227ad46702686599f9d3e501096a0d5aa86bcb19ea2b00196312401c87587"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-ipt6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "ee00fad1adb0a9e056931da8ae9dba7746372c085457a6069f48516e35dcd0a4",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 234,
+          "sha256": "84ce3423e33bc8cfca4a61957bc4950cb9efdf1d5fead7e3db2f4fee12e4d5f6"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 255,
+          "sha256": "cdc8375b9230a00cde58829c06cb333c8344097c32bfbe1d4500aa3c1b39d4f0"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 172,
+          "sha256": "bc5a1397eb5b887c98f3b240f47476133f9256698800abfddf81f652d95a1e3b"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-log",
+      "version": "6.12.94-r1",
+      "artifactSha256": "b4aebf7fca288da4d2afaf29ad0679c340667a6f2ff410694b1565a46afc87e0",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 233,
+          "sha256": "a4b1d2bd4f2da1f47cfec8f6b603e3bb79d47b0b87725de61b5ae0902e9f4e86"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 254,
+          "sha256": "57e702a95a6634d33e865dd93bcb486500ac7335280d3b477ab995e99a3679e2"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 171,
+          "sha256": "0a6ba9f382711538064ca84657d055f0ff129e5b6b0dad753cd179fe3183db41"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-log6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "c058ab3309d927623c421414bcfcc40689d96d5c078dee63ab241a04c3f50e46",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 234,
+          "sha256": "4971d4418f64eae3a21592ecb825841ebc635f45916fda51b5d8a461c784a87a"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 255,
+          "sha256": "b808b9d9b7517d63de31a27434c179e9f52a1053dc0a06d215a228502390c2d0"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 172,
+          "sha256": "8547409b543e142c9511b596f484107ed5012960d7dab8f2877fb54676b2edb3"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-nat",
+      "version": "6.12.94-r1",
+      "artifactSha256": "ce26819360fbd60fd5cb07bc9b27a49532cd6a98799a88329b14a0e8d00f275b",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 233,
+          "sha256": "c58d134ceef8330bfd7ea0f94d88dce62df7f5f14723473f9a5f417a15498f24"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 254,
+          "sha256": "c89d9859fae280dd48fa0078ad2c895f7bbad378256fbd0e45e17e1a7199149e"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 171,
+          "sha256": "ac6706657ee5e614effb8d3a4413e99566aa0a957a5890e0e14450eff0b08e40"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-reject",
+      "version": "6.12.94-r1",
+      "artifactSha256": "128a9cad2ad4b788030b72780fac1a75be364138993f64f5df28aea8604e3532",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "8cf4f3f7b1807201fd3caccfec3536c67976ec735713b374602b21cf97a997c1"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "e36b1a7dd63eaf2a8dc8f2a78fcdc542eb3b7c8be7dcd0007d0db91d40deb7a4"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "febb367365cd9501e7fd16fec501552bf8ca745782e875925c40b66e89c1f823"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nf-reject6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "1afc5d84ebe1f5c7b8f061085fdad1410f0a4c33c984a5883dbbd5a6fede99f7",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 237,
+          "sha256": "601d2fa9e62c06e8a6c426aa0648e783c5be6595935babcc633ca6381e9a54b5"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 258,
+          "sha256": "efd068b223e7666d3bfc4a874d5e351b7718d1daed4d68055e32b7b393e655ef"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 175,
+          "sha256": "96521365fa13d3059b3f6d71a4a8e1880a8a54e8bbed6229ff5449c8b38344e0"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nfnetlink",
+      "version": "6.12.94-r1",
+      "artifactSha256": "36b42fb553e70cf82f05ebcde906ced5e3b6bf6d6394b968ecde1b927251f885",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "73e11cdbf0fe5140fe18f090d1afaf01557cbaca2ecb017765fc2a136c0b36d7"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "6ffa6f1629b8eff2471901d1c24a74e0e62acf022461c2b9d4469250ef6ff353"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "74fff5e8317503905127ff48ce1b54051444c199998844bb2d8fff0358801bc7"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nft-compat",
+      "version": "6.12.94-r1",
+      "artifactSha256": "a2d6681e8ba1ecc133473f7349e3f93384aa555fefb7ea31cd72773d2b08ed78",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 237,
+          "sha256": "3260087094965473343dd7acd96711e507cb3587b362c8091fd545d706a8a602"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 258,
+          "sha256": "5ae110bd5d75002575185d54255ecc953ae0cb2d1e7c68788fed552b7436dde3"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 175,
+          "sha256": "2203da9c7b275256c0985a8339c6c2eee51eae4581bf638a523060bb687aa6dc"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "kmod-nft-core",
+      "version": "6.12.94-r1",
+      "artifactSha256": "dd81554ea02142a17b33158a30603fd5d802c13e51db2b68f0ed6cb7df5caccb",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 235,
+          "sha256": "44e8f141a13223976d8036414e186c2b3c7baa4e2b114622ff94df3107c7b2ca"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 256,
+          "sha256": "76d9473f6826fd084f7b90c95fdea508d598dd61bf6d42460a4e89413a207be6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 173,
+          "sha256": "66a1aae8e78c8e54d8f8a7eec6f0925dd8299b9855af2d5672075eb817d81121"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libblobmsg-json20260213",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "86f21009db849ef161cebe0a7d76b67b238b6b0163d028f122d0127b6736ec63",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 245,
+          "sha256": "1731463fb35bcd0e35078c3e4345c1210b424eec31d39d669ab6517b44325e61"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 266,
+          "sha256": "e1d6867bfadfb4ad9f7a4ea422522f90ab0537cfa75b0e31b351932d0d473b25"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 183,
+          "sha256": "5cbe9598581a6c1e14acc496060839c50bb159668edcc53970beb541af9e9681"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libc",
+      "version": "1.2.5-r5",
+      "artifactSha256": "5c510785d3ac2e540a70d58f628bf70fa6b25732d3169e241b844c041a780197",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 226,
+          "sha256": "654caee8aec3ee1c264aa66d05c835c8315b957e8e6ef4823c8273cbca3b9b55"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 247,
+          "sha256": "1165add398cffb4300123e6b0a6088270fe2224c5f2b1ef397292828851fbf4d"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 164,
+          "sha256": "d77a7d89e889c7c01978a9063daad61a8928c91724b06c69740f59d78e54372e"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libgcc1",
+      "version": "14.3.0-r5",
+      "artifactSha256": "e3f17588dd89eab3cac20f88ffa8a7acaa4146e6c83e3a1192be6450fd231d01",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 229,
+          "sha256": "cb59086921803e24cc7be59d108665c445eba9e59cbdc865f338ea0fd37a0a93"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 250,
+          "sha256": "1b21703d075a7cd24117b011341ee694f104e33e26bcf1f05ef5fd6231a8c212"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 167,
+          "sha256": "0a0c8937a6efac6b308d204b85ba283e37693c442fdebf7e2b0cd55515bd1e9a"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libipset13",
+      "version": "7.24-r1",
+      "artifactSha256": "d84508820aa323405d60b8ad0e22e09a6657d56630665c6e243922424ec0119e",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 232,
+          "sha256": "75c44bbb5d83229a0f0a2befe028196ba9b81abf724d4de3766b0e7d1bc0e34b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 253,
+          "sha256": "cb0acac5cdf8f89a9d0cf5de049904607301353655fe7bb4e02215da0d3777e6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 170,
+          "sha256": "dd4806ab0f33d6bfe005e71ec462736d12ceaac063ad4166686e2a338acc5aeb"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libiptext-nft0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "93737f973e0341f05e31f7b9b004616ea9b9714c85a8c5fff0b9535c6221246d",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "eaf5efc73b4eec0852a22191bc8100a3db1980257f1dc04bc3b144ed6111b91d"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "69a4159c10ba05e4d3ed9cab719f61eaaa9907fbaaffb0263a6e978e7cfc77c7"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "607037454cd85ce5dba68dc37a6c14fc432a97c518427b32ac3bb31f21af02c2"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libiptext0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "c9b03303005003caa989d0803f0942be933a652134429c1f8e5fcf6e7c710a89",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 232,
+          "sha256": "30c958b8a83c95b8bceface8d8574cd9e297c031a5c1322a6d9dc307b43657af"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 253,
+          "sha256": "ca7f6cca072beb7ec8abf866955f4d64a9326bdecd397ec16a0b029739baf0b7"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 170,
+          "sha256": "980226a9149ffe2b62c0cb5eafe8b996bf6eef5829d0cb877c7b98a3fef97a62"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libiptext6-0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "5568c1e39089caec8da76cb2ff715fef50472130e59224b1cf5d4bc46066fadb",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 234,
+          "sha256": "64a03e04215c8f2946c01bee431d9c8d06375aede06d3cebbfde162db53f34de"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 255,
+          "sha256": "b885eec9dca3114c30dd6c18edb5b8ba3140cb1f475863981166ca6f5e546a50"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 172,
+          "sha256": "605d4415f73a572e7d9e41c3b0881bf85daac4f0eba2510b7ae0da4fedab1558"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libjson-c5",
+      "version": "0.18-r1",
+      "artifactSha256": "e67219e48abd443ecda0904396d15117f6fcd88806ba094057885f1c0e923196",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 232,
+          "sha256": "e7044a51d5b0c7be1222c0b546243d1fdd9437d8c7c97a9c4933e464a37a184e"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 253,
+          "sha256": "8d9d50c5b3168250ed254b2b298d8452a2f5388bcf55e8f75ab9c1956def8685"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 170,
+          "sha256": "4b22e9ae336a42e47db0281fdedf5049a79184f9a1bc4d1eecc68e2cc1d0625a"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libmnl0",
+      "version": "1.0.5-r1",
+      "artifactSha256": "971eb9cffd0f85f0b2efb285cc1e2aeaef53c57d4f91fc0c8465e347592d5411",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 229,
+          "sha256": "ecb4fbb6acc5f37a3ecb5f1f97895aafd7387652b098f2a853768ccb17c793c5"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 250,
+          "sha256": "dd86f0dc5d8f467aba27e0a2f9fb9d10fcefc2a2b383fa08b8567782fa5b6f1d"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 167,
+          "sha256": "440aafb8c3ebec4e4b49cf6feaae150958cacff1379fd1183a7ad870d8c5439e"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libnftnl11",
+      "version": "1.3.1-r1",
+      "artifactSha256": "698ce141395be09db008ddcd2a520a2d07c5062b5c13371430a64fc87c0e7454",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 232,
+          "sha256": "ab5cb211b60e91b2a41feeb6cb5d4c66353354a1a4f2af2be401eb3674473eb3"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 253,
+          "sha256": "23147cc3c4d6032ce20d64901c3e593c2d7ccdb32fe0a5255a53fe0a65e48b4b"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 170,
+          "sha256": "544ae43f9ef3dcb1dc5353815a7d2b8bea5c716b42d3ec8ae13742e8e89273d1"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libnl-tiny1",
+      "version": "2025.12.02~40493a65-r1",
+      "artifactSha256": "3965075532625a1e5b067f739cc7aa40d89df0dbc7149e5515e44acbec785bee",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 233,
+          "sha256": "c0ce2a5e115c468598dd7a12c6faa35ce72638ea115154db869b5932f1816d6b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 254,
+          "sha256": "4544fc7995fd54ca368d41c8804d82ffc4c081df49be29392139ee48059e96e7"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 171,
+          "sha256": "f980e469a07aacb399107ffe6776fed78a34f2c2918435c068c6f7abce2dfc7f"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libubox20260213",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "43f1fa4ac8c674a5f7cb4df793f9b92d1ed3d207fe012872cd2d0966aa55beb8",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 237,
+          "sha256": "d3bd9700e371a7ffee074eb19cef89443a26823c4f7c8093beb413643298d33e"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 258,
+          "sha256": "78f2ebc48eb0b14fd9f269f098616d31e73dff15b0991a2cbe4069588a94641b"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 175,
+          "sha256": "a0cd7b3abd0fc68ba3eb546d0b98d218dbd686b290ade90b64b76f8f71bfd9b8"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libubus20251202",
+      "version": "2026.06.28~24864e78-r2",
+      "artifactSha256": "c4030c9462c6755b47f831581d1bab8a13fa2480afa4ed67badba2223b725fac",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 237,
+          "sha256": "f249f9f0aa2e3bd2963718659d4b6342162a48020bcbe9a2ec6b274599c5fcf0"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 258,
+          "sha256": "fdb0225a7db1726f5c823707d8596848512a9b34a26842411ea6c6e6f0d32e82"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 175,
+          "sha256": "bcd0bd13c6b9fb6baa4c621bb5fbfd15d143b4b6370aaa8b37691dfcbde89e13"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libuci20250120",
+      "version": "2025.12.02~66127cd7-r1",
+      "artifactSha256": "2faf23f8ad6409fbb441e5d037970594795aee4af9a0e7a434a49da015232d02",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 236,
+          "sha256": "b6be54a3bc01da5b68090ac9cd7ac45b901d57b0dc004f18ac7942e57cc810d7"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 257,
+          "sha256": "ef9e304b7eec25c2f57c6fb800568f19562941d84ebd5bc3fa5001233e1a7ac1"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "b37c635120a75bffab1b7fa9b82607294779153d0478ae4664115aa501d4bdf9"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libucode20230711",
+      "version": "2026.01.16~85922056-r2",
+      "artifactSha256": "5822de438b0a890dce65d8af7630af36658cea314f3d38d98efde9782b513c06",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 238,
+          "sha256": "4a97e336ce92b7163cf51096543bd2442100616e8ce302d2e7e4fe4c53c6e95b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 259,
+          "sha256": "49043377d90647b7baa670ed5710fc8501d081f5f5e21cc9bf23f08406b67592"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 176,
+          "sha256": "aa00681b02f795b0051ea4eba66ffbccff406fa113c877cb581790d8ff688738"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "libxtables12",
+      "version": "1.8.10-r3",
+      "artifactSha256": "e642f005e8df7ea6b17b9201dc1ed8b9bc39cf7d3b4ad0932c3b2dd24868c942",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 234,
+          "sha256": "e78345dde1dc48cda3b4b6e40aa9e0400199d3e9efb248d899718011bfbd6486"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 255,
+          "sha256": "eb902e05cf142c03ca25620ad0893034ddd1f89d7e5100e67fb1dbe6085e1d89"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 172,
+          "sha256": "76afdc5cc8cf04a267df836ae8ee550f14b0cdf76e76da2d9f99abc6fc9e0f9f"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "mwan3",
+      "version": "2.12.0-r3",
+      "artifactSha256": "08338750fe9f98db0281d57553c229c65f5f15730992f3c3a6ecbb3b7456b5d4",
+      "hooks": [
+        {
+          "kind": "post-deinstall",
+          "bytes": 81,
+          "sha256": "7f1fc50d013e8108f1b8316e01d762e18b62717c2a92b7a8287dd3b4a3904f09"
+        },
+        {
+          "kind": "post-install",
+          "bytes": 298,
+          "sha256": "e9a65e582608ddec6329595d32d7754630a3bbf196f395fc342025c0c8e96c8b"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 319,
+          "sha256": "05a7adba68750b71158036bf0e89714082c958c5a02c1960259d815b637cdff2"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 165,
+          "sha256": "bc7e2df4df6d54c66e779d6e4d516b1ae2792c21a59d44e6f5ca3318dd82f69f"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "rpcd",
+      "version": "2026.07.19~e37ed9d8-r1",
+      "artifactSha256": "bb4868b382897907c6a1554591b469ab1ef508e6585f5f49a45bccfc5fa2cd13",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 226,
+          "sha256": "7b5c8d99a76dcb3ec556dfb93e9d44b0875f7f59c24907a1646305028d3cf322"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 247,
+          "sha256": "a0fb0d37b5c3c7f6abfda2411e09c1652e2c75376e8bb297f4b97f96eeb54be6"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 164,
+          "sha256": "06731f85625b674c0b45a66dbbbae6b4dc7c6708877b575bed4ad999e59f4c46"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "rpcd-mod-ucode",
+      "version": "2026.07.19~e37ed9d8-r1",
+      "artifactSha256": "fa3f1d71146dc7d9ebcc724464602c2cb7a25e75687d772f683e20e670303c1d",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 289,
+          "sha256": "078db496effeec66951281f6dcee6c1511a4d128a96c25f011115bf81d6d086f"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 310,
+          "sha256": "973c6403fe240a391203d2d82ad717d4847b5394ae45f304ca975f60abb95302"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 174,
+          "sha256": "7cb87a4795299faaa6da73774a6385de0516b89c3d8bd718e927cf68c007b02c"
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "xtables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "3647a8045919309f6a67b99c2a0d08a166c2c190f6571f5f238a3e447eabd784",
+      "hooks": [
+        {
+          "kind": "post-install",
+          "bytes": 233,
+          "sha256": "1e9faf91790431bf87efd4fd0b1b65d394a1a61acfd8d717494b03e34c2b23b9"
+        },
+        {
+          "kind": "post-upgrade",
+          "bytes": 254,
+          "sha256": "965f863ac31ac8b316f422dcdd8021df237fa69bf0eff9823bc56b927e43e7aa"
+        },
+        {
+          "kind": "pre-deinstall",
+          "bytes": 171,
+          "sha256": "fc24d7409502eee18123408eca8af24f55347b3a4fdc16570bd54a2e320c0c72"
+        }
+      ],
+      "triggers": []
+    }
+  ]
+}

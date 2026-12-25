@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "package": {
+    "name": "elysiumd",
+    "version": "0.1.0-r1",
+    "architecture": "x86_64",
+    "filename": "elysiumd-0.1.0-r1.apk",
+    "bytes": 377419,
+    "sha256": "7a6c89f6596df8c6a541b51d0abefbb26af9a76535310d9a67bb0d6389123f32"
+  },
+  "buildBaseline": {
+    "openwrtRelease": "25.12.5",
+    "openwrtRevision": "r33051-f5dae5ece4",
+    "kernel": "6.12.94",
+    "sdkSha256": "0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c",
+    "candidateSha256": "3e3d47d16ff6b516d596307759b30dd35eb51e7f67bc0e18cbfc102ad346fdbb"
+  }
+}

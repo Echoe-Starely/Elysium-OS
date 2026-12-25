@@ -1,0 +1,32 @@
+diff --git a/apps/console/src/components/OsGlass.vue b/apps/console/src/components/OsGlass.vue
+--- a/apps/console/src/components/OsGlass.vue
++++ b/apps/console/src/components/OsGlass.vue
+@@ -5,5 +5,5 @@
+ import { edgeTexture } from "../integrations/elysium-ui/edgeTexture";
+-import { glassDisplacement } from "../integrations/elysium-ui/glassDisplacement";
++import standardGlassMapURL from "../styles/glass-standard-map.png?inline";
+
+ const props = withDefaults(defineProps<{
+   as?: string;
+@@ -99,8 +99,7 @@
+   const key = [width, height, radius, scale].join("/");
+   if (key === applied) return;
+   const standard = new URLSearchParams(element.ownerDocument.location?.search).get("glass") === "standard";
+-  const legacy = standard ? glassDisplacement(element.ownerDocument) : undefined;
+-  const url = legacy?.url ?? edgeTexture(width, height, radius);
++  const url = standard ? standardGlassMapURL : edgeTexture(width, height, radius);
+   if (!url) {
+     clearRefraction();
+     material?.update(configuration());
+@@ -112,9 +111,9 @@
+   }
+   const next = {
+     mapURL: url,
+-    scale: (legacy?.direction ?? 1) * scale,
++    scale: standard ? -scale : scale,
+     xChannel: "R" as const,
+-    yChannel: legacy ? "B" as const : "G" as const,
++    yChannel: standard ? "B" as const : "G" as const,
+     enabled: true,
+   };
+   if (refraction) refraction.update(next);

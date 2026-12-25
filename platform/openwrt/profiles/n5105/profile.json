@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 2,
+  "id": "n5105-x86-64",
+  "status": "m0-frozen",
+  "productTarget": {
+    "architecture": "x86_64",
+    "cpuClass": "Intel N5105",
+    "memoryBytes": 17179869184,
+    "storageBytes": 137438953472,
+    "physicalEthernetPorts": 4
+  },
+  "networkCompatibility": {
+    "policy": "../network-port-policy.json",
+    "currentDevicePortCount": 4,
+    "ownerConfirmedCurrentRoles": {
+      "wanKernelName": "eth0",
+      "lanKernelNames": ["eth1", "eth2", "eth3"],
+      "physicalIdentityStatus": "verified-read-only-2026-09-08",
+      "physicalPorts": [
+        {
+          "kernelName": "eth0",
+          "role": "wan",
+          "devicePath": "/sys/devices/pci0000:00/0000:00:1c.4/0000:02:00.0",
+          "pciAddress": "0000:02:00.0",
+          "vendorId": "0x8086",
+          "deviceId": "0x15f3",
+          "driver": "igc"
+        },
+        {
+          "kernelName": "eth1",
+          "role": "lan",
+          "devicePath": "/sys/devices/pci0000:00/0000:00:1c.5/0000:03:00.0",
+          "pciAddress": "0000:03:00.0",
+          "vendorId": "0x8086",
+          "deviceId": "0x15f3",
+          "driver": "igc"
+        },
+        {
+          "kernelName": "eth2",
+          "role": "lan",
+          "devicePath": "/sys/devices/pci0000:00/0000:00:1c.6/0000:04:00.0",
+          "pciAddress": "0000:04:00.0",
+          "vendorId": "0x8086",
+          "deviceId": "0x15f3",
+          "driver": "igc"
+        },
+        {
+          "kernelName": "eth3",
+          "role": "lan",
+          "devicePath": "/sys/devices/pci0000:00/0000:00:1c.7/0000:05:00.0",
+          "pciAddress": "0000:05:00.0",
+          "vendorId": "0x8086",
+          "deviceId": "0x15f3",
+          "driver": "igc"
+        }
+      ]
+    },
+    "note": "The current kernel names describe the owner's working topology and are not persistent hardware identities."
+  },
+  "buildBaseline": {
+    "distribution": "OpenWrt",
+    "release": "25.12.5",
+    "revision": "r33051-f5dae5ece4",
+    "target": "x86/64",
+    "architecture": "x86_64",
+    "kernel": "6.12.94",
+    "packageManager": "apk",
+    "source": "https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/",
+    "artifacts": {
+      "qemuSmoke": {
+        "filename": "openwrt-25.12.5-x86-64-generic-ext4-combined-efi.img.gz",
+        "sha256": "c8ee59ce7b0f635a6b50c1b7307b07ee7785214a6faf2af42280dd4ef4310290",
+        "purpose": "M0 QEMU boot, dual-NIC topology, package and service lifecycle checks"
+      },
+      "productLayoutReference": {
+        "filename": "openwrt-25.12.5-x86-64-generic-squashfs-combined-efi.img.gz",
+        "sha256": "2a7d864032631005ec70eb4deb242d76914904ee8abc4ac32e22b4ce6c6964ca",
+        "purpose": "Read-only system-image reference; not yet an Elysium A/B product image"
+      },
+      "imageBuilder": {
+        "filename": "openwrt-imagebuilder-25.12.5-x86-64.Linux-x86_64.tar.zst",
+        "sha256": "313221253d9bac534e4a4ee6492a4941b4ba0f43200eceb8d16a4785470ae9df"
+      },
+      "sdk": {
+        "filename": "openwrt-sdk-25.12.5-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "sha256": "0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c"
+      }
+    }
+  },
+  "observedCompatibilityBaseline": {
+    "evidencePath": ".tmp/device-baselines/n5105-readonly-baseline.txt",
+    "capturedAt": "2026-09-08",
+    "distribution": "Elysium",
+    "release": "25.12-SNAPSHOT",
+    "target": "x86/64",
+    "kernel": "6.12.79",
+    "packageManager": "opkg",
+    "board": {
+      "model": "Techvision TVI7309X",
+      "boardName": "techvision-tvi7309x",
+      "cpu": "Intel(R) Celeron(R) N5105 @ 2.00GHz"
+    },
+    "storage": {
+      "controllerPciId": "144d:a802",
+      "controllerSubsystemPciId": "144d:a801",
+      "rootFilesystem": "ext4"
+    },
+    "ethernet": {
+      "count": 4,
+      "controller": "Intel I225-V",
+      "pciId": "8086:15f3",
+      "revision": "03",
+      "driver": "igc",
+      "driverPackage": "kmod-igc 6.12.79-r1"
+    },
+    "bootMode": {
+      "value": "uefi",
+      "confidence": "inferred",
+      "evidence": "A writable vfat boot volume was observed; firmware setup mode was not queried."
+    }
+  },
+  "validationGates": [
+    "qemu-isolated-dual-nic-boot",
+    "elysiumd-apk-build",
+    "elysiumd-install-start-stop-upgrade-remove",
+    "same-origin-readonly-api",
+    "n5105-offline-driver-and-recovery"
+  ]
+}

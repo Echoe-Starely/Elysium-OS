@@ -1,0 +1,65 @@
+#!/bin/sh
+# Applied once by the image's existing OpenWrt first-boot mechanism.
+set -e
+/usr/sbin/elysiumd --first-boot-network >/tmp/elysium-first-network.uci
+# This is a fresh image: replace the stock anonymous bridge devices as well.
+while uci -q delete 'network.@device[0]'; do :; done
+uci -q batch </tmp/elysium-first-network.uci
+
+# Classify the single-WAN PPPoE device as soon as its routes appear. The
+# existing zone also follows the logical WAN network for other protocols.
+wan_zone=$(uci -q show firewall | sed -n "s/^firewall\.\(@zone\[[0-9][0-9]*\]\)\.name='wan'$/\1/p")
+case "$wan_zone" in
+	''|*'
+'*) echo 'Expected one stock WAN firewall zone' >&2; exit 1 ;;
+esac
+for policy in input forward; do
+	case "$(uci -q get "firewall.$wan_zone.$policy")" in
+		REJECT|DROP) ;;
+		*) echo 'Expected a restricted WAN firewall zone' >&2; exit 1 ;;
+	esac
+done
+test "$(uci -q get "firewall.$wan_zone.masq")" = 1
+case " $(uci -q get "firewall.$wan_zone.network") " in
+	*' wan '*) ;;
+	*) echo 'Expected the logical WAN in the stock firewall zone' >&2; exit 1 ;;
+esac
+case " $(uci -q get "firewall.$wan_zone.device" || true) " in
+	*' pppoe-wan '*) ;;
+	*) uci -q add_list "firewall.$wan_zone.device=pppoe-wan" ;;
+esac
+
+uci batch <<'CONFIG'
+set system.@system[0].hostname='Elysium'
+set dhcp.lan.start='20'
+set dhcp.lan.limit='200'
+set dhcp.lan.leasetime='12h'
+set elysiumd.main.enabled='1'
+set elysiumd.main.authentication_enabled='1'
+set elysiumd.main.login_setup_enabled='1'
+set elysiumd.main.console_enabled='1'
+set elysiumd.main.network_control_enabled='1'
+set elysiumd.main.network_gateway_enabled='1'
+set elysiumd.main.package_recovery_enabled='1'
+set elysiumd.main.package_workload_recovery_enabled='1'
+set elysiumd.main.package_release_status_enabled='1'
+set elysiumd.main.package_managed_rpcd_enabled='1'
+set rpcd.@rpcd[0].socket='/var/run/ubus/ubus.sock'
+commit
+CONFIG
+/etc/init.d/rpcd stop
+/etc/init.d/rpcd disable
+/etc/init.d/elysium-package-rpcd enable
+/etc/init.d/elysium-network-recovery enable
+/etc/init.d/elysium-networkd enable
+/etc/init.d/elysiumd enable
+if [ -x /etc/init.d/elysium-data-volume ] && [ -f /etc/elysium/ab-layout.json ]; then
+	/etc/init.d/elysium-data-volume enable
+	# S18 runs after the one-time configuration pass.
+fi
+if [ -x /etc/init.d/elysium-data-growth ] && [ -f /etc/elysium/ab-layout.json ]; then
+	/etc/init.d/elysium-data-growth enable
+fi
+# S09 ran before the one-time defaults. Start the newly enabled owner now.
+/etc/init.d/elysium-package-rpcd start
+rm -f /tmp/elysium-first-network.uci
