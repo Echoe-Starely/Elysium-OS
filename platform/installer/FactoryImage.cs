@@ -470,7 +470,9 @@ namespace Elysium.Installation
         // scratch space when the maintenance service creates its sparse copy.
         static void ClearGrowth(FileStream target, long start, long end, byte[] buffer, byte[] zeros)
         {
-            const int chunksPerFlush = 64;
+            // A larger batch amortizes raw-device writes and forced flushes.
+            // Every changed block is still read back after the batch is durable.
+            const int chunksPerFlush = 256;
             var changedOffsets = new List<long>(chunksPerFlush);
             long batchBytes = (long)buffer.Length * chunksPerFlush;
             for (long batch = start; batch < end; batch += batchBytes) {
@@ -517,7 +519,9 @@ namespace Elysium.Installation
                 start += size;
             }
             uint crc = UInt32.MaxValue;
-            byte[] buffer = new byte[1024 * 1024];
+            // Sequential 4 MiB transfers keep both image copy and growth cleaning
+            // efficient without adding a second buffer or changing either hash.
+            byte[] buffer = new byte[4 * 1024 * 1024];
             using (DeflateStream decoder = compressed ? OpenGzip(source) : null)
             using (SHA256 whole = SHA256.Create()) {
                 Stream input = compressed ? (Stream)decoder : source;

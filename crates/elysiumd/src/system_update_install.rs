@@ -148,7 +148,9 @@ mod system_github;
 pub(crate) use remote::{download_release, release_snapshot};
 #[path = "system_update_spool.rs"]
 mod spool;
-pub(crate) use spool::{UploadError, discard_upload, prepare_staged, stage_upload, staged_status};
+pub(crate) use spool::{
+    UploadError, discard_upload, download_progress, prepare_staged, stage_upload, staged_status,
+};
 fn refused(message: &str) -> io::Error {
     io::Error::other(message)
 }

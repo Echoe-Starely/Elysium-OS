@@ -5,7 +5,7 @@ import type { AuthSession, AvailableSystemUpdate, SystemReleaseSnapshot, SystemU
 import ActionButton from "../components/ActionButton.vue";
 import OsGlass from "../components/OsGlass.vue";
 import { pickLocalUpload } from "../services/localUploadPicker";
-import { canManageSystemUpdate, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
+import { canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
 const props = defineProps<{ session?:AuthSession }>();
 const state = ref<SystemUpdateSnapshot>(), release = ref<SystemReleaseSnapshot>(), staged = ref<AvailableSystemUpdate | null>(), task = ref<SystemUpdateTask | null>();
 const filePicker = ref<HTMLInputElement>();
@@ -14,6 +14,14 @@ const message = ref("");
 const onlineMessage = ref("");
 const onlineReady = computed(() => !!release.value?.release && staged.value?.canPrepare
   && staged.value.manifestSha256 === release.value.release.manifestSha256);
+const download = computed(() => systemUpdateDownloadProgress(task.value));
+function downloadSize(bytes: number) {
+  if (bytes < 1024) return bytes + " B";
+  return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MiB" : Math.ceil(bytes / 1024) + " KiB";
+}
+const downloadText = computed(() => download.value
+  ? `${download.value.percent}% · ${downloadSize(download.value.received)} / ${downloadSize(download.value.total)}`
+  : "");
 const currentPhase = computed(() => state.value?.phase);
 const writable = computed(() => canManageSystemUpdate(props.session, state.value));
 const pendingManifest = ref<string>();
@@ -204,12 +212,18 @@ onBeforeUnmount(() => { closed = true; if (timer !== undefined) window.clearInte
     <div v-if="release?.release" class="service-line">
       <span>{{ t('可用版本', 'Available version') }}</span><strong>r{{ release.release.releaseCounter }}</strong>
     </div>
-    <div class="update-feedback" role="status">
+    <div class="update-feedback" :class="{ downloading: download }" role="status">
       <p v-if="onlineMessage">{{ onlineMessage }}</p>
+      <p v-else-if="download">{{ t('路由器正在下载系统更新，关闭页面后会继续。', 'The router will continue downloading if you close this page.') }}</p>
       <p v-else-if="release?.state === 'unavailable'">{{ t('无法获取系统更新。请检查网络和 GitHub 发布文件。', 'Check your network and GitHub release files, then try again.') }}</p>
       <p v-else-if="release?.state === 'upToDate'">{{ t('系统已是最新版本。', 'The system is up to date.') }}</p>
       <p v-else-if="staged && showStaging && !onlineReady">{{ t('请先安装或移除上方的更新包。', 'Install or remove the staged update above first.') }}</p>
       <p v-else>{{ t('仅更新 Elysium OS。应用请在「生态」中单独更新。', 'Updates Elysium OS only. Manage app updates in Ecosystem.') }}</p>
+      <template v-if="download">
+        <span class="download-size" aria-hidden="true">{{ downloadText }}</span>
+        <progress :max="download.total" :value="download.received" :aria-valuetext="downloadText"
+          :aria-label="t('系统更新包下载进度', 'System update download progress')" />
+      </template>
     </div>
     <div v-if="release?.release && showStaging" class="maintenance-actions">
       <template v-if="onlineReady">
@@ -231,4 +245,10 @@ onBeforeUnmount(() => { closed = true; if (timer !== undefined) window.clearInte
 .online-update .card-head { margin-bottom:0; }
 .online-update .service-line { margin-top:12px; }
 .online-update .update-repository { gap:0.25rem; }
+.update-feedback { display:flex; flex-wrap:wrap; gap:0.5rem 0.75rem; align-items:center; }
+.update-feedback p { margin:0; font-size:0.875rem; flex:1 1 14rem; }
+.update-feedback.downloading { gap:0.5rem; }
+.update-feedback.downloading p { flex-basis:auto; }
+.update-feedback .download-size { font-variant-numeric:tabular-nums; font-size:0.875rem; }
+.update-feedback progress { flex-basis:100%; margin:0; }
 </style>

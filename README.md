@@ -29,4 +29,12 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 r1284 及更早版本的更新器仍带有旧的私有仓库令牌检查。请先从 Release 下载 r1285 或更新的更新包，在「系统 → 系统升级」中手动安装并重启一次；确认运行带匿名更新修复的版本后，后续正式版可以直接在线更新。
 
+## 安装介质
+
+正式 Release 同时提供：
+
+- `Elysium-OS-x86-64-r<编号>-Single-Update.elyupd`：给现有系统上传的签名增量更新。
+- `Elysium-OS-x86-64-r<编号>-Factory.img` 及其 `.gz` 压缩文件：可直接写入独立磁盘或用于虚拟机的完整工厂镜像。
+- `Elysium-OS-x86-64-r<编号>-PE.zip`：Windows PE 安装包，内含原生 `Elysium-OS-Setup.exe` 与压缩工厂镜像。安装器可在支持的磁盘上选择系统与应用分区容量，写入后校验镜像与 GPT，并在首次启动时扩展文件系统。
+
 [第三方声明](THIRD_PARTY_NOTICES.md)

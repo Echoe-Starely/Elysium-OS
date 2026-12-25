@@ -21,6 +21,16 @@ export function canManageSystemUpdate(session?: AuthSession, status?: SystemUpda
     && status?.available === true;
 }
 
+export function systemUpdateDownloadProgress(task?: SystemUpdateTask | null) {
+  if (task?.action !== "download" || task.state !== "running"
+    || task.downloadedBytes === undefined || task.totalBytes === undefined) return;
+  return {
+    received: task.downloadedBytes,
+    total: task.totalBytes,
+    percent: Math.floor(100 * task.downloadedBytes / task.totalBytes),
+  };
+}
+
 export function systemUpdateErrorMessage(error: unknown): string {
   if (error instanceof GatewayHttpError) {
     const messages: Record<string, string> = {

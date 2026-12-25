@@ -1,10 +1,39 @@
 //! One authenticated, verified upload at a time on the installed Data volume.
 use super::*;
 use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const READY: &str = "candidate.elyupd";
 const PARTIAL: &str = ".incoming.elyupd";
 const RESERVED_BYTES: u64 = 16 * 1024 * 1024;
+static DOWNLOAD_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+pub(super) struct DownloadProgress;
+
+impl Drop for DownloadProgress {
+    fn drop(&mut self) {
+        DOWNLOAD_TOTAL.store(0, Ordering::Release);
+    }
+}
+
+pub(super) fn track_download(total: u64) -> DownloadProgress {
+    DOWNLOAD_TOTAL.store(total, Ordering::Release);
+    DownloadProgress
+}
+
+pub(crate) fn download_progress() -> Option<(u64, u64)> {
+    let total = DOWNLOAD_TOTAL.load(Ordering::Acquire);
+    if total == 0 {
+        return None;
+    }
+    let directory = Path::new(data::DATA_ROOT).join("system-update");
+    let received = match fs::metadata(directory.join(PARTIAL)) {
+        Ok(meta) => meta.len().min(total),
+        Err(_) if fs::metadata(directory.join(READY)).is_ok() => total,
+        Err(_) => 0,
+    };
+    Some((received, total))
+}
 
 #[derive(Debug)]
 pub(crate) enum UploadError {
