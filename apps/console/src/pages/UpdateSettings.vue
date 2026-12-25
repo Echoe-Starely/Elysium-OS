@@ -188,7 +188,17 @@ onBeforeUnmount(() => { closed = true; if (timer !== undefined) window.clearInte
   </OsGlass>
   <OsGlass class="card online-update">
     <div class="card-head">
-      <div><h2>{{ t('GitHub 在线更新', 'GitHub updates') }}</h2><p>Echoe-Starely/Elysium-OS</p></div>
+      <div>
+        <h2>{{ t('GitHub 在线更新', 'GitHub updates') }}</h2>
+        <p>
+          <a class="text-action update-repository" href="https://github.com/Echoe-Starely/Elysium-OS"
+            target="_blank" rel="noopener noreferrer" aria-label="Elysium OS · GitHub">Echoe-Starely/Elysium-OS
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M6 3H3v10h10v-3M8 2.5h5.5V8M7 9l6.5-6.5" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </p>
+      </div>
       <ActionButton :action="checkRelease" :disabled="busy">{{ t('检查更新', 'Check for updates') }}</ActionButton>
     </div>
     <div v-if="release?.release" class="service-line">
@@ -220,4 +230,5 @@ onBeforeUnmount(() => { closed = true; if (timer !== undefined) window.clearInte
 .update-settings .maintenance-actions:last-of-type { margin-bottom:0; }
 .online-update .card-head { margin-bottom:0; }
 .online-update .service-line { margin-top:12px; }
+.online-update .update-repository { gap:0.25rem; }
 </style>
