@@ -220,13 +220,22 @@ pub(super) fn stage_install(
     payload: &[u8],
     index: &ModuleIndex,
 ) -> Result<String> {
-    let active = Image::active(Path::new("/"), &receipt.app, receipt.os)?;
-    active.verify(Path::new(data::DATA_ROOT))?;
+    let keep = match Image::active(Path::new("/"), &receipt.app, receipt.os) {
+        Ok(active) => {
+            active.verify(Path::new(data::DATA_ROOT))?;
+            Some(active.digest)
+        }
+        // A new installation has no sealed system receipt yet. The first
+        // complete bundle creates both the persistent generation and the
+        // system receipt; later installations still verify the active image.
+        Err("application_receipt_missing_or_incomplete") => None,
+        Err(error) => return Err(error),
+    };
     let new = Image::new(
         receipt.clone(),
         collect(path, &receipt.app, Some((payload, index)))?,
     )?;
-    new.persist(Some(&active.digest))?;
+    new.persist(keep.as_deref())?;
     Ok(new.digest)
 }
 
