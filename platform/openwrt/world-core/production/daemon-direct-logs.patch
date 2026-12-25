@@ -1,0 +1,19 @@
+diff --git a/crates/elysiumd/src/world_log_events.rs b/crates/elysiumd/src/world_log_events.rs
+--- a/crates/elysiumd/src/world_log_events.rs
++++ b/crates/elysiumd/src/world_log_events.rs
+@@ -1,3 +1,6 @@
+ //! Project World syslog records to labels and validated timeout endpoints.
++#[path = "world_direct_log.rs"]
++mod direct_log;
++
+ use serde_json::{Value, json};
+ use std::collections::BTreeMap;
+@@ -106,7 +109,7 @@ pub(super) fn observed_logs(input: &str) -> Value {
+                 core.push(String::new());
+             }
+         } else if core.len() < MAX_ENTRIES
+-            && let Some(event) = core_event(message)
++            && let Some(event) = direct_log::render(message).or_else(|| core_event(message).map(str::to_owned))
+         {
+             core.push(format!("{stamp} · {event}"));
+         }

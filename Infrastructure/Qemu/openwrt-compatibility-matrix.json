@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-09-08",
+  "qemuRuntime": "qemu-windows-runtime.json",
+  "policy": {
+    "supportedStableSeries": "25.12",
+    "requiredChannels": [
+      "frozen-baseline",
+      "stable-latest"
+    ],
+    "advisoryChannel": "next-release-candidate",
+    "requiredArtifactsMustBePinned": true,
+    "dailySnapshotsCannotBecomeSupported": true,
+    "kernelModulesRebuiltPerRelease": true,
+    "systemUpgradeUnit": "kernel + modules + base image",
+    "upstreamSmokeTopology": "two isolated NICs using upstream OpenWrt defaults",
+    "productNetworkPolicy": "../../platform/openwrt/profiles/network-port-policy.json"
+  },
+  "channels": [
+    {
+      "id": "frozen-baseline",
+      "status": "required",
+      "release": "25.12.5",
+      "kernel": "6.12.94",
+      "packageManager": "apk",
+      "profile": "../../platform/openwrt/profiles/n5105/profile.json",
+      "qemuConfiguration": "m0-n5105.json",
+      "artifact": "qemuSmoke"
+    },
+    {
+      "id": "stable-latest",
+      "status": "required",
+      "release": "25.12.5",
+      "aliasOf": "frozen-baseline",
+      "recheckSource": "https://openwrt.org/releases/25.12/start"
+    },
+    {
+      "id": "next-release-candidate",
+      "status": "waiting-for-official-candidate",
+      "release": null,
+      "acceptance": "Pin only an official release candidate with published immutable checksums; never promote a daily snapshot."
+    }
+  ],
+  "requiredGates": [
+    "boot-completes",
+    "upstream-default-lan-is-eth0",
+    "upstream-default-wan-is-eth1",
+    "package-manager-is-apk",
+    "elysiumd-package-builds-for-release",
+    "elysiumd-install-start-stop-upgrade-remove",
+    "system-snapshot-contract-passes",
+    "reboot-preserves-service-policy",
+    "base-image-remains-unmodified"
+  ],
+  "plannedProductNetworkGates": [
+    "two-port-role-assignment",
+    "four-port-role-assignment",
+    "six-port-role-assignment",
+    "eight-port-role-assignment",
+    "role-persistence-by-hardware-identity",
+    "new-port-remains-unassigned-until-confirmed"
+  ]
+}

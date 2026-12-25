@@ -1,0 +1,40 @@
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -5,9 +5,11 @@
+   --world-selected: color-mix(in srgb, var(--world-accent) 12%, transparent);
+   --world-selection-edge: color-mix(in srgb, var(--world-accent) 42%, transparent);
+   --world-tile-fill: #ffffff38;
++  --world-member-fill: color-mix(in srgb, var(--os-tint) 30%, transparent);
+   --world-code-fill: #f5f7faac;
+ }
+ .console[data-eu-resolved-theme=dark] .world-view {
+   --world-accent: #f1a5cc;
+   --world-tile-fill: #ffffff0d;
++  --world-member-fill: color-mix(in srgb, var(--os-tint) 16%, transparent);
+   --world-code-fill: #14151a9c;
+@@ -301,13 +303,19 @@
+ .world-native-member {
+   min-width: 0; display: grid; align-content: start; text-align: start;
+   grid-template-columns: minmax(0, 1fr) auto;
+-  color: var(--os-text); border: 1px solid var(--os-divider); border-radius: 10px; background: var(--world-tile-fill);
+-}
+-.world-native-member:hover:has(.world-member-select:not(:disabled)) {
+-  border-color: var(--world-selection-edge);
++  color: var(--os-text); border-radius: 10px;
++  border: 1px solid color-mix(in srgb, var(--os-text) 22%, transparent);
++  background: var(--world-member-fill);
+ }
+ .world-native-member[data-pending=true] { border-style: dashed; }
+ .world-native-member[data-selected=true] {
+-  color: var(--world-accent); border-color: var(--world-selection-edge); background: var(--world-selected);
++  color: var(--world-accent);
++  border-color: var(--world-selection-edge);
++  background: color-mix(in srgb, var(--world-accent) 14%, var(--world-member-fill));
++  box-shadow: inset 2px 0 var(--world-accent);
++}
++.world-native-member:hover:has(.world-member-select:not(:disabled)),
++.world-native-member:has(:focus-visible) {
++  border-color: color-mix(in srgb, var(--world-accent) 70%, transparent);
+ }
+ .world-native-member strong { grid-column: 1 / -1; min-width: 0; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }

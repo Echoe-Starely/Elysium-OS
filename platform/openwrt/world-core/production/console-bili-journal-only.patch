@@ -1,0 +1,504 @@
+--- a/apps/console/src/components/ChatBiliDay.vue
++++ b/apps/console/src/components/ChatBiliDay.vue
+@@ -5,13 +5,12 @@
+ import OsTabs from "./OsTabs.vue";
+ import cover from "./fish-writing-scene.webp";
+ import { ChatRequestError, createChatRequest } from "../services/chatGateway";
+-import { biliDiaryGateway, evidenceLink, stamp, xJournalGateway, xRunText, fishMessages, validFishDate, type DiaryPart, type DiaryStatus, type FishDiary, type FishReady, type XDiaryEntry, type XDiaryRun, type XPostLink } from "../services/chatBiliFish";
++import { biliDiaryGateway, fishMessages, validFishDate, type DiaryPart, type FishDiary, type FishReady } from "../services/chatBiliFish";
+ 
+ const props = defineProps<{ account?: FishReady; csrfToken?: string | null; active: boolean; biliIdle: boolean; biliError: string; diaryTime: string; disabled: boolean; retryDate: string; notice: string }>();
+ const emit = defineEmits<{ write: [date: string]; settled: [date: string]; refreshAccount: []; login: [] }>();
+ const transport = createChatRequest({ csrfTokenProvider: () => props.csrfToken ?? null });
+ const request = biliDiaryGateway(transport);
+-const readX = xJournalGateway(transport);
+ const tabs = [
+   { value: "reader", label: "写给你的日记" },
+   { value: "personal", label: "她自己的日记" },
+@@ -28,23 +27,14 @@
+ const selectedDate = ref("");
+ const serverDate = ref("");
+ const entry = ref<FishDiary>();
+-const xEntries = ref<XDiaryEntry[]>([]);
+-const xSources = ref<XPostLink[]>([]);
+-const journalAccount = ref("");
+-const xDiaryStatus = ref<DiaryStatus>();
+-const xDays = ref<string[]>([]);
+-const xDate = ref("");
+-const xIdle = ref(false);
+-const xProblem = ref("");
+-const xRun = ref<XDiaryRun | null>();
+ const problem = ref("");
+ let revision = 0;
+ 
+ const beijingDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+ const chineseDay = new Intl.DateTimeFormat("zh-CN", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "long" });
+ const today = computed(() => props.account?.quota?.date || serverDate.value || beijingDay.format(new Date()));
+-const shownDate = computed(() => selectedDate.value || entry.value?.date || xDate.value || today.value);
+-const waiting = computed(() => waitStatus(entry.value?.diaryStatus, xDiaryStatus.value));
++const shownDate = computed(() => selectedDate.value || entry.value?.date || today.value);
++const waiting = computed(() => entry.value?.diaryStatus);
+ const diaryWait = computed(() => {
+   if (waiting.value === "waiting_for_reading") return "大肥鱼会等这一天安排的阅读结束，再写日记。";
+   if (waiting.value !== "collecting") return "";
+@@ -52,18 +42,8 @@
+     ? `今天的日记会在北京时间 ${props.diaryTime} 后整理。`
+     : "到了设定的时间，大肥鱼会整理今天的日记。";
+ });
+-function waitStatus(bili?: DiaryStatus, x?: DiaryStatus) {
+-  if (bili === "waiting_for_reading" || x === "waiting_for_reading") return "waiting_for_reading";
+-  if (bili === "collecting" || x === "collecting") return "collecting";
+-}
+-function runOn(date: string) {
+-  const run = xRun.value;
+-  if (!run) return "";
+-  const readingDay = run.day ?? beijingDay.format(new Date(run.at * 1000));
+-  return readingDay === date ? xRunText[run.outcome] : "";
+-}
+ const recordDays = computed(() => {
+-  const dates = new Set(xDays.value);
++  const dates = new Set<string>();
+   for (const record of props.account?.records ?? []) {
+     const time = new Date(record.createdAt * 1000);
+     if (record.status !== "no_evidence" && Number.isFinite(time.getTime())) dates.add(beijingDay.format(time));
+@@ -101,73 +81,50 @@
+   if (validFishDate(value) && value >= "1970-01-01" && value <= today.value) selectedDate.value = value;
+   calendar.value?.close();
+ }
+-async function loadDate(date: string, turn: number) {
++async function loadDate(date: string, turn: number): Promise<FishDiary | undefined> {
+   const uid = props.account?.uid;
+-  const [bili, x] = await Promise.allSettled([uid ? request(uid, date) : Promise.resolve(undefined), readX(date)]);
+-  if (turn !== revision) return;
+-  let day: FishDiary | undefined;
+   problem.value = props.biliError;
+-  if (bili.status === "rejected") {
+-    const error = bili.reason;
+-    problem.value = error instanceof ChatRequestError && (error.status === 401 || error.status === 403)
+-      ? "请重新登录 Elysium OS。" : "暂时无法读取这一天的日记。";
+-  } else if (bili.value) {
+-    const reply = bili.value;
++  if (!uid) return;
++  try {
++    const reply = await request(uid, date);
++    if (turn !== revision) return;
+     if (reply.status === "idle" || (reply.status === "diary" && reply.uid !== uid)) {
+       problem.value = "B 站账号已变化，请刷新账号状态。";
+       emit("refreshAccount");
+     } else if (reply.status === "error") {
+       problem.value = fishMessages[reply.error] ?? "暂时无法读取日记。";
+       if (reply.error === "bili_uid_mismatch") emit("refreshAccount");
+-    } else if (!date || reply.date === date) day = reply;
+-    else problem.value = "暂时无法读取这一天的日记。";
++    } else if (!date || reply.date === date) {
++      return reply;
++    } else {
++      problem.value = "暂时无法读取这一天的日记。";
++    }
++  } catch (error) {
++    if (turn !== revision) return;
++    problem.value = error instanceof ChatRequestError && (error.status === 401 || error.status === 403)
++      ? "请重新登录 Elysium OS。" : "暂时无法读取这一天的日记。";
+   }
+-  const journal = x.status === "fulfilled" && x.value.status === "ready" ? x.value : undefined;
+-  const matching = journal && (!day || journal.day === day.date);
+-  xIdle.value = x.status === "fulfilled" && x.value.status === "idle";
+-  xProblem.value = x.status === "rejected" || (journal && !matching) ? "暂时无法读取 X 日记。" : "";
+-  xDays.value = journal?.days ?? [];
+-  xRun.value = journal?.lastRun;
+-  return {
+-    day,
+-    articles: matching ? journal.entries : [],
+-    sources: matching ? journal.sources ?? journal.entries : [],
+-    account: matching ? journal.account : "",
+-    xStatus: matching ? journal.diaryStatus : undefined,
+-    date: day?.date ?? journal?.day ?? "",
+-  };
+ }
+ async function read(clear = false) {
+   const turn = ++revision;
+   if (clear) {
+     entry.value = undefined;
+-    xDate.value = "";
+-    xEntries.value = [];
+-    xSources.value = [];
+-    journalAccount.value = "";
+-    xDiaryStatus.value = undefined;
+-    xIdle.value = false;
+     references.value?.close();
+     referencePart.value = null;
+   }
+-  let result = await loadDate(selectedDate.value, turn);
+-  if (!result || turn !== revision) return;
+-  if (!selectedDate.value && result.date) {
+-    serverDate.value = result.date;
+-    const previous = recordDays.value.find(day => day < serverDate.value);
+-    if (!problem.value && !result.day?.count && !result.sources.length && !runOn(result.date) && previous &&
+-        !waitStatus(result.day?.diaryStatus, result.xStatus)) {
+-      result = await loadDate(previous, turn);
+-      if (!result || turn !== revision) return;
++  let day = await loadDate(selectedDate.value, turn);
++  if (turn !== revision || !day) return;
++  if (!selectedDate.value) {
++    serverDate.value = day.date;
++    const previous = recordDays.value.find(date => date < serverDate.value);
++    if (!problem.value && !day.count && previous &&
++        day.diaryStatus !== "waiting_for_reading" && day.diaryStatus !== "collecting") {
++      day = await loadDate(previous, turn);
++      if (turn !== revision || !day) return;
+     }
+   }
+-  entry.value = result.day;
+-  xEntries.value = result.articles;
+-  xSources.value = result.sources;
+-  journalAccount.value = result.account;
+-  xDiaryStatus.value = result.xStatus;
+-  xDate.value = result.date;
+-  if (!diaryWait.value && result.day?.pending === false) emit("settled", result.day.date);
++  entry.value = day;
++  if (!diaryWait.value && day.pending === false) emit("settled", day.date);
+ }
+ watch([selectedDate, () => props.csrfToken, () => props.account?.uid, () => props.account?.settings.thoughts,
+   () => props.account?.quota?.date, () => props.biliIdle, () => props.biliError], () => read(true), { immediate: true });
+@@ -189,17 +146,14 @@
+   const finished = day && day.count > 0 && day.pending === false;
+   const wait = diaryWait.value;
+   return [
+-    { key: "reader", part: wait ? null : day?.publicDiary, posts: wait ? [] : xEntries.value,
++    { key: "reader", part: wait ? null : day?.publicDiary,
+       empty: wait || (finished ? "这天她没有特别想分享的事。" : "这一天还没有写给你的日记。") },
+     { key: "personal", part: !wait && privateEnabled.value ? day?.privateDiary : null,
+-      posts: !wait && privateEnabled.value ? xEntries.value.filter(item => item.privateDiary) : [],
+       empty: !privateEnabled.value ? "私人日记已关闭。" : wait || (finished ? "她这天的私人日记留白了。" : "这一天还没有私人日记。") },
+   ];
+ });
+ const referenceSources = computed(() => (entry.value?.sources ?? []).filter(source => referencePart.value?.refs.includes(source.bvid)));
+-const platforms = computed(() => [
+-  {
+-    key: "bilibili",
++const platform = computed(() => ({
+     name: "哔哩哔哩",
+     homepage: "https://www.bilibili.com/",
+     profile: entry.value?.uid ? { url: `https://space.bilibili.com/${entry.value.uid}`, label: `UID ${entry.value.uid}` } : null,
+@@ -209,44 +163,12 @@
+       excerpt: props.account?.records.find(record => record.bvid === source.bvid && record.page === source.page &&
+         beijingDay.format(new Date(record.createdAt * 1000)) === shownDate.value)?.summary ?? "",
+     })),
+-  },
+-  {
+-    key: "x",
+-    name: "X",
+-    homepage: "https://x.com/home",
+-    profile: journalAccount.value && !/^\d+$/u.test(journalAccount.value)
+-      ? { url: `https://x.com/${journalAccount.value}`, label: `@${journalAccount.value}` } : null,
+-    listLabel: "这天读过的帖子",
+-    sources: xSources.value.slice(0, 3).map(source => ({
+-      url: source.url, label: source.author ? `@${source.author} · 查看原帖` : "查看原帖",
+-      excerpt: diaryWait.value ? "" : xEntries.value.find(post => post.id === source.id)?.publicDiary.match(/^作者写道「([^\n]+)」(?:\n|$)/u)?.[1] ?? "",
+-    })),
+-  },
+-]);
+-const recollections = computed(() => {
+-  const day = entry.value;
+-  if (diaryWait.value || !day?.privateEnabled || props.account?.settings.thoughts !== true) return [];
+-  return (day.recalled ?? []).flatMap(memory => {
+-    const video = day.sources.find(source => source.bvid === memory.bvid);
+-    return video ? [{ ...memory, video }] : [];
+-  });
+-});
++}));
+ function showSources(part: DiaryPart) {
+   referencePart.value = part;
+   references.value?.showModal();
+ }
+ const paragraphs = (text: string) => text.split(/\r?\n\s*\r?\n/u);
+-function publicPassages(post: XDiaryEntry) {
+-  const lines = paragraphs(post.publicDiary);
+-  const attributed = /^作者写道「|^\d+(?:\.\d+)? 秒的画面　/u.test(lines[0]);
+-  return lines.map(line => {
+-    const quote = /^作者写道「([\s\S]+)」$/u.exec(line);
+-    if (quote) return { label: "作者原话", text: quote[1] };
+-    const frame = /^(\d+(?:\.\d+)?) 秒的画面　(.+)$/u.exec(line);
+-    if (frame) return { label: frame[1] + " 秒的画面", text: frame[2] };
+-    return { label: attributed ? "大肥鱼的想法" : "", text: line };
+-  });
+-}
+ const coverQuote = computed(() => {
+   if (diaryWait.value) return "";
+   const reply = entry.value?.reply?.text.trim();
+@@ -282,7 +204,7 @@
+       <img class="day-art" :src="cover" width="2172" height="724" alt="大肥鱼坐在书桌后的椅子上，低头在摊开的手记上写字" fetchpriority="high">
+     </header>
+ 
+-    <div v-if="entry || xDate" class="journal-spread">
++    <div v-if="entry" class="journal-spread">
+       <article class="reading-sheet" aria-label="当天日记与朋友对话">
+         <OsTabs v-model="chapter" place-on-first-layout :items="tabs" label="当天分册" class="reading-tabs">
+           <template #rail-end>
+@@ -296,40 +218,7 @@
+                 </div>
+                 <button class="text-action" type="button" aria-haspopup="dialog" @click="showSources(section.part)">查看文中来源</button>
+               </template>
+-              <template v-if="section.key === 'personal'">
+-                <section v-for="memory in recollections" :key="memory.bvid" class="recollection">
+-                  <h3>上次在 X 留下的问题</h3>
+-                  <p class="journal-prose" dir="auto">{{ memory.question }}</p>
+-                  <a :href="`https://x.com/${memory.author}/status/${memory.postId}`" target="_blank" rel="noopener noreferrer">{{ memory.day }} · @{{ memory.author }} 的 X 原帖 ↗</a>
+-                  <h3>这次在 B 站看到的画面</h3>
+-                  <a :href="memory.video.url" target="_blank" rel="noopener noreferrer">{{ memory.video.title }} ↗</a>
+-                  <p v-for="frame in memory.observations" :key="frame.at" class="journal-prose"><a :href="evidenceLink(memory.video.url, frame.at, true)" target="_blank" rel="noopener noreferrer" :aria-label="'播放 ' + stamp(frame.at) + ' 处的画面'">{{ stamp(frame.at) }}</a> {{ frame.description }}</p>
+-                  <h3>看完以后，我想到</h3>
+-                  <p class="journal-prose" dir="auto">{{ memory.reflection }}</p>
+-                </section>
+-              </template>
+-              <section v-for="post in section.posts" :key="post.id" class="x-entry">
+-                <h3><a :href="post.url" target="_blank" rel="noopener noreferrer" :aria-label="'在 X 查看' + (post.author ? ' @' + post.author : '') + ' 的原帖'">
+-                  {{ post.author ? '@' + post.author : 'X' }} · 查看原帖 ↗
+-                </a></h3>
+-                <div class="journal-prose">
+-                  <template v-if="section.key === 'reader'">
+-                    <div v-for="(passage, i) in publicPassages(post)" :key="i" class="x-passage">
+-                      <h4 v-if="passage.label">{{ passage.label }}</h4><p dir="auto">{{ passage.text }}</p>
+-                    </div>
+-                  </template>
+-                  <template v-else>
+-                    <div v-if="post.biliRevisit" class="x-passage">
+-                      <h4>上次在 B 站留下的问题</h4>
+-                      <p dir="auto">{{ post.biliRevisit.question }}</p>
+-                      <a :href="post.biliRevisit.url" target="_blank" rel="noopener noreferrer">{{ post.biliRevisit.day }} · 查看 B 站原视频 ↗</a>
+-                      <h4>读完这条 X 帖子，我想到</h4>
+-                    </div>
+-                    <p v-for="(line, i) in paragraphs(post.privateDiary)" :key="i">{{ line }}</p>
+-                  </template>
+-                </div>
+-              </section>
+-              <p v-if="!section.part && !section.posts.length && (section.key !== 'personal' || !recollections.length)"
++              <p v-if="!section.part"
+                 class="day-status" :role="diaryWait ? 'status' : undefined">{{ section.empty }}</p>
+             </div>
+           </template>
+@@ -366,10 +255,8 @@
+             <p v-for="(line, i) in paragraphs(entry.summary.text)" :key="i">{{ line }}</p>
+             <button class="text-action" type="button" aria-haspopup="dialog" @click="showSources(entry.summary)">查看小结来源</button>
+           </template>
+-          <p v-else-if="entry?.count || (!xEntries.length && !runOn(shownDate))">{{ !entry?.count ? "这一天没有可用于日记的阅读材料。" : entry.pending === false ? "这一天的小结留白了。" : "当天小结还没有写好。" }}</p>
+-          <p v-if="xEntries.length && !diaryWait">大肥鱼这天读了 {{ xSources.length }} 条 X 关注动态。</p>
+-          <p v-else-if="!xSources.length && !diaryWait && runOn(shownDate)">{{ runOn(shownDate) }}</p>
+-          <button v-if="!entry?.count && !xSources.length && mostRecent && mostRecent !== shownDate" class="text-action" type="button" @click="choose(mostRecent)">翻回最近有记录的一天</button>
++          <p v-else>{{ !entry?.count ? "这一天没有可用于日记的阅读材料。" : entry.pending === false ? "这一天的小结留白了。" : "当天小结还没有写好。" }}</p>
++          <button v-if="!entry?.count && mostRecent && mostRecent !== shownDate" class="text-action" type="button" @click="choose(mostRecent)">翻回最近有记录的一天</button>
+         </OsGlass>
+         <section v-if="entry?.sources.length" class="day-sources">
+           <header class="sources-heading"><h3>看过的视频</h3><small>{{ entry.sources.length }} 部</small></header>
+@@ -379,37 +266,28 @@
+             </li>
+           </ul>
+         </section>
+-        <section v-if="xSources.length && (diaryWait || !xEntries.length)" class="day-sources">
+-          <header class="sources-heading"><h3>读过的 X 动态</h3><small>{{ xSources.length }} 条</small></header>
+-          <ul>
+-            <li v-for="source in xSources" :key="source.id">
+-              <a :href="source.url" target="_blank" rel="noreferrer">{{ source.author ? '@' + source.author + ' 的原帖' : '查看 X 原帖' }}</a>
+-            </li>
+-          </ul>
+-        </section>
+-        <p v-if="problem || xProblem" role="status" class="day-status">{{ problem || xProblem }}
++        <p v-if="problem" role="status" class="day-status">{{ problem }}
+           <button type="button" class="text-action" @click="read()">重新读取日记</button>
+         </p>
+       </aside>
+     </div>
+     <div v-else class="reading-sheet day-loading">
+-      <template v-if="problem || xProblem">
+-        <p role="alert">{{ problem || xProblem }}</p>
++      <template v-if="problem">
++        <p role="alert">{{ problem }}</p>
+         <ActionButton glass class="self-start" :action="() => read()">重新读取日记</ActionButton>
+       </template>
+-      <template v-else-if="biliIdle && xIdle">
+-        <p>登录哔哩哔哩或 X 后，可以查看大肥鱼的阅读日记。</p>
++      <template v-else-if="biliIdle">
++        <p>登录哔哩哔哩后，可以查看大肥鱼的阅读日记。</p>
+         <ActionButton glass class="self-start" :action="() => emit('login')">前往账号登录</ActionButton>
+       </template>
+       <p v-else role="status">正在读取这一天的日记…</p>
+     </div>
+ 
+     <nav class="journal-platforms" aria-label="阅读平台">
+-      <OsGlass v-for="platform in platforms" :key="platform.key"
+-        :class="['journal-platform', 'journal-platform-' + platform.key]"
++      <OsGlass class="journal-platform"
+         :opacity="62" :blur="12" :optical="false" tint="var(--journal-rail)">
+         <a class="journal-homepage" :href="platform.homepage" target="_blank" rel="noreferrer"
+-          :aria-label="platform.key === 'x' ? '打开 X 主页' : '打开哔哩哔哩主页'">
++          aria-label="打开哔哩哔哩主页">
+           <span>{{ platform.name }}</span>
+           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7" /></svg>
+         </a>
+@@ -584,15 +462,6 @@
+   user-select: text;
+ }
+ .journal-prose p + p { margin-top: 1.1em; }
+-.recollection { margin-block-start: 1.2em; padding-block-start: 1em; border-block-start: 1px solid var(--journal-divider); }
+-.recollection h3 { color: var(--journal-muted); font-size: 15px; margin-block-end: 4px; }
+-.recollection h3:not(:first-child) { margin-block-start: 16px; }
+-.recollection a { display: inline-flex; align-items: center; min-height: 44px; color: var(--journal-link); font-size: 14px; text-underline-offset: .2em; overflow-wrap: anywhere; }
+-.reading-content > * + .x-entry { border-block-start: 1px solid var(--journal-divider); margin-block-start: 1.4em; padding-block-start: 1em; }
+-.x-entry h3 { font-size: 14px; margin-block-end: .4em; }
+-.x-entry a { display: inline-flex; align-items: center; min-height: 44px; color: var(--journal-link); text-underline-offset: .2em; }
+-.x-passage h4 { color: var(--journal-muted); font-size: .78em; font-weight: 650; line-height: 1.5; margin-block-end: .25em; }
+-.x-passage + .x-passage { margin-block-start: 1em; }
+ .reading-content ::selection { background: var(--journal-divider); color: var(--journal-ink); }
+ .fish-day .text-action {
+   min-height: 44px;
+@@ -636,9 +505,7 @@
+ .day-sources a:hover, .reference-items a:hover { color: var(--os-text); }
+ 
+ .journal-platforms {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 12px;
++  max-inline-size: 22rem;
+   margin: 24px clamp(3px, 2vw, 24px) 0;
+ }
+ .journal-platform { min-width: 0; padding-inline: 16px; border-radius: 16px; }
+@@ -674,14 +541,8 @@
+     inset-block-start: 58px;
+     width: var(--platform-width);
+     padding: 12px clamp(16px, 1.3vw, 26px) 18px;
+-  }
+-  .journal-platform-bilibili {
+     inset-inline-end: calc(100% + var(--platform-gap));
+     transform: perspective(930px) rotateY(15deg);
+-  }
+-  .journal-platform-x {
+-    inset-inline-start: calc(100% + var(--platform-gap));
+-    transform: perspective(930px) rotateY(-15deg);
+   }
+   .journal-homepage { min-height: 65px; font-size: clamp(21px, 1.2vw, 32px); }
+   .journal-platform-detail { display: block; }
+--- a/apps/console/src/services/chatBiliFish.ts
++++ b/apps/console/src/services/chatBiliFish.ts
+@@ -244,7 +244,7 @@
+     if (!Array.isArray(value.recalled) || value.recalled.length > 20) return false;
+     for (const memory of value.recalled) {
+       if (!value.privateEnabled || !object(memory) || typeof memory.bvid !== "string" || !sourceIds.has(memory.bvid) ||
+-          seen.has(memory.bvid) || !id(memory.postId) || memory.postId.length > 19 || !xHandle(memory.author) ||
++          seen.has(memory.bvid) || !id(memory.postId) || memory.postId.length > 19 || (typeof memory.author !== "string" || !/^[a-z0-9_]{1,15}$/iu.test(memory.author)) ||
+           !validFishDate(memory.day) || memory.day > value.date || !diaryProse(memory.question, 400) || !diaryProse(memory.reflection, 400) ||
+           !Array.isArray(memory.observations) || memory.observations.length < 1 || memory.observations.length > 3 ||
+           !memory.observations.every(f => object(f) && typeof f.at === "number" && f.at >= 0 && f.at <= 604800 &&
+@@ -319,113 +319,6 @@
+     (value: unknown): value is { status: "diaryclock"; time: string } =>
+       object(value) && value.status === "diaryclock" && validDiaryClock(value.time));
+ }
+-export interface XPostLink {
+-  id: string;
+-  author: string;
+-  url: string;
+-}
+-interface XDiarySource extends XPostLink {
+-  createdAt: number;
+-}
+-export interface XDiaryEntry extends XPostLink {
+-  day: string;
+-  publicDiary: string;
+-  privateDiary: string;
+-  biliRevisit?: { day: string; bvid: string; url: string; question: string; reflection: string };
+-}
+-export interface XDiaryRun {
+-  at: number;
+-  day?: string;
+-  outcome: keyof typeof xRunText;
+-}
+-interface XJournal {
+-  status: "ready";
+-  account: string;
+-  day: string;
+-  days: string[];
+-  entries: XDiaryEntry[];
+-  sources?: XDiarySource[];
+-  diaryStatus?: DiaryStatus;
+-  more: boolean;
+-  lastRun?: XDiaryRun | null;
+-}
+-export const xRunText = {
+-  empty: "这轮查看「正在关注」时，关注流里还没有帖子。",
+-  no_match: "这轮没有与兴趣匹配的新帖。",
+-  no_evidence: "这轮选中的帖子缺少可引用的内容。",
+-  unavailable: "这轮暂时无法读取 X 关注动态。",
+-  existing: "这轮选中的原帖已经记入日记。",
+-  written: "这轮 X 阅读日记已写好。",
+-};
+-type XJournalResponse = XJournal | { status: "idle" };
+-const xHandle = (name: unknown) => typeof name === "string" && /^[a-z0-9_]{1,15}$/iu.test(name);
+-function validXJournal(value: unknown): value is XJournalResponse {
+-  if (!object(value)) return false;
+-  if (value.status === "idle") return true;
+-  if (value.status !== "ready" || !(xHandle(value.account) || id(value.account)) || !validFishDate(value.day) ||
+-      !Array.isArray(value.days) || value.days.length > 90 || !value.days.every(validFishDate) ||
+-      !validDiaryStatus(value.diaryStatus) || typeof value.more !== "boolean" ||
+-      !Array.isArray(value.entries) || value.entries.length > 20) return false;
+-  if (value.sources !== undefined && (!Array.isArray(value.sources) || value.sources.length > 20 ||
+-      !value.sources.every(item => validXPostLink(item) && integer(item.createdAt, 0, 253402300799)))) return false;
+-  const pageSize = Array.isArray(value.sources) ? value.sources.length : value.entries.length;
+-  if (value.more && pageSize !== 20) return false;
+-  if (value.lastRun != null && (!object(value.lastRun) || !integer(value.lastRun.at, 0, 253402300799) ||
+-      (value.lastRun.day !== undefined && value.lastRun.day !== value.day) ||
+-      typeof value.lastRun.outcome !== "string" || !Object.hasOwn(xRunText, value.lastRun.outcome))) return false;
+-  const day = value.day;
+-  return value.entries.every(item => validXPostLink(item) &&
+-    item.day === day && diaryProse(item.publicDiary, 1200) && (item.privateDiary === "" || diaryProse(item.privateDiary, 400)) &&
+-    (item.biliRevisit === undefined || (object(item.biliRevisit) && validFishDate(item.biliRevisit.day) &&
+-      item.biliRevisit.day <= day && typeof item.biliRevisit.bvid === "string" && /^BV[A-Za-z0-9]{10}$/.test(item.biliRevisit.bvid) &&
+-      item.biliRevisit.url === `https://www.bilibili.com/video/${item.biliRevisit.bvid}/?p=1` &&
+-      diaryProse(item.biliRevisit.question, 400) && item.privateDiary !== "" && item.biliRevisit.reflection === item.privateDiary)));
+-}
+-function validXPostLink(item: unknown): item is XPostLink & Record<string, unknown> {
+-  return object(item) && id(item.id) && typeof item.author === "string" && (!item.author || xHandle(item.author)) &&
+-    item.url === `https://x.com/${item.author || "i/web"}/status/${item.id}`;
+-}
+-export function xJournalGateway(request: ReturnType<typeof createChatRequest>) {
+-  return async (day?: string) => {
+-    const page = (offset: number, date?: string) => request("/x-fish",
+-      { op: "journal", ...(date ? { day: date } : {}), ...(offset ? { offset } : {}) }, validXJournal);
+-    const first = await page(0, day);
+-    if (first.status === "idle") return first;
+-    if (day && first.day !== day) throw new Error("Unexpected journal day");
+-    const entries = new Map(first.entries.map(entry => [entry.id, entry]));
+-    const sources = new Map(first.sources?.map(source => [source.id, source]));
+-    let more = first.more;
+-    for (let offset = 20; more; offset += 20) {
+-      if (offset > 10000) throw new Error("Journal page limit");
+-      const next = await page(offset, first.day);
+-      if (next.status !== "ready" || next.day !== first.day || next.account !== first.account) throw new Error("Journal account changed");
+-      if (next.diaryStatus !== first.diaryStatus) throw new Error("Journal changed while reading pages");
+-      for (const entry of next.entries) entries.set(entry.id, entry);
+-      for (const source of next.sources ?? []) sources.set(source.id, source);
+-      more = next.more;
+-    }
+-    return { ...first, entries: [...entries.values()], sources: first.sources ? [...sources.values()] : undefined };
+-  };
+-}
+-export function xScheduleGateway(request: ReturnType<typeof createChatRequest>) {
+-  return (enabled?: boolean) => request("/x-fish", { op: "configure", ...(enabled === undefined ? {} : { enabled }) },
+-    (value: unknown): value is { status: "configured"; enabled: boolean } =>
+-      object(value) && value.status === "configured" && typeof value.enabled === "boolean");
+-}
+-export interface XPreferences {
+-  status: "preferences";
+-  inherited: boolean;
+-  settings: FishSettings;
+-  schedule: FishSchedule;
+-  quota: { used: number; date: string };
+-}
+-export function xPreferencesGateway(request: ReturnType<typeof createChatRequest>) {
+-  return (change?: { settings: FishSettings } | { schedule: FishSchedule }) => request("/x-fish",
+-    { op: "preferences", ...change }, (value: unknown): value is XPreferences =>
+-      object(value) && value.status === "preferences" && typeof value.inherited === "boolean" &&
+-      object(value.settings) && terms(value.settings.interests) && terms(value.settings.exclude) &&
+-      typeof value.settings.thoughts === "boolean" && validSchedule(value.schedule) && validQuota(value.quota));
+-}
+ export function biliRelayGateway(request: ReturnType<typeof createChatRequest>) {
+   function valid(value: unknown): value is FishRelay {
+     return object(value) && value.status === "ready" && typeof value.enabled === "boolean" && typeof value.canEnable === "boolean" &&

@@ -1,0 +1,151 @@
+diff --git a/apps/console/src/pages/SystemPage.vue b/apps/console/src/pages/SystemPage.vue
+index 040b578..dd03945 100644
+--- a/apps/console/src/pages/SystemPage.vue
++++ b/apps/console/src/pages/SystemPage.vue
+@@ -11,6 +11,7 @@ import PowerSettings from "./PowerSettings.vue";
+ import SshSettings from "./SshSettings.vue";
+ import { authGateway } from "../services/authGateway";
+ import { readGlassPreferences } from "../services/glassPreferences";
++import { pickLocalUpload } from "../services/localUploadPicker";
+ import type { NavigationPlacement } from "../services/interfacePreferences";
+ type Glass = ReturnType<typeof readGlassPreferences>;
+ const props = defineProps<{ tab:string; snapshot?:SystemSnapshot; theme:"light"|"dark"; placement:NavigationPlacement; glass:Glass; background:string; backgroundError:string; session?:AuthSession }>();
+@@ -54,10 +55,23 @@ function restoreBackground() {
+   backgroundMessage.value = "";
+   emit("background", "");
+ }
++async function chooseBackground() {
++  const input = filePicker.value;
++  if (!input) return;
++  const request = backgroundRequest;
++  try {
++    const file = await pickLocalUpload("background", input);
++    if (file && filePicker.value === input && request === backgroundRequest) useBackground(file);
++  } catch {
++    if (filePicker.value === input && request === backgroundRequest) backgroundMessage.value = "背景图片暂时无法读取。";
++  }
++}
+ function importBackground(event: Event) {
+   const input = event.target as HTMLInputElement, file = input.files?.[0];
+   input.value = "";
+-  if (!file) return;
++  if (file) useBackground(file);
++}
++function useBackground(file: File) {
+   cancelBackgroundRead();
+   backgroundMessage.value = "";
+   if (!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type) || file.size > 4 * 1024 ** 2) { backgroundMessage.value = "请选择小于 4 MB 的 PNG、JPEG、WebP 或 GIF 图片。"; return; }
+@@ -137,7 +151,7 @@ async function saveLogin() {
+         <h2>自定义背景</h2>
+         <p>按图片原色显示，玻璃效果应用在卡片上。</p>
+         <div class="background-preview" :style="background ? {backgroundImage:`url(${JSON.stringify(background)})`} : undefined"></div>
+-        <button type="button" class="pill" :aria-busy="backgroundLoading" @click="filePicker?.click()">{{ backgroundLoading ? '正在读取图片…' : '上传图片' }}</button>
++        <button type="button" class="pill" :aria-busy="backgroundLoading" @click="chooseBackground">{{ backgroundLoading ? '正在读取图片…' : '上传图片' }}</button>
+         <button v-if="background" type="button" class="text-action" @click="restoreBackground">恢复默认</button>
+         <input ref="filePicker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden @change="importBackground">
+         <p v-if="backgroundMessage || backgroundError" role="status">{{ backgroundMessage || backgroundError }}</p>
+diff --git a/apps/console/src/pages/UpdateSettings.vue b/apps/console/src/pages/UpdateSettings.vue
+index cff38cf..ecec345 100644
+--- a/apps/console/src/pages/UpdateSettings.vue
++++ b/apps/console/src/pages/UpdateSettings.vue
+@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+ import type { AuthSession, AvailableSystemUpdate, SystemReleaseSnapshot, SystemUpdateAction, SystemUpdateSnapshot, SystemUpdateTask } from "@elysium/os-contracts";
+ import ActionButton from "../components/ActionButton.vue";
+ import OsGlass from "../components/OsGlass.vue";
++import { pickLocalUpload } from "../services/localUploadPicker";
+ import { canManageSystemUpdate, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
+ const props = defineProps<{ session?:AuthSession }>();
+ const state = ref<SystemUpdateSnapshot>(), release = ref<SystemReleaseSnapshot>(), staged = ref<AvailableSystemUpdate | null>(), task = ref<SystemUpdateTask | null>();
+@@ -52,12 +53,25 @@ async function refresh() {
+     pendingManifest = undefined;
+   }
+ }
+-async function upload(event: Event) {
++async function chooseUpdate() {
++  const input = filePicker.value;
++  if (!input || !canChangeUpload.value) return;
++  try {
++    const file = await pickLocalUpload("systemUpdate", input);
++    if (file) await uploadFile(file);
++  } catch {
++    if (!closed) message.value = "系统镜像暂时无法读取，请重新选择文件。";
++  }
++}
++function upload(event: Event) {
+   const input = event.target as HTMLInputElement;
+   const file = input.files?.[0];
+   input.value = "";
++  if (file) void uploadFile(file);
++}
++async function uploadFile(file: File) {
+   const token = props.session?.csrfToken;
+-  if (!file || !token || !canChangeUpload.value) return;
++  if (closed || !token || !canChangeUpload.value) return;
+   uploadBusy.value = true; message.value = "正在上传并校验系统镜像…";
+   try {
+     const result = await gateway.upload(file, token);
+@@ -120,7 +134,7 @@ onBeforeUnmount(() => { closed = true; if (timer !== undefined) window.clearInte
+       </div>
+     </div>
+     <div class="maintenance-actions">
+-      <button class="pill" type="button" :disabled="!canChangeUpload" @click="filePicker?.click()">上传系统镜像</button>
++      <button class="pill" type="button" :disabled="!canChangeUpload" @click="chooseUpdate">上传系统镜像</button>
+       <ActionButton v-if="currentPhase === 'prepared'" :action="() => submit('schedule',state?.operation?.manifestSha256)" :disabled="!writable || busy">安排启动</ActionButton>
+       <ActionButton v-if="currentPhase === 'awaitingBoot'" class="primary" :action="() => submit('restart',state?.operation?.manifestSha256)" :disabled="!writable || busy">重启设备</ActionButton>
+       <ActionButton v-if="currentPhase === 'prepared' || currentPhase === 'awaitingBoot'" :action="() => submit('cancel',state?.operation?.manifestSha256)" :disabled="!writable || busy">取消升级</ActionButton>
+diff --git a/apps/console/src/services/localUploadPicker.ts b/apps/console/src/services/localUploadPicker.ts
+new file mode 100644
+index 0000000..b90e5e7
+--- /dev/null
++++ b/apps/console/src/services/localUploadPicker.ts
+@@ -0,0 +1,50 @@
++type UploadKind = "background" | "systemUpdate";
++
++type LocalPickerOptions = {
++  id: string;
++  startIn: "pictures" | "downloads";
++  types: { description: string; accept: Record<string, string[]> }[];
++};
++
++type FilePickerWindow = Window & {
++  showOpenFilePicker?: (options: LocalPickerOptions) => Promise<{ getFile(): Promise<File> }[]>;
++};
++
++const options: Record<UploadKind, LocalPickerOptions> = {
++  background: {
++    id: "elysium-background-image",
++    startIn: "pictures",
++    types: [{
++      description: "背景图片",
++      accept: { "image/png": [".png"], "image/jpeg": [".jpg", ".jpeg"], "image/webp": [".webp"], "image/gif": [".gif"] },
++    }],
++  },
++  systemUpdate: {
++    id: "elysium-system-update",
++    startIn: "downloads",
++    types: [{ description: "Elysium OS 系统镜像", accept: { "application/octet-stream": [".img", ".elyupd"] } }],
++  },
++};
++
++export async function pickLocalUpload(kind: UploadKind, fallback: HTMLInputElement): Promise<File | undefined> {
++  const browser: FilePickerWindow = window;
++  if (!browser.isSecureContext || !browser.showOpenFilePicker) {
++    fallback.click();
++    return;
++  }
++
++  let handles;
++  try {
++    handles = await browser.showOpenFilePicker(options[kind]);
++  } catch (error) {
++    if (error instanceof DOMException) {
++      if (error.name === "AbortError") return;
++      if (error.name === "SecurityError" && browser.navigator.userActivation?.isActive) {
++        fallback.click();
++        return;
++      }
++    }
++    throw error;
++  }
++  return handles[0]?.getFile();
++}

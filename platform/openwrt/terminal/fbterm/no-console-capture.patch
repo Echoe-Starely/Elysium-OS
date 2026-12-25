@@ -1,0 +1,24 @@
+--- a/src/fbshell.cpp
++++ b/src/fbshell.cpp
+@@ -551,16 +551,3 @@
+-static s32 tty0_fd = -1;
+-
+ void FbShell::switchVt(bool enter, FbShell *peer)
+ {
+-	if (tty0_fd == -1) tty0_fd = open("/dev/tty0", O_RDWR);
+-	if (tty0_fd != -1) {
+-		seteuid(0);
+-		ioctl(tty0_fd, TIOCCONS, 0);
+-		if (enter) {
+-			s32 slavefd = open(ptsname(fd()), O_RDWR);
+-			ioctl(slavefd, TIOCCONS, 0);
+-			close(slavefd);
+-		}
+-		seteuid(getuid());
+-	}
+ 
+@@ -586,4 +572,3 @@
+ void FbShell::initShellProcess()
+ {
+-	if (tty0_fd != -1) close(tty0_fd);
+ 	FbTerm::instance()->initChildProcess();

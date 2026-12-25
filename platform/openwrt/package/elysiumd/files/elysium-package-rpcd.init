@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+
+START=09
+STOP=10
+PROG=/usr/sbin/elysiumd
+
+managed_enabled() {
+	local enabled
+	config_load elysiumd
+	config_get_bool enabled main package_managed_rpcd_enabled 0
+	[ "$enabled" -eq 1 ]
+}
+
+start() {
+	managed_enabled || return 0
+	"$PROG" --package-managed-rpcd-start
+}
+
+stop() {
+	managed_enabled || return 0
+	"$PROG" --package-managed-rpcd-stop
+}

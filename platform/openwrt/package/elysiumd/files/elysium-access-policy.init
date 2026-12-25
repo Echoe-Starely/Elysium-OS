@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+
+START=17
+
+start() {
+	[ -f /etc/elysium/ab-layout.json ] || return 0
+	[ -f /etc/elysium/image.json ] || return 0
+	local receipt mode
+	receipt=$(/usr/sbin/elysiumd --system-apply-access-policy) || {
+		/etc/init.d/dropbear stop
+		/etc/init.d/dropbear disable
+		return 1
+	}
+	mode=$(printf '%s' "$receipt" | jsonfilter -e '@.ssh')
+	case "$mode" in
+	keyOnly)
+		/etc/init.d/dropbear enable
+		printf '%s\n' "$receipt"
+		return 0
+		;;
+	disabled)
+		/etc/init.d/dropbear stop
+		/etc/init.d/dropbear disable
+		printf '%s\n' "$receipt"
+		return 0
+		;;
+	esac
+	/etc/init.d/dropbear stop
+	/etc/init.d/dropbear disable
+	return 1
+}

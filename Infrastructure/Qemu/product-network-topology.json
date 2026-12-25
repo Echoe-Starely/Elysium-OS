@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "productPolicy": "../../platform/openwrt/profiles/network-port-policy.json",
+  "validatedPortRange": {
+    "minimum": 1,
+    "maximum": 10,
+    "step": 1
+  },
+  "network": {
+    "backend": "user",
+    "restrict": true,
+    "model": "virtio-net-pci",
+    "firstIpv4Network": "192.168.1.0/24",
+    "firstHostAddress": "192.168.1.2",
+    "additionalIpv4Prefix": "10.70",
+    "macPrefix": "52:54:00:70:00"
+  },
+  "localManagement": {
+    "enabledByDefault": false,
+    "networkIndex": 0,
+    "bindAddress": "127.0.0.1",
+    "hostPort": 22100,
+    "guestAddress": "192.168.1.1",
+    "guestPort": 22
+  }
+}

@@ -1,0 +1,118 @@
+#!/bin/sh
+set -eu
+umask 077
+# Probe both limits in a subshell, without changing the caller or global sysctls.
+world_default_nofile() (
+    target=1000000
+    # Read this procfs sysctl as one buffer; shell read can use partial reads.
+    if ceiling=$(cat /proc/sys/fs/nr_open); then
+        case "$ceiling" in
+            ''|0|*[!0-9]*) ;;
+            *) [ "$ceiling" -ge "$target" ] || target=$ceiling;;
+        esac
+    fi
+    if ulimit -n "$target" 2>/dev/null; then
+        printf '%s\n' "$target"
+        exit 0
+    fi
+    hard=$(ulimit -Hn)
+    case "$hard" in
+        ''|0|*[!0-9]*) ;;
+        *) if [ "$hard" -lt "$target" ] && ulimit -n "$hard" 2>/dev/null; then
+               printf 'World open-file limit capped at inherited hard limit %s\n' "$hard" >&2
+               printf '%s\n' "$hard"
+               exit 0
+           fi;;
+    esac
+    echo 'World could not set its default open-file limit; retaining inherited limits' >&2
+    exit 1
+)
+if [ "${1:-}" = --nofile-limit ]; then
+    [ "$#" = 1 ] || exit 2
+    world_default_nofile
+    exit
+fi
+legacy_service=1
+if [ "${1:-}" = --service ]; then
+    [ "$#" = 1 ] || exit 2
+    legacy_service=0
+    shift
+fi
+. /usr/share/elysium/world/network.sh
+core=/usr/lib/elysium/world/world-core
+prepare=/usr/sbin/elysium-world-native
+control=/tmp/elysium-world-control
+private_world_dir "$control"
+if [ "${1:-}" = --test ] || [ "${1:-}" = --candidate ]; then
+    [ "$#" = 3 ] || exit 2
+    if [ "$1" = --candidate ]; then world_check_offload; fi
+    temp=$(mktemp -d "$control/check.XXXXXX")
+    trap 'rm -rf "$temp"' EXIT
+    command=prepare-check
+    [ "$1" != --candidate ] || command=prepare-candidate
+    "$prepare" "$command" "$2" "$3" "$temp"
+    "$core" check "$temp/boot.json"
+    [ "$1" != --candidate ] || "$prepare" commit-seeds "$2" "$temp"
+    exit 0
+fi
+[ "$#" = 0 ] || exit 2
+# Arm the forward and DNS guard before any operation that may fail or block.
+world_network guard
+rm -f "$control/ready"
+receipt=$(/usr/sbin/elysiumd --world-runtime-configuration)
+status=$(printf '%s' "$receipt" | jsonfilter -e '@.status')
+case "$status" in
+    DISABLED) world_network stop; exit 0;;
+    READY) ;;
+    *) exit 1;;
+esac
+world_check_offload
+directory=$(printf '%s' "$receipt" | jsonfilter -e '@.directory')
+config=$(printf '%s' "$receipt" | jsonfilter -e '@.config')
+run="$control/run"
+private_world_dir "$run"
+"$prepare" prepare "$directory" "$config" "$run"
+lan=$(world_lan)
+ip -j address show dev "$lan" > "$run/addresses.json"
+app_data=$(/usr/sbin/elysiumd --application-data-directory elysium.world)
+case "$app_data" in /*) ;; *) exit 1;; esac
+persistent="$app_data/native-v1"
+private_world_dir "$persistent"
+BOOT="$run/boot.json" ADDRESSES="$run/addresses.json" PERSISTENT="$persistent" ucode /usr/share/elysium/world/network-settings.uc > "$run/active.new"
+"$core" check "$run/active.new"
+if [ -e "$persistent/flow-capacity.json" ]; then
+    # This machine's capacity is independent of the selected subscription.
+    if ACTIVE="$run/active.new" CAPACITY="$persistent/flow-capacity.json" ucode -e '
+        let fs = require("fs");
+        let cfg = json(fs.readfile(getenv("ACTIVE")));
+        let capacity = json(fs.readfile(getenv("CAPACITY")));
+        if (type(capacity) != "object") die("World flow-capacity.json must contain an object");
+        cfg.flow_capacity = capacity;
+        printf("%J\n", cfg);
+    ' > "$run/with-capacity.new" && "$core" check "$run/with-capacity.new"; then
+        mv -f "$run/with-capacity.new" "$run/active.new"
+    else
+        echo 'World ignored invalid flow-capacity.json and will use the base configuration' >&2
+        rm -f "$run/with-capacity.new"
+    fi
+fi
+mv -f "$run/active.new" "$run/active.json"
+world_network start
+# procd owns the core PID after exec. Readers require a successful control
+# request as well as this identity, including during respawn.
+printf '%s\n' "$config" > "$control/ready.new"
+mv -f "$control/ready.new" "$control/ready"
+ELYSIUM_WORLD_LOCAL_DNS_ZONES=$(uci -q get 'dhcp.@dnsmasq[0].local' || :)
+ELYSIUM_WORLD_LOCAL_DNS_PORT=$(uci -q get 'dhcp.@dnsmasq[0].port' || echo 53)
+export ELYSIUM_WORLD_LOCAL_DNS_ZONES ELYSIUM_WORLD_LOCAL_DNS_PORT
+if [ "$legacy_service" = 1 ]; then
+    # An already registered procd instance keeps its old command and limits on respawn.
+    # Only migrate the shipped defaults. Current service commands own their limits.
+    case "$(ulimit -Sn):$(ulimit -Hn)" in
+        1024:4096|16384:16384)
+            if nofile=$(world_default_nofile); then
+                ulimit -n "$nofile" || echo 'World could not apply its probed open-file limit' >&2
+            fi;;
+    esac
+fi
+exec "$core" "$run/active.json"

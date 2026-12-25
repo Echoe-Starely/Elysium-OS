@@ -1,0 +1,29 @@
+name: elysium-os
+
+services:
+  console:
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Infrastructure/Containers/console.Dockerfile
+    image: elysium-os-console:dev
+    ports:
+      - "127.0.0.1:4176:4176"
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - preview-data:/var/lib/elysium-preview
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4176/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  preview-data:

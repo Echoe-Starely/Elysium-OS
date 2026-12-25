@@ -1,0 +1,308 @@
+diff --git a/apps/console/src/components/WorldConnectionDiagnostics.vue b/apps/console/src/components/WorldConnectionDiagnostics.vue
+--- a/apps/console/src/components/WorldConnectionDiagnostics.vue
++++ b/apps/console/src/components/WorldConnectionDiagnostics.vue
+@@ -1,11 +1,18 @@
+ <script setup lang="ts">
++import { ref } from "vue";
+ import type { WorldDiagnostics } from "@elysium/os-contracts";
++import type { WorldPathRow } from "../services/worldPathEvents";
+ 
+-defineProps<{ diagnostics: WorldDiagnostics }>();
++defineProps<{ diagnostics: WorldDiagnostics; events?: WorldPathRow[] }>();
++const expanded = ref(false);
++function onToggle(event: Event) {
++  expanded.value = (event.currentTarget as HTMLDetailsElement).open;
++}
+ const entryNames: Record<string, string> = {
+   socks: "本地代理", transparentTcp: "透明 TCP", transparentUdp: "透明 UDP",
+ };
+ const stageNames: Record<string, string> = {
++  dial: "建连", "client-reply": "应答客户端", relay: "转发",
+   other: "其他阶段", ingress: "接收入站请求", "fake-ip": "还原目标地址", "hy2-overlap": "Hysteria2 并行握手",
+   route: "选择线路", policy: "策略拒绝或选路失败", "policy-dns": "分流地址解析", "direct-dns": "直连 DNS", direct: "直连目标",
+   "front-dns": "前置 DNS", "front-open": "连接前置", "front-stream": "打开前置数据流",
+@@ -21,6 +28,17 @@
+   "udp-first-reply": "等待首个 UDP 应答", "udp-transfer": "UDP 收发",
+   "udp-cache-hit": "UDP 拒绝缓存", "udp-cache-record": "记录 UDP 拒绝",
+ };
++const reasons = new Map([
++  ["connection-reset","观察到 TCP 连接重置"], ["landing-udp-disabled","落地节点未启用 UDP"],
++  ["front-udp-disabled","前置节点未启用 UDP"], ["chain-udp-disabled","所选线路未启用 UDP"],
++  ["landing-protocol-unsupported","落地协议不支持 UDP"], ["associate-rejected","SOCKS5 UDP 转发请求被拒绝"],
++  ["timeout","超时"], ["permission-denied","操作未获允许"], ["unsupported","不支持此操作"], ["io-error","收发出错"],
++]);
++const rejectReasons = new Map([
++  ["rule", "规则明确拒绝"], ["missing-domain", "缺少域名，可能命中的规则出口不同"],
++  ["address-unavailable", "缺少可用地址，无法确定分流"], ["process-rule-conflict", "无法确认进程归属，规则出口冲突"],
++  ["no-matching-rule", "没有适用的规则"], ["mode-override", "当前模式的策略拒绝"],
++]);
+ </script>
+ 
+ <template>
+@@ -37,13 +55,47 @@
+       <div><dt>准备超时</dt><dd>{{ diagnostics.preconnect.prepareTimeout }}</dd></div>
+       <div><dt>准备出错</dt><dd>{{ diagnostics.preconnect.prepareError }}</dd></div>
+     </dl>
++    <template v-if="diagnostics.policyRejects">
++      <h3>策略拒绝</h3>
++      <dl><div v-for="row in diagnostics.policyRejects" :key="row.ingress">
++        <dt>{{ entryNames[row.ingress] }}</dt><dd>{{ row.count }}</dd>
++      </div></dl>
++      <details v-if="diagnostics.policyRejectDetails?.length" class="world-policy-reasons">
++        <summary>按拒绝原因查看</summary>
++        <ul>
++          <li v-for="row in diagnostics.policyRejectDetails" :key="row.ingress + '/' + row.reason">
++            {{ entryNames[row.ingress] }} · {{ rejectReasons.get(row.reason) ?? "原因未细分" }} · {{ row.count }} 次
++          </li>
++        </ul>
++      </details>
++    </template>
++    <h3 v-if="diagnostics.policyRejects">连接故障</h3>
+     <table v-if="diagnostics.failures.length" aria-label="建连失败阶段">
+       <thead><tr><th>入口</th><th>失败阶段</th><th>出错</th><th>超时</th></tr></thead>
+       <tbody><tr v-for="row in diagnostics.failures" :key="row.ingress + '/' + row.stage">
+-        <td>{{ entryNames[row.ingress] ?? row.ingress }}</td><td>{{ stageNames[row.stage] ?? row.stage }}</td>
++        <td>{{ entryNames[row.ingress] ?? row.ingress }}</td><td>{{ row.stage === "policy" && diagnostics.policyRejects ? "策略处理失败" : stageNames[row.stage] ?? row.stage }}</td>
+         <td>{{ row.errors }}</td><td>{{ row.timeouts }}</td>
+       </tr></tbody>
+     </table>
+     <p v-else>尚无建连失败记录。</p>
++    <details v-if="diagnostics.recentPathEvents" class="world-path-events" @toggle="onToggle">
++      <summary>近期 TCP 重置与 UDP 故障</summary>
++      <template v-if="expanded"><p v-if="!events?.length">尚无此类记录。</p>
++      <div v-else class="world-event-scroll"><table aria-label="近期线路事件">
++        <thead><tr><th>距今</th><th>入口</th><th>连接编号</th><th>当时线路</th><th>阶段</th><th>观测结果</th></tr></thead>
++        <tbody><tr v-for="row in events" :key="row.id">
++          <td>{{ Math.floor(row.ageMs / 1000) }} 秒</td><td>{{ entryNames[row.ingress] }}</td>
++          <td>{{ row.connectionId ?? "—" }}</td><td>{{ row.route }}</td>
++          <td>{{ Object.hasOwn(stageNames,row.phase) ? stageNames[row.phase] : "其他阶段" }}</td>
++          <td>{{ reasons.get(row.reason) ?? "原因未细分" }}</td>
++        </tr></tbody>
++      </table></div></template>
++    </details>
+   </section>
+ </template>
++
++<style scoped>
++.world-path-events { margin-block: 14px; min-width: 0; }
++.world-event-scroll { max-height: 25rem; overflow: auto; }
++.world-event-scroll table { width: max-content; min-width: 100%; }
++</style>
+diff --git a/apps/console/src/components/WorldRecentDials.vue b/apps/console/src/components/WorldRecentDials.vue
+--- a/apps/console/src/components/WorldRecentDials.vue
++++ b/apps/console/src/components/WorldRecentDials.vue
+@@ -2,7 +2,7 @@
+ import { ref } from "vue";
+ import type { WorldRecentDial } from "@elysium/os-contracts";
+ 
+-defineProps<{ dials: WorldRecentDial[] }>();
++defineProps<{ dials: WorldRecentDial[]; resetPaths?: ReadonlyMap<string,string> }>();
+ const expanded = ref(false);
+ const protocols = { trojan: "Trojan", hy2: "Hysteria2", vless: "VLESS", anytls: "AnyTLS" };
+ const standby = { off: "未使用", hit: "命中", miss: "未命中", claimed: "已取用，建连未完成" };
+@@ -34,7 +34,8 @@
+           <thead><tr><th>最近事件</th><th>连接编号</th><th>线路</th><th>落地预连接</th><th>建连耗时</th><th>建连结果</th><th>观察到的重置</th></tr></thead>
+           <tbody><tr v-for="dial in dials" :key="dial.connectionId">
+             <td>{{ age(dial.resetAgeMs ?? dial.ageMs) }}</td><td>{{ dial.connectionId }}</td>
+-            <td>{{ protocols[dial.route] }} · {{ dial.landing ? "经落地" : "单前置" }}</td>
++            <td>{{ protocols[dial.route] }} · {{ dial.landing ? "经落地" : "单前置" }}<small
++              v-if="dial.resetPhase && resetPaths?.has(dial.connectionId)">{{ resetPaths.get(dial.connectionId) }}</small></td>
+             <td>{{ dial.landing ? standby[dial.standby] : "—" }}<small v-if="dial.standbyReason && reasons.has(dial.standbyReason)">{{ reasons.get(dial.standbyReason) }}</small></td>
+             <td>{{ Math.round(dial.totalUs / 1000) }} ms</td><td>{{ results[dial.result] }}</td>
+             <td>{{ dial.resetPhase ? reset[dial.resetPhase] : "—" }}</td>
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -13,6 +13,7 @@
+ import WorldGroupCard from "../components/WorldGroupCard.vue";
+ import WorldConnectionDiagnostics from "../components/WorldConnectionDiagnostics.vue";
+ import WorldRecentDials from "../components/WorldRecentDials.vue";
++import { pathEventRows } from "../services/worldPathEvents";
+ import { worldGateway as gateway } from "../services/worldGateway";
+ import { GatewayHttpError } from "../services/authGateway";
+ import { providerFailureMessage, providerRefreshErrorMessage, worldErrorMessage } from "../services/worldErrors";
+@@ -92,6 +93,10 @@
+ ] as const;
+ const logKind = ref<"all" | typeof logSources[number]["value"]>("all");
+ const filePicker = ref<HTMLInputElement>();
++const pathEvents = computed(() => pathEventRows(status.value));
++const resetPaths = computed(() => new Map(pathEvents.value
++  .filter(row => row.kind === "tcp-reset" && row.connectionId != null)
++  .map(row => [row.connectionId!, row.route])));
+ const importName = ref("");
+ const subscriptionUrl = ref("");
+ const editedName = ref("");
+@@ -694,7 +699,7 @@
+           </div>
+         </div>
+         <WorldRecentDials v-if="running && status?.diagnostics?.recentDials"
+-          :key="status.diagnostics.instance" :dials="status.diagnostics.recentDials" />
++          :key="status.diagnostics.instance" :dials="status.diagnostics.recentDials" :reset-paths="resetPaths" />
+       </template>
+ 
+       <template #rules>
+@@ -822,8 +827,16 @@
+             <input v-model="logFilter" type="search" placeholder="筛选日志" aria-label="筛选日志">
+             <ActionButton glass :disabled="loadingLogs || preview" :action="refreshLogsAndCounters">刷新日志</ActionButton>
+           </div>
+-          <WorldConnectionDiagnostics v-if="logKind !== 'world' && status?.diagnostics" :diagnostics="status.diagnostics" />
++          <WorldConnectionDiagnostics v-if="logKind !== 'world' && status?.diagnostics" :diagnostics="status.diagnostics"
++            :events="pathEvents" />
+           <p v-else-if="logKind !== 'world' && status?.active" class="world-empty">当前内核未提供建连统计。</p>
++          <details v-if="logKind !== 'world' && logs?.policyRejects?.length" class="world-log-policy">
++            <summary>日志中的策略拒绝</summary>
++            <ul><li v-for="row in logs.policyRejects" :key="row.ingress">
++              {{ { socks:'本地代理', transparentTcp:'透明 TCP', transparentUdp:'透明 UDP' }[row.ingress] }} · {{ row.count }} 次
++              <small>{{ row.firstSeen }} – {{ row.lastSeen }}</small>
++            </li></ul>
++          </details>
+           <p v-if="logError" class="world-feedback" role="status">{{ logError }}</p>
+           <div v-if="filteredLogs.length" class="world-log-lines" tabindex="0" aria-label="日志记录">
+             <section v-for="source in filteredLogs" :key="source.value">
+@@ -843,7 +856,7 @@
+               </ol>
+             </section>
+           </div>
+-          <p v-else-if="!logError" class="world-empty" role="status">{{ preview ? "日志由实际设备提供。"
++          <p v-else-if="!logError && (logFilter.trim() || logKind === 'world' || !logs?.policyRejects?.length)" class="world-empty" role="status">{{ preview ? "日志由实际设备提供。"
+             : loadingLogs && !logs ? "正在读取日志…" : logFilter.trim() ? "没有匹配的日志。" : "暂无日志记录。" }}</p>
+         </OsGlass>
+       </template>
+diff --git a/apps/console/src/services/worldPathEvents.ts b/apps/console/src/services/worldPathEvents.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/console/src/services/worldPathEvents.ts
+@@ -0,0 +1,21 @@
++import type { WorldPathEvent, WorldStatus } from "@elysium/os-contracts";
++
++function pathLabel(path: WorldPathEvent["path"], labels?: Record<string,string> | null) {
++  const label = (id?: string) => id && (labels?.[id] || id);
++  switch (path.kind) {
++    case "chain": return `前置 ${label(path.front) ?? "未记录"} → 落地 ${label(path.landing) ?? "未记录"}`;
++    case "single": return `单前置 ${label(path.front) ?? "未记录"}`;
++    case "direct": return "直连";
++    case "desktop-direct": return "桌面代理节点直连";
++    case "reject": return "策略拒绝";
++    case "unselected": return "尚未选路";
++  }
++}
++
++export function pathEventRows(status?: WorldStatus | null) {
++  return (status?.diagnostics?.recentPathEvents ?? []).map(event => ({
++    id:event.id, connectionId:event.connectionId, kind:event.kind, ingress:event.ingress,
++    phase:event.phase, reason:event.reason, ageMs:event.ageMs, route:pathLabel(event.path,status?.diagnosticNodeLabels),
++  }));
++}
++export type WorldPathRow = ReturnType<typeof pathEventRows>[number];
+diff --git a/packages/contracts/src/world.ts b/packages/contracts/src/world.ts
+--- a/packages/contracts/src/world.ts
++++ b/packages/contracts/src/world.ts
+@@ -11,18 +11,36 @@
+   mode: WorldProxyMode;
+   error?: string | null;
+   diagnostics?: WorldDiagnostics | null;
++  diagnosticNodeLabels?: Record<string, string> | null;
+ }
+ 
+ export interface WorldDiagnostics {
+   version: 1;
+   instance: string;
+   recentDials?: WorldRecentDial[];
++  policyRejects?: WorldPolicyReject[];
++  policyRejectDetails?: WorldPolicyRejectDetail[];
++  recentPathEvents?: WorldPathEvent[];
+   failures: { ingress: string; stage: string; errors: number; timeouts: number }[];
+   preconnect: {
+     enabled: boolean; available: boolean; started: number; ready: number; claimed: number;
+     hit: number; miss: number; expired: number; stale: number; replaced?: number;
+     prepareTimeout: number; prepareError: number;
+   };
++}
++
++export type WorldIngress = "socks" | "transparentTcp" | "transparentUdp";
++export interface WorldPolicyReject { ingress: WorldIngress; count: number }
++export interface WorldPolicyRejectDetail extends WorldPolicyReject { reason: string }
++export interface WorldPathEvent {
++  id: string;
++  connectionId?: string;
++  ageMs: number;
++  kind: "tcp-reset" | "udp-error";
++  ingress: WorldIngress;
++  phase: string;
++  reason: string;
++  path: { kind: "single" | "chain" | "direct" | "desktop-direct" | "reject" | "unselected"; front?: string; landing?: string };
+ }
+ 
+ export interface WorldRecentDial {
+@@ -196,6 +214,7 @@
+   world: string[];
+   core: string[];
+   coreTimeouts?: WorldLogTimeout[];
++  policyRejects?: (WorldPolicyReject & {firstSeen:string; lastSeen:string})[];
+   kernel: string[] | null;
+ }
+ 
+@@ -252,12 +271,20 @@
+     && (value.revision === undefined || value.revision === null || revision(value.revision))
+     && ["rule", "global", "direct"].includes(String(value.mode))
+     && (value.diagnostics == null || isWorldDiagnostics(value.diagnostics))
++    && (value.diagnosticNodeLabels == null || (object(value.diagnosticNodeLabels)
++      && Object.keys(value.diagnosticNodeLabels).length <= 128
++      && Object.entries(value.diagnosticNodeLabels).every(([id,label]) => nodeId(id) && text(label,128)
++        && /^[\p{L}\p{N}\p{Regional_Indicator} _|·-]+$/u.test(label))))
+     && (value.error === undefined || value.error === null || text(value.error, 512));
+ }
+ function isWorldDiagnostics(value: unknown): value is WorldDiagnostics {
+   if (!object(value) || value.version !== 1 || !text(value.instance, 128)) return false;
+   const pool = value.preconnect;
+   return object(pool) && typeof pool.enabled === "boolean" && typeof pool.available === "boolean"
++    && (value.policyRejects === undefined || isPolicyRejects(value.policyRejects))
++    && (value.policyRejectDetails === undefined || isPolicyRejectDetails(value.policyRejectDetails))
++    && (value.recentPathEvents === undefined || (Array.isArray(value.recentPathEvents)
++      && value.recentPathEvents.length <= 64 && value.recentPathEvents.every(isPathEvent)))
+     && (value.recentDials === undefined || (Array.isArray(value.recentDials)
+       && value.recentDials.length <= 64 && value.recentDials.every(isRecentDial)))
+     && ["started", "ready", "claimed", "hit", "miss", "expired", "stale", "prepareTimeout", "prepareError"]
+@@ -266,6 +293,33 @@
+     && Array.isArray(value.failures) && value.failures.length <= 256
+     && value.failures.every(row => object(row) && text(row.ingress, 48) && text(row.stage, 64)
+       && nonNegative(row.errors) && nonNegative(row.timeouts));
++}
++
++function ingress(value: unknown): value is WorldIngress {
++  return value === "socks" || value === "transparentTcp" || value === "transparentUdp";
++}
++function isPolicyRejects(rows: unknown): rows is WorldPolicyReject[] {
++  return Array.isArray(rows) && rows.length <= 3 && rows.every(row => object(row)
++    && ingress(row.ingress) && nonNegative(row.count)) && new Set(rows.map(row => row.ingress)).size === rows.length;
++}
++function isPolicyRejectDetails(rows: unknown): rows is WorldPolicyRejectDetail[] {
++  return Array.isArray(rows) && rows.length <= 24 && rows.every(row => object(row)
++    && ingress(row.ingress) && typeof row.reason === "string" && /^[a-z][a-z-]{0,47}$/.test(row.reason)
++    && nonNegative(row.count)
++  ) && new Set(rows.map(row => row.ingress + "/" + row.reason)).size === rows.length;
++}
++function nodeId(id: unknown): id is string {
++  return typeof id === "string" && /^n[a-f0-9]{16}$/.test(id);
++}
++function isPathEvent(row: unknown): row is WorldPathEvent {
++  if (!object(row) || !object(row.path)) return false;
++  const path = row.path;
++  return typeof row.id === "string" && /^\d{1,20}$/.test(row.id)
++    && (row.connectionId == null || (typeof row.connectionId === "string" && /^\d{1,20}$/.test(row.connectionId)))
++    && ingress(row.ingress) && nonNegative(row.ageMs) && (row.kind === "tcp-reset" || row.kind === "udp-error")
++    && text(row.phase,48) && text(row.reason,48)
++    && typeof path.kind === "string" && ["single","chain","direct","desktop-direct","reject","unselected"].includes(path.kind)
++    && (path.front == null || nodeId(path.front)) && (path.landing == null || nodeId(path.landing));
+ }
+ 
+ function isRecentDial(row: unknown): row is WorldRecentDial {
+@@ -350,6 +404,8 @@
+     Array.isArray(items) && items.length <= 200 && items.every(item => text(item, 2048));
+   if (!object(value) || value.schemaVersion !== 1 || !lines(value.world) || !lines(value.core)
+     || (value.kernel !== null && !lines(value.kernel))) return false;
++  if (value.policyRejects !== undefined && !(isPolicyRejects(value.policyRejects)
++    && value.policyRejects.every(row => object(row) && text(row.firstSeen,64) && text(row.lastSeen,64)))) return false;
+   if (value.coreTimeouts === undefined) return true;
+   const size = value.core.length;
+   if (!Array.isArray(value.coreTimeouts) || value.coreTimeouts.length > size) return false;

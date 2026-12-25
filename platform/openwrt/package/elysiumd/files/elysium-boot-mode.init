@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+START=19
+boot() {
+    [ -f /etc/elysium/ab-layout.json ] || return 0
+    /usr/sbin/elysiumd --system-boot-initialize || return 1
+    /usr/sbin/elysiumd --system-boot-journal-start ||
+        logger -t elysium-boot "Boot history could not be recorded."
+}
+start() { boot; }

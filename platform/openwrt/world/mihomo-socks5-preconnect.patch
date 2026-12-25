@@ -1,0 +1,773 @@
+diff --git a/adapter/outbound/http.go b/adapter/outbound/http.go
+--- a/adapter/outbound/http.go
++++ b/adapter/outbound/http.go
+@@ -19,27 +19,30 @@ import (
+ 
+ type Http struct {
+ 	*Base
+-	user      string
+-	pass      string
+-	tlsConfig *tls.Config
+-	option    *HttpOption
++	user       string
++	pass       string
++	tlsConfig  *tls.Config
++	option     *HttpOption
++	preconnect *endpointStandby
+ }
+ 
+ type HttpOption struct {
+ 	BasicOption
+-	Name           string            `proxy:"name"`
+-	Server         string            `proxy:"server"`
+-	Port           int               `proxy:"port"`
+-	UserName       string            `proxy:"username,omitempty"`
+-	Password       string            `proxy:"password,omitempty"`
+-	TLS            bool              `proxy:"tls,omitempty"`
+-	SNI            string            `proxy:"sni,omitempty"`
+-	SkipCertVerify bool              `proxy:"skip-cert-verify,omitempty"`
+-	NameCertVerify string            `proxy:"name-cert-verify,omitempty"`
+-	Fingerprint    string            `proxy:"fingerprint,omitempty"`
+-	Certificate    string            `proxy:"certificate,omitempty"`
+-	PrivateKey     string            `proxy:"private-key,omitempty"`
+-	Headers        map[string]string `proxy:"headers,omitempty"`
++	Name                    string            `proxy:"name"`
++	Server                  string            `proxy:"server"`
++	Port                    int               `proxy:"port"`
++	UserName                string            `proxy:"username,omitempty"`
++	Password                string            `proxy:"password,omitempty"`
++	TLS                     bool              `proxy:"tls,omitempty"`
++	SNI                     string            `proxy:"sni,omitempty"`
++	SkipCertVerify          bool              `proxy:"skip-cert-verify,omitempty"`
++	NameCertVerify          string            `proxy:"name-cert-verify,omitempty"`
++	Fingerprint             string            `proxy:"fingerprint,omitempty"`
++	Certificate             string            `proxy:"certificate,omitempty"`
++	PrivateKey              string            `proxy:"private-key,omitempty"`
++	ElysiumPreconnect       bool              `proxy:"elysium-preconnect,omitempty"`
++	ElysiumAnyTLSPreconnect bool              `proxy:"elysium-anytls-preconnect,omitempty"`
++	Headers                 map[string]string `proxy:"headers,omitempty"`
+ }
+ 
+ // StreamConnContext implements C.ProxyAdapter
+@@ -53,6 +56,10 @@ func (h *Http) StreamConnContext(ctx context.Context, c net.Conn, metadata *C.Me
+ 		}
+ 	}
+ 
++	return h.connectTarget(ctx, c, metadata)
++}
++
++func (h *Http) connectTarget(ctx context.Context, c net.Conn, metadata *C.Metadata) (net.Conn, error) {
+ 	// The proxy may send the target's first bytes right behind its response.
+ 	// They can end up in br, so the returned conn reads them first.
+ 	br := bufio.NewReader(c)
+@@ -64,6 +71,13 @@ func (h *Http) StreamConnContext(ctx context.Context, c net.Conn, metadata *C.Me
+ 
+ // DialContext implements C.ProxyAdapter
+ func (h *Http) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
++	if h.preconnect != nil && metadata.InName == "world-transparent" && metadata.NetWork == C.TCP {
++		return h.preconnect.dial(ctx, metadata, h, h.connectTarget, h.dialOnDemand)
++	}
++	return h.dialOnDemand(ctx, metadata)
++}
++
++func (h *Http) dialOnDemand(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+ 	c, err := h.dialer.DialContext(ctx, "tcp", h.addr)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("%s connect error: %w", h.addr, err)
+@@ -189,5 +203,8 @@ func NewHttp(option HttpOption) (*Http, error) {
+ 		option:    &option,
+ 	}
+ 	outbound.dialer = option.NewDialer(outbound.DialOptions())
++	outbound.preconnect = newEndpointStandby(option.ElysiumPreconnect, option.ElysiumAnyTLSPreconnect, &option.BasicOption, outbound.addr, tlsConfig)
+ 	return outbound, nil
+ }
++
++func (h *Http) Close() error { return h.preconnect.close() }
+diff --git a/adapter/outbound/socks5.go b/adapter/outbound/socks5.go
+--- a/adapter/outbound/socks5.go
++++ b/adapter/outbound/socks5.go
+@@ -25,22 +25,25 @@ type Socks5 struct {
+ 	tls            bool
+ 	skipCertVerify bool
+ 	tlsConfig      *tls.Config
++	preconnect     *endpointStandby
+ }
+ 
+ type Socks5Option struct {
+ 	BasicOption
+-	Name           string `proxy:"name"`
+-	Server         string `proxy:"server"`
+-	Port           int    `proxy:"port"`
+-	UserName       string `proxy:"username,omitempty"`
+-	Password       string `proxy:"password,omitempty"`
+-	TLS            bool   `proxy:"tls,omitempty"`
+-	UDP            bool   `proxy:"udp,omitempty"`
+-	SkipCertVerify bool   `proxy:"skip-cert-verify,omitempty"`
+-	NameCertVerify string `proxy:"name-cert-verify,omitempty"`
+-	Fingerprint    string `proxy:"fingerprint,omitempty"`
+-	Certificate    string `proxy:"certificate,omitempty"`
+-	PrivateKey     string `proxy:"private-key,omitempty"`
++	Name                    string `proxy:"name"`
++	Server                  string `proxy:"server"`
++	Port                    int    `proxy:"port"`
++	UserName                string `proxy:"username,omitempty"`
++	Password                string `proxy:"password,omitempty"`
++	TLS                     bool   `proxy:"tls,omitempty"`
++	UDP                     bool   `proxy:"udp,omitempty"`
++	SkipCertVerify          bool   `proxy:"skip-cert-verify,omitempty"`
++	NameCertVerify          string `proxy:"name-cert-verify,omitempty"`
++	Fingerprint             string `proxy:"fingerprint,omitempty"`
++	Certificate             string `proxy:"certificate,omitempty"`
++	PrivateKey              string `proxy:"private-key,omitempty"`
++	ElysiumPreconnect       bool   `proxy:"elysium-preconnect,omitempty"`
++	ElysiumAnyTLSPreconnect bool   `proxy:"elysium-anytls-preconnect,omitempty"`
+ }
+ 
+ // StreamConnContext implements C.ProxyAdapter
+@@ -69,6 +72,13 @@ func (ss *Socks5) StreamConnContext(ctx context.Context, c net.Conn, metadata *C
+ 
+ // DialContext implements C.ProxyAdapter
+ func (ss *Socks5) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
++	if ss.preconnect != nil && metadata.InName == "world-transparent" && metadata.NetWork == C.TCP {
++		return ss.preconnect.dial(ctx, metadata, ss, ss.StreamConnContext, ss.dialOnDemand)
++	}
++	return ss.dialOnDemand(ctx, metadata)
++}
++
++func (ss *Socks5) dialOnDemand(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+ 	c, err := ss.dialer.DialContext(ctx, "tcp", ss.addr)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("%s connect error: %w", ss.addr, err)
+@@ -210,6 +220,7 @@ func NewSocks5(option Socks5Option) (*Socks5, error) {
+ 		tlsConfig:      tlsConfig,
+ 	}
+ 	outbound.dialer = option.NewDialer(outbound.DialOptions())
++	outbound.preconnect = newEndpointStandby(option.ElysiumPreconnect, option.ElysiumAnyTLSPreconnect, &option.BasicOption, outbound.addr, nil)
+ 	return outbound, nil
+ }
+ 
+@@ -255,3 +266,5 @@ func (uc *socksPacketConn) Close() error {
+ 	uc.tcpConn.Close()
+ 	return uc.PacketConn.Close()
+ }
++
++func (ss *Socks5) Close() error { return ss.preconnect.close() }
+diff --git a/adapter/outbound/elysium_endpoint_preconnect.go b/adapter/outbound/elysium_endpoint_preconnect.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outbound/elysium_endpoint_preconnect.go
+@@ -0,0 +1,214 @@
++package outbound
++
++import (
++	"context"
++	"net"
++	"net/netip"
++	"sync"
++	"time"
++
++	"github.com/metacubex/tls"
++
++	"github.com/metacubex/mihomo/component/proxydialer"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++const (
++	standbyLifetime       = 2200 * time.Millisecond
++	standbyDialLimit      = 2 * time.Second
++	standbyHandshakeLimit = 2 * time.Second
++)
++
++// Limit the combined number of pending dials and unused sockets in the core.
++var standbySlots = make(chan struct{}, 4)
++
++type standbyRoute struct {
++	epoch uint64
++	front C.Proxy
++}
++
++type standbySocket struct {
++	conn    net.Conn
++	route   standbyRoute
++	client  netip.Addr
++	timer   *time.Timer
++	expires time.Time
++}
++
++type endpointStandby struct {
++	option      *BasicOption
++	addr        string
++	tlsConfig   *tls.Config
++	allowAnyTLS bool
++	mu          sync.Mutex
++	socket      *standbySocket
++	dialing     bool
++	closed      bool
++	cooldown    time.Time
++}
++
++func newEndpointStandby(enabled, allowAnyTLS bool, option *BasicOption, addr string, tlsConfig *tls.Config) *endpointStandby {
++	if !enabled || option.ProviderName != "" || option.DialerProxy == "" || option.DialerForAPI != nil {
++		return nil
++	}
++	return &endpointStandby{option: option, addr: addr, tlsConfig: tlsConfig, allowAnyTLS: allowAnyTLS}
++}
++
++func (p *endpointStandby) standbyRoute() standbyRoute {
++	tunnel, ok := p.option.TunnelForAPI.(interface {
++		ElysiumProxyForPreconnect(string) C.Proxy
++	})
++	if !ok {
++		return standbyRoute{}
++	}
++	epoch := C.ElysiumProxyRouteEpoch.Load()
++	front := tunnel.ElysiumProxyForPreconnect(p.option.DialerProxy)
++	metadata := &C.Metadata{Type: C.INNER, NetWork: C.TCP}
++	// Pin one concrete front. A selector change invalidates its standby.
++	for depth := 0; front != nil && front.Type() == C.Selector && depth < 8; depth++ {
++		front = front.Unwrap(metadata, false)
++	}
++	if front == nil || epoch != C.ElysiumProxyRouteEpoch.Load() {
++		return standbyRoute{}
++	}
++	kind := front.Type()
++	eligible := kind == C.Trojan || kind == C.Hysteria2 || (kind == C.AnyTLS && p.allowAnyTLS)
++	if !eligible || front.ProxyInfo().DialerProxy != "" {
++		return standbyRoute{}
++	}
++	return standbyRoute{epoch: epoch, front: front}
++}
++
++// removeLocked transfers the single owner of the socket and frees its pool slot.
++func (p *endpointStandby) removeLocked() *standbySocket {
++	socket := p.socket
++	p.socket = nil
++	if socket != nil {
++		socket.timer.Stop()
++		<-standbySlots
++	}
++	return socket
++}
++
++func (p *endpointStandby) take(route standbyRoute, client netip.Addr) net.Conn {
++	p.mu.Lock()
++	if p.socket != nil && p.socket.route == route && p.socket.client != client {
++		p.mu.Unlock()
++		return nil
++	}
++	socket := p.removeLocked()
++	p.mu.Unlock()
++	if socket == nil {
++		return nil
++	}
++	if socket.route != route || time.Now().After(socket.expires) ||
++		route.epoch != C.ElysiumProxyRouteEpoch.Load() {
++		_ = socket.conn.Close()
++		return nil
++	}
++	return socket.conn
++}
++
++func (p *endpointStandby) dial(ctx context.Context, metadata *C.Metadata, landing C.ProxyAdapter,
++	finish func(context.Context, net.Conn, *C.Metadata) (net.Conn, error),
++	coldDial func(context.Context, *C.Metadata) (C.Conn, error),
++) (C.Conn, error) {
++	route := p.standbyRoute()
++	client := metadata.SrcIP.Unmap()
++	if !client.IsValid() {
++		return coldDial(ctx, metadata)
++	}
++	if c := p.take(route, client); c != nil {
++		warmCtx, cancel := context.WithTimeout(ctx, standbyHandshakeLimit)
++		tunnel, err := finish(warmCtx, c, metadata)
++		cancel()
++		if err == nil {
++			p.offerStandby(route, client)
++			return NewConn(tunnel, landing), nil
++		}
++		// No application bytes have been forwarded, so try the regular dial
++		// once with the remaining request budget and the same landing adapter.
++		_ = c.Close()
++		if ctx.Err() != nil {
++			return nil, ctx.Err()
++		}
++		route = p.standbyRoute()
++	}
++	conn, err := coldDial(ctx, metadata)
++	if err == nil {
++		p.offerStandby(route, client)
++	}
++	return conn, err
++}
++
++func (p *endpointStandby) offerStandby(route standbyRoute, client netip.Addr) {
++	if route.front == nil || p.standbyRoute() != route {
++		return
++	}
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	if p.closed || p.dialing || p.socket != nil || time.Now().Before(p.cooldown) {
++		return
++	}
++	select {
++	case standbySlots <- struct{}{}:
++	default:
++		return
++	}
++	p.dialing = true
++	go p.fillStandby(route, client)
++}
++
++func (p *endpointStandby) fillStandby(route standbyRoute, client netip.Addr) {
++	ctx, cancel := context.WithTimeout(context.Background(), standbyDialLimit)
++	// Pin the front and prepare only the landing's transport. An HTTPS
++	// proxy may receive a TLS handshake here. Target and authentication
++	// bytes are always sent by the real request that claims the socket.
++	if route.front.Type() == C.Hysteria2 {
++		ctx = context.WithValue(ctx, hysteria2StandbyDialKey{}, true)
++	}
++	c, err := proxydialer.New(route.front, false).DialContext(ctx, "tcp", p.addr)
++	if err == nil && p.tlsConfig != nil {
++		secure := tls.Client(c, p.tlsConfig)
++		err = secure.HandshakeContext(ctx)
++		if err == nil {
++			c = secure
++		}
++	}
++	cancel()
++	current := p.standbyRoute()
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	p.dialing = false
++	if err != nil || p.closed || current != route || route.epoch != C.ElysiumProxyRouteEpoch.Load() {
++		<-standbySlots
++		if c != nil {
++			_ = c.Close()
++		}
++		if err != nil {
++			p.cooldown = time.Now().Add(standbyLifetime)
++		}
++		return
++	}
++	socket := &standbySocket{conn: c, route: route, client: client, expires: time.Now().Add(standbyLifetime)}
++	p.socket = socket
++	socket.timer = time.AfterFunc(standbyLifetime, func() {
++		p.mu.Lock()
++		defer p.mu.Unlock()
++		if p.socket == socket {
++			_ = p.removeLocked().conn.Close()
++		}
++	})
++}
++
++func (p *endpointStandby) close() error {
++	if p != nil {
++		p.mu.Lock()
++		defer p.mu.Unlock()
++		p.closed = true
++		if socket := p.removeLocked(); socket != nil {
++			return socket.conn.Close()
++		}
++	}
++	return nil
++}
+diff --git a/adapter/outbound/elysium_endpoint_preconnect_test.go b/adapter/outbound/elysium_endpoint_preconnect_test.go
+new file mode 100644
+--- /dev/null
++++ b/adapter/outbound/elysium_endpoint_preconnect_test.go
+@@ -0,0 +1,260 @@
++package outbound
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"net"
++	"net/http"
++	"net/netip"
++	"testing"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type standbyFixtureDialer struct {
++	C.Dialer
++	dials chan net.Conn
++}
++
++func (d standbyFixtureDialer) DialContext(context.Context, string, string) (net.Conn, error) {
++	client, server := net.Pipe()
++	d.dials <- server
++	return client, nil
++}
++
++type standbyFixtureFront struct {
++	C.Proxy
++	name       string
++	dialer     standbyFixtureDialer
++	kind       C.AdapterType
++	dialerName string
++}
++
++func (f *standbyFixtureFront) Type() C.AdapterType    { return f.kind }
++func (f *standbyFixtureFront) Name() string           { return f.name }
++func (f *standbyFixtureFront) Addr() string           { return "front.example:443" }
++func (f *standbyFixtureFront) ProxyInfo() C.ProxyInfo { return C.ProxyInfo{DialerProxy: f.dialerName} }
++func (f *standbyFixtureFront) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	client, err := f.dialer.DialContext(ctx, "tcp", metadata.RemoteAddress())
++	if err != nil {
++		return nil, err
++	}
++	return NewConn(client, f), nil
++}
++
++type standbyFixtureRouter struct {
++	C.Tunnel
++	front C.Proxy
++}
++
++func (r standbyFixtureRouter) ElysiumProxyForPreconnect(string) C.Proxy { return r.front }
++
++func fixtureSOCKS(t *testing.T, server net.Conn, host string) {
++	t.Helper()
++	_ = server.SetDeadline(time.Now().Add(time.Second))
++	expect := func(expected []byte) {
++		t.Helper()
++		got := make([]byte, len(expected))
++		_, err := io.ReadFull(server, got)
++		if err != nil || !bytes.Equal(got, expected) {
++			t.Fatalf("invalid SOCKS frame: %v, %x", err, got)
++		}
++	}
++	send := func(data []byte) {
++		t.Helper()
++		if _, err := server.Write(data); err != nil {
++			t.Fatal(err)
++		}
++	}
++	expect([]byte{5, 1, 2})
++	send([]byte{5, 2})
++	expect([]byte("\x01\x04test\x07fixture"))
++	send([]byte{1, 0})
++	expect(append(append([]byte{5, 1, 0, 3, byte(len(host))}, host...), 1, 187))
++	send([]byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 0})
++}
++
++func waitStandbyDial(t *testing.T, dials chan net.Conn) net.Conn {
++	t.Helper()
++	select {
++	case server := <-dials:
++		t.Cleanup(func() { _ = server.Close() })
++		return server
++	case <-time.After(time.Second):
++		t.Fatal("missing fixture connection")
++		return nil
++	}
++}
++
++func waitStandbyPublished(t *testing.T, pool *endpointStandby) {
++	t.Helper()
++	deadline := time.Now().Add(time.Second)
++	for {
++		pool.mu.Lock()
++		filled := pool.socket != nil
++		pool.mu.Unlock()
++		if filled {
++			return
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("standby dial did not publish")
++		}
++		time.Sleep(time.Millisecond)
++	}
++}
++
++func fixtureHTTP(t *testing.T, server net.Conn, host string) {
++	t.Helper()
++	_ = server.SetDeadline(time.Now().Add(time.Second))
++	req, err := http.ReadRequest(bufio.NewReader(server))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if req.Method != "CONNECT" || req.Host != host+":443" || req.Header.Get("Proxy-Authorization") != "Basic dGVzdDpmaXh0dXJl" {
++		t.Fatalf("incorrect CONNECT or credentials for %s", host)
++	}
++	if _, err = io.WriteString(server, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestElysiumEndpointStandbyScope(t *testing.T) {
++	for _, protocol := range []string{"socks5", "http"} {
++		for _, front := range []C.AdapterType{C.Trojan, C.Hysteria2, C.AnyTLS} {
++			t.Run(protocol+"/"+front.String(), func(t *testing.T) { testEndpointStandby(t, protocol, front) })
++		}
++	}
++}
++
++func TestElysiumStandbyFrontEligibility(t *testing.T) {
++	for _, tc := range []struct {
++		kind   C.AdapterType
++		dialer string
++		anyTLS bool
++		want   bool
++	}{
++		{C.Trojan, "", false, true}, {C.Hysteria2, "", false, true},
++		{C.Trojan, "", true, true}, {C.Hysteria2, "", true, true},
++		{C.AnyTLS, "", false, false}, {C.AnyTLS, "", true, true},
++		{C.Direct, "", true, false}, {C.Compatible, "", true, false},
++		{C.AnyTLS, "nested", true, false}, {C.Hysteria2, "nested", true, false}, {C.Trojan, "nested", true, false},
++	} {
++		f := &standbyFixtureFront{kind: tc.kind, dialerName: tc.dialer}
++		base := BasicOption{DialerProxy: "front", TunnelForAPI: standbyFixtureRouter{front: f}}
++		pool := newEndpointStandby(true, tc.anyTLS, &base, "landing.invalid:1080", nil)
++		if eligible := pool.standbyRoute().front == f; eligible != tc.want {
++			t.Errorf("%s with dialer %q and AnyTLS enabled %t: got eligible %t, want %t", tc.kind, tc.dialer, tc.anyTLS, eligible, tc.want)
++		}
++		if disabled := newEndpointStandby(false, tc.anyTLS, &base, "landing.invalid:1080", nil); disabled != nil {
++			t.Fatal("disabled profile created a standby pool")
++		}
++	}
++}
++
++func testEndpointStandby(t *testing.T, protocol string, kind C.AdapterType) {
++	dials := make(chan net.Conn, 6)
++	dialer := standbyFixtureDialer{dials: dials}
++	front := &standbyFixtureFront{name: "test-front", dialer: dialer, kind: kind}
++	addr := netip.MustParseAddr("192.0.2.9")
++	base := BasicOption{DialerProxy: "front", TunnelForAPI: standbyFixtureRouter{front: front}}
++	var adapter C.ProxyAdapter
++	var pool *endpointStandby
++	exchange := fixtureSOCKS
++	if protocol == "http" {
++		h, err := NewHttp(HttpOption{BasicOption: base, Name: "landing", Server: "198.51.100.9", Port: 8080, UserName: "test", Password: "fixture", ElysiumPreconnect: true, ElysiumAnyTLSPreconnect: kind == C.AnyTLS})
++		if err != nil {
++			t.Fatal(err)
++		}
++		h.dialer = dialer
++		adapter, pool, exchange = h, h.preconnect, fixtureHTTP
++	} else {
++		s, err := NewSocks5(Socks5Option{BasicOption: base, Name: "landing", Server: "198.51.100.9", Port: 1080, UserName: "test", Password: "fixture", ElysiumPreconnect: true, ElysiumAnyTLSPreconnect: kind == C.AnyTLS})
++		if err != nil {
++			t.Fatal(err)
++		}
++		s.dialer = dialer
++		adapter, pool = s, s.preconnect
++	}
++	t.Cleanup(func() { _ = adapter.Close() })
++	begin := func(host string, source netip.Addr, inbound string) <-chan error {
++		done := make(chan error, 1)
++		go func() {
++			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
++			defer cancel()
++			conn, err := adapter.DialContext(ctx, &C.Metadata{InName: inbound, SrcIP: source, Host: host, DstPort: 443})
++			if conn != nil {
++				_ = conn.Close()
++			}
++			done <- err
++		}()
++		return done
++	}
++	control := begin("control.example", addr, "other")
++	exchange(t, waitStandbyDial(t, dials), "control.example")
++	if err := <-control; err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-dials:
++		t.Fatal("unrelated ingress started a standby dial")
++	default:
++	}
++	first := begin("first.example", addr, "world-transparent")
++	exchange(t, waitStandbyDial(t, dials), "first.example")
++	if err := <-first; err != nil {
++		t.Fatal(err)
++	}
++
++	standby := waitStandbyDial(t, dials)
++	_ = standby.SetReadDeadline(time.Now().Add(25 * time.Millisecond))
++	if n, err := standby.Read(make([]byte, 1)); n != 0 || err == nil || errors.Is(err, io.EOF) {
++		t.Fatalf("standby sent data or closed before demand: %d, %v", n, err)
++	}
++	other := begin("other.example", netip.MustParseAddr("192.0.2.10"), "world-transparent")
++	exchange(t, waitStandbyDial(t, dials), "other.example")
++	if err := <-other; err != nil {
++		t.Fatal(err)
++	}
++	owner := begin("owner.example", addr, "world-transparent")
++	exchange(t, standby, "owner.example")
++	if err := <-owner; err != nil {
++		t.Fatal(err)
++	}
++
++	stale := waitStandbyDial(t, dials)
++	waitStandbyPublished(t, pool)
++	C.ElysiumProxyRouteEpoch.Add(1)
++	afterSwitch := begin("changed.example", addr, "world-transparent")
++	_ = stale.SetReadDeadline(time.Now().Add(time.Second))
++	if n, err := stale.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
++		t.Fatalf("stale standby was not closed: %d, %v", n, err)
++	}
++	exchange(t, waitStandbyDial(t, dials), "changed.example")
++	if err := <-afterSwitch; err != nil {
++		t.Fatal(err)
++	}
++
++	expiring := waitStandbyDial(t, dials)
++	_ = expiring.SetReadDeadline(time.Now().Add(standbyLifetime + time.Second))
++	if n, err := expiring.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
++		t.Fatalf("unused socket did not expire: %d, %v", n, err)
++	}
++	cold := begin("cold.example", addr, "world-transparent")
++	exchange(t, waitStandbyDial(t, dials), "cold.example")
++	if err := <-cold; err != nil {
++		t.Fatal(err)
++	}
++
++	disconnected := waitStandbyDial(t, dials)
++	waitStandbyPublished(t, pool)
++	_ = disconnected.Close()
++	afterDisconnect := begin("recovered.example", addr, "world-transparent")
++	exchange(t, waitStandbyDial(t, dials), "recovered.example")
++	if err := <-afterDisconnect; err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/adapter/outboundgroup/selector.go b/adapter/outboundgroup/selector.go
+--- a/adapter/outboundgroup/selector.go
++++ b/adapter/outboundgroup/selector.go
+@@ -5,6 +5,7 @@
+ 	"encoding/json"
+ 	"errors"
+ 
++	"github.com/metacubex/mihomo/common/atomic"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+ )
+@@ -16,7 +17,7 @@
+ type Selector struct {
+ 	*GroupBase
+ 	disableUDP bool
+-	selected   string
++	selected   atomic.TypedValue[string]
+ 	testUrl    string
+ }
+ 
+@@ -83,7 +84,7 @@
+ func (s *Selector) Set(name string) error {
+ 	for _, proxy := range s.GetProxies(false) {
+ 		if proxy.Name() == name {
+-			s.selected = name
++			s.ForceSet(name)
+ 			return nil
+ 		}
+ 	}
+@@ -92,7 +93,9 @@
+ }
+ 
+ func (s *Selector) ForceSet(name string) {
+-	s.selected = name
++	if s.selected.Swap(name) != name {
++		C.ElysiumProxyRouteEpoch.Add(1)
++	}
+ }
+ 
+ // Unwrap implements C.ProxyAdapter
+@@ -102,8 +105,9 @@
+ 
+ func (s *Selector) selectedProxy(touch bool) C.Proxy {
+ 	proxies := s.GetProxies(touch)
++	selected := s.selected.Load()
+ 	for _, proxy := range proxies {
+-		if proxy.Name() == s.selected {
++		if proxy.Name() == selected {
+ 			return proxy
+ 		}
+ 	}
+@@ -134,7 +138,7 @@
+ 			EmptyFallback:  emptyFallback,
+ 			Providers:      providers,
+ 		}),
+-		selected:   selectorOption.DefaultSelected,
++		selected:   atomic.NewTypedValue(selectorOption.DefaultSelected),
+ 		disableUDP: option.DisableUDP,
+ 		testUrl:    option.URL,
+ 	}, nil
+diff --git a/constant/elysium_preconnect.go b/constant/elysium_preconnect.go
+new file mode 100644
+--- /dev/null
++++ b/constant/elysium_preconnect.go
+@@ -0,0 +1,6 @@
++package constant
++
++import "sync/atomic"
++
++// ElysiumProxyRouteEpoch invalidates unused sockets after selector and config changes.
++var ElysiumProxyRouteEpoch atomic.Uint64
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -120,6 +120,12 @@
+ 	return proxies
+ }
+ 
++func (t tunnel) ElysiumProxyForPreconnect(name string) C.Proxy {
++	configMux.RLock()
++	defer configMux.RUnlock()
++	return proxies[name]
++}
++
+ func (t tunnel) Providers() map[string]P.ProxyProvider {
+ 	return providers
+ }
+@@ -231,6 +237,7 @@
+ 	configMux.Lock()
+ 	proxies = newProxies
+ 	providers = newProviders
++	C.ElysiumProxyRouteEpoch.Add(1)
+ 	configMux.Unlock()
+ }
+ 
+diff --git a/adapter/outbound/hysteria2.go b/adapter/outbound/hysteria2.go
+--- a/adapter/outbound/hysteria2.go
++++ b/adapter/outbound/hysteria2.go
+@@ -29,6 +29,8 @@ import (
+ const minHopInterval = 5
+ const defaultHopInterval = 30
+ 
++type hysteria2StandbyDialKey struct{}
++
+ type Hysteria2 struct {
+ 	*Base
+ 
+@@ -94,6 +96,27 @@ func (h *Hysteria2) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if standby, _ := ctx.Value(hysteria2StandbyDialKey{}).(bool); standby {
++		// sing-quic opens the stream lazily. An empty first write sends its
++		// TCPRequest naming the landing, with no landing-protocol payload.
++		// Leave the response for the real request: a peer may send the
++		// acknowledgement together with the first bytes from the landing.
++		deadline, ok := ctx.Deadline()
++		if !ok {
++			_ = c.Close()
++			return nil, errors.New("Hysteria2 standby requires a deadline")
++		}
++		if err = c.SetWriteDeadline(deadline); err == nil {
++			_, err = c.Write(nil)
++		}
++		if err == nil {
++			err = c.SetWriteDeadline(time.Time{})
++		}
++		if err != nil {
++			_ = c.Close()
++			return nil, err
++		}
++	}
+ 	return NewConn(c, h), nil
+ }
+ 

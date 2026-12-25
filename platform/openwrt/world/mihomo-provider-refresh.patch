@@ -1,0 +1,250 @@
+diff --git a/main.go b/main.go
+index 972caf8..ee1f764 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"context"
+ 	"encoding/base64"
++	"encoding/json"
+ 	"flag"
+ 	"fmt"
+ 	"io"
+@@ -34,6 +35,7 @@ import (
+ var (
+ 	version                       bool
+ 	testConfig                    bool
++	refreshWorldProviders         bool
+ 	geodataMode                   bool
+ 	homeDir                       string
+ 	configFile                    string
+@@ -74,6 +76,7 @@ func init() {
+ 	flag.BoolVar(&geodataMode, "m", false, "set geodata mode")
+ 	flag.BoolVar(&version, "v", false, "show current version of mihomo")
+ 	flag.BoolVar(&testConfig, "t", false, "test configuration and exit")
++	flag.BoolVar(&refreshWorldProviders, "elysium-refresh-providers", false, "refresh proxy providers for an inactive World profile and exit")
+ 	flag.Parse()
+ }
+ 
+@@ -167,6 +170,15 @@ func main() {
+ 		}
+ 		C.SetConfig(configFile)
+ 
++		if refreshWorldProviders {
++			log.SetLevel(log.SILENT)
++			results, err := executor.RefreshWorldProviders(configFile)
++			if err != nil || json.NewEncoder(os.Stdout).Encode(results) != nil {
++				os.Exit(1)
++			}
++			return
++		}
++
+ 		if err := config.Init(C.Path.HomeDir()); err != nil {
+ 			log.Fatalln("Initial configuration directory error: %s", err.Error())
+ 		}
+diff --git a/adapter/provider/parser.go b/adapter/provider/parser.go
+index 5d01793..760ce9d 100644
+--- a/adapter/provider/parser.go
++++ b/adapter/provider/parser.go
+@@ -7,6 +7,7 @@ import (
+ 
+ 	"github.com/metacubex/mihomo/common/structure"
+ 	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/component/proxydialer"
+ 	"github.com/metacubex/mihomo/component/resource"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+@@ -91,7 +92,11 @@ func ParseProxyProvider(name string, mapping map[string]any, tunnel C.Tunnel) (P
+ 				return nil, C.Path.ErrNotSafePath(path)
+ 			}
+ 		}
+-		vehicle = resource.NewHTTPVehicle(schema.URL, path, schema.Proxy, schema.Header, resource.DefaultHttpTimeout, schema.SizeLimit)
++		httpVehicle := resource.NewHTTPVehicle(schema.URL, path, schema.Proxy, schema.Header, resource.DefaultHttpTimeout, schema.SizeLimit)
++		if schema.Proxy != "" {
++			httpVehicle.SetDialer(proxydialer.NewForProxyFront(schema.Proxy, tunnel))
++		}
++		vehicle = httpVehicle
+ 	case "inline":
+ 		return NewInlineProvider(name, schema.Payload, parser, hc)
+ 	default:
+diff --git a/component/resource/fetcher.go b/component/resource/fetcher.go
+index 464af2e..285a80d 100644
+--- a/component/resource/fetcher.go
++++ b/component/resource/fetcher.go
+@@ -53,6 +53,17 @@ func (f *Fetcher[V]) UpdatedAt() time.Time {
+ 	return f.updatedAt
+ }
+ 
++// LoadWorldCache initializes an inactive profile's routing dependencies without
++// downloading resources, starting interval timers, or rewriting its cache.
++func (f *Fetcher[V]) LoadWorldCache() error {
++	buf, err := os.ReadFile(f.vehicle.Path())
++	if err != nil {
++		return err
++	}
++	_, _, err = f.loadBuf(buf, utils.MakeHash(buf), false)
++	return err
++}
++
+ func (f *Fetcher[V]) Initial() (V, error) {
+ 	if stat, fErr := os.Stat(f.vehicle.Path()); fErr == nil {
+ 		// local file exists, use it first
+diff --git a/component/resource/vehicle.go b/component/resource/vehicle.go
+index 86fb394..81b3c25 100644
+--- a/component/resource/vehicle.go
++++ b/component/resource/vehicle.go
+@@ -11,6 +11,7 @@ import (
+ 	"github.com/metacubex/mihomo/common/utils"
+ 	mihomoHttp "github.com/metacubex/mihomo/component/http"
+ 	"github.com/metacubex/mihomo/component/profile/cachefile"
++	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+ 
+ 	"github.com/metacubex/http"
+@@ -19,7 +20,6 @@ import (
+ const (
+ 	DefaultHttpTimeout = time.Second * 20
+ 
+-	fileMode os.FileMode = 0o666
+ 	dirMode  os.FileMode = 0o755
+ )
+ 
+@@ -44,7 +44,21 @@ func safeWrite(path string, buf []byte) error {
+ 		}
+ 	}
+ 
+-	return os.WriteFile(path, buf, fileMode)
++	// Keep the last valid provider cache if a write fails or the one-shot
++	// refresh process is interrupted.
++	tmp, err := os.CreateTemp(dir, ".mihomo-provider-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(tmp.Name())
++	if _, err = tmp.Write(buf); err != nil {
++		tmp.Close()
++		return err
++	}
++	if err = tmp.Close(); err != nil {
++		return err
++	}
++	return os.Rename(tmp.Name(), path)
+ }
+ 
+ type FileVehicle struct {
+@@ -92,6 +106,7 @@ type HTTPVehicle struct {
+ 	timeout   time.Duration
+ 	sizeLimit int64
+ 	inRead    func(response *http.Response)
++	dialer    C.Dialer
+ 	provider  P.ProxyProvider
+ }
+ 
+@@ -119,6 +134,10 @@ func (h *HTTPVehicle) SetInRead(fn func(response *http.Response)) {
+ 	h.inRead = fn
+ }
+ 
++func (h *HTTPVehicle) SetDialer(dialer C.Dialer) {
++	h.dialer = dialer
++}
++
+ func (h *HTTPVehicle) Read(ctx context.Context, oldHash utils.HashType) (buf []byte, hash utils.HashType, err error) {
+ 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+ 	defer cancel()
+@@ -136,7 +155,8 @@ func (h *HTTPVehicle) Read(ctx context.Context, oldHash utils.HashType) (buf []b
+ 			setIfNoneMatch = true
+ 		}
+ 	}
+-	resp, err := mihomoHttp.HttpRequest(ctx, h.url, http.MethodGet, header, nil, mihomoHttp.WithSpecialProxy(h.proxy))
++	resp, err := mihomoHttp.HttpRequest(ctx, h.url, http.MethodGet, header, nil,
++		mihomoHttp.WithSpecialProxy(h.proxy), mihomoHttp.WithDialer(h.dialer))
+ 	if err != nil {
+ 		return
+ 	}
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+index 796face..6864baf 100644
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -80,6 +80,82 @@ func ParseWithBytes(buf []byte) (*config.Config, error) {
+ 	return config.Parse(buf)
+ }
+ 
++// RefreshWorldProviders runs in its own process with the inactive profile's
++// cache directory. Only outbound routing and DNS resolution are initialized.
++// Never start controllers, listeners, TUN, firewall rules, NTP, or updaters.
++func RefreshWorldProviders(path string) (map[string]bool, error) {
++	buf, err := readConfig(path)
++	if err != nil {
++		return nil, err
++	}
++	raw, err := config.UnmarshalRawConfig(buf)
++	if err != nil {
++		return nil, err
++	}
++	for _, definition := range raw.ProxyProvider {
++		delete(definition, "health-check")
++	}
++	cfg, err := config.ParseRawConfig(raw)
++	if err != nil {
++		return nil, err
++	}
++	for _, cert := range cfg.TLS.CustomTrustCert {
++		if err := ca.AddCertificate(cert); err != nil {
++			return nil, err
++		}
++	}
++	updateProxies(cfg.Proxies, cfg.Providers)
++	updateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
++	updateHosts(cfg.Hosts)
++	updateGeneral(cfg.General, false)
++	cfg.DNS.Listen = ""
++	updateDNS(cfg.DNS, cfg.General.IPv6)
++	initInnerTcp()
++	cache := func(pv P.Provider) {
++		if cached, ok := pv.(interface{ LoadWorldCache() error }); ok {
++			_ = cached.LoadWorldCache()
++		}
++	}
++	for _, pv := range cfg.RuleProviders {
++		cache(pv)
++	}
++	var ordinary, chained []string
++	for name, pv := range cfg.Providers {
++		cache(pv)
++		if pv.VehicleType() == P.HTTP {
++			if proxy, _ := raw.ProxyProvider[name]["proxy"].(string); proxy == "" {
++				ordinary = append(ordinary, name)
++			} else {
++				chained = append(chained, name)
++			}
++		}
++	}
++	updateProfile(cfg)
++	tunnel.OnRunning()
++	// Populate ordinary providers first so providers with an explicit download
++	// proxy can use an updated node from them, including on the first refresh.
++	results := make(map[string]bool, len(ordinary)+len(chained))
++	for _, tier := range [][]string{ordinary, chained} {
++		var wg sync.WaitGroup
++		var lock sync.Mutex
++		slots := make(chan struct{}, 4)
++		for _, name := range tier {
++			slots <- struct{}{}
++			wg.Add(1)
++			go func(name string) {
++				defer wg.Done()
++				defer func() { <-slots }()
++				ok := cfg.Providers[name].Update() == nil
++				lock.Lock()
++				results[name] = ok
++				lock.Unlock()
++			}(name)
++		}
++		wg.Wait()
++	}
++	return results, nil
++}
++
+ // ApplyConfig dispatch configure to all parts without ExternalController
+ func ApplyConfig(cfg *config.Config, force bool) {
+ 	mux.Lock()

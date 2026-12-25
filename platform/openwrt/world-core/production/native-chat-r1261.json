@@ -1,0 +1,265 @@
+{
+  "parentBundleSha256": "4fb11aaa7cced682f9bf9e4fd573bf4147c41236918f065cf7af2bae1fef807c",
+  "parentReleaseCounter": 1260,
+  "parentDaemonSha256": "11a2765fd2634fa7214de4a94f295640cbe05b32ccf3eeb63b32ca9a64cfb910",
+  "daemonSha256": "11a2765fd2634fa7214de4a94f295640cbe05b32ccf3eeb63b32ca9a64cfb910",
+  "nativeLoginAdapterSha256": "05dd412f41644acca4556fda41b07335b560ee2eaebfce7ad47850f5176164de",
+  "parentComponents": {
+    "usr/lib/elysium-chat/bili-reader": "5a4ab3ceff35002a142535cc45822b8afa42ddba0345f0f095cb93ea295a34de",
+    "usr/lib/elysium-chat/chat_behavior.py": "df7fd86d825aa3e1b5186ea0700b698aa0b5582fbf7027e1d23ae50fe82f717e",
+    "usr/lib/elysium-chat/chat_bili.py": "27e833c6540379d7ea93f1422475bf12dc61735fc5a2594730c86be2d07bbe44",
+    "usr/lib/elysium-chat/chat_bili_account.py": "4120de3d08b2cb0a4f20c1d590e5bb88d953afca85c5ce7232a01bebde7bdfc8",
+    "usr/lib/elysium-chat/chat_browser.py": "b8efe9c665807da3f3c04cd37327f8ec9e05a9fc8241b878358a62ea9eae51b5",
+    "usr/lib/elysium-chat/chat_fish.py": "fa0e2e1caea4c06b96ea5ff7f01ddd7db960017ea7136713ebfeadf102d76d06",
+    "usr/lib/elysium-chat/chat_media.py": "8fd8def7d187ff4f1e31fe01ef504a89d68d6c0386598a582f59285e3f20ec63",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "fd3648a7738e9844e14f21dad62dd1d170c7b16f95a0161f71f43980ba08ed60",
+    "usr/lib/elysium-chat/chat_web.py": "43f4ed263fa43d4174249a3f378c3d8b894a306c55d8a746aeefc6f9055fafd4",
+    "usr/lib/elysium-chat/native-install": "27e56260af4177b6e404d1b3788d6791379de65968e43d10c9005c19aa49df2b",
+    "usr/lib/elysium-chat/native-jail": "c874dbfa8e1749d1628f418ef1f57619090e5316944f951bdcffdf583b4fcb12",
+    "usr/lib/elysium-chat/patch-login.py": "5469e558ad8a8e3ed0c569315ad2a11f1078200f93a227e6bbe886379bee549a",
+    "usr/lib/elysium-chat/qq-native.py": "e85abb1a9a016a29e5782fe25b35dd0f8332464eab4e66eba223a5bf5c8eb888",
+    "usr/lib/elysium-chat/worker.py": "35f26331817aaf609e8985dd66ccf8ca3455bd0b1f2045fef7fa4df334554699",
+    "usr/sbin/elysium-qq-service": "b6293f8bd98c51506c273632742c9b051f1c920b7a22bc91871d7616313bc8c8"
+  },
+  "components": {
+    "usr/lib/elysium-chat/bili-reader": "5a4ab3ceff35002a142535cc45822b8afa42ddba0345f0f095cb93ea295a34de",
+    "usr/lib/elysium-chat/chat_behavior.py": "df7fd86d825aa3e1b5186ea0700b698aa0b5582fbf7027e1d23ae50fe82f717e",
+    "usr/lib/elysium-chat/chat_bili.py": "27e833c6540379d7ea93f1422475bf12dc61735fc5a2594730c86be2d07bbe44",
+    "usr/lib/elysium-chat/chat_bili_account.py": "4120de3d08b2cb0a4f20c1d590e5bb88d953afca85c5ce7232a01bebde7bdfc8",
+    "usr/lib/elysium-chat/chat_browser.py": "b8efe9c665807da3f3c04cd37327f8ec9e05a9fc8241b878358a62ea9eae51b5",
+    "usr/lib/elysium-chat/chat_fish.py": "fa0e2e1caea4c06b96ea5ff7f01ddd7db960017ea7136713ebfeadf102d76d06",
+    "usr/lib/elysium-chat/chat_media.py": "8fd8def7d187ff4f1e31fe01ef504a89d68d6c0386598a582f59285e3f20ec63",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "fd3648a7738e9844e14f21dad62dd1d170c7b16f95a0161f71f43980ba08ed60",
+    "usr/lib/elysium-chat/chat_web.py": "43f4ed263fa43d4174249a3f378c3d8b894a306c55d8a746aeefc6f9055fafd4",
+    "usr/lib/elysium-chat/native-install": "27e56260af4177b6e404d1b3788d6791379de65968e43d10c9005c19aa49df2b",
+    "usr/lib/elysium-chat/native-jail": "c874dbfa8e1749d1628f418ef1f57619090e5316944f951bdcffdf583b4fcb12",
+    "usr/lib/elysium-chat/patch-login.py": "5469e558ad8a8e3ed0c569315ad2a11f1078200f93a227e6bbe886379bee549a",
+    "usr/lib/elysium-chat/qq-native.py": "e85abb1a9a016a29e5782fe25b35dd0f8332464eab4e66eba223a5bf5c8eb888",
+    "usr/lib/elysium-chat/worker.py": "35f26331817aaf609e8985dd66ccf8ca3455bd0b1f2045fef7fa4df334554699",
+    "usr/sbin/elysium-qq-service": "b6293f8bd98c51506c273632742c9b051f1c920b7a22bc91871d7616313bc8c8"
+  },
+  "console": {
+    "index.html": "0f0584bd5c2fe89bf3695c6ca6e78eca1d496bd84e8cbe220e435d6d5380c90a",
+    "yaml-LICENSE.txt": "05acf00ef5ba06a2ed6e4b324087711e553bee113eca01beb5561745ded1444e",
+    "assets/elysium-logo-translucent.svg": "1dcca888ab71bc4def64502a94eaf313745641e67712320ed186d7f014f97877",
+    "assets/fish-writing-scene-DsM4I_WP.webp": "935cdf71877df510bf1b4792a5cf8e7f9e0f2e6bddba97960cb94a54cd210eb7",
+    "assets/index-DgV925BX.css": "5a2b4004d50a829144d59f991b66e49038556b7f4d8325e588453cb9ff731c00",
+    "assets/index-DYa6gFi5.js": "f30956602d8e4ef6631ca5759110ce64919e1f87410b8c606c3266f5ca6294e4",
+    "assets/login-nebula.jpg": "cfc267059c4b415891225bb5ed590c2a7f2b3f3b7277157c224d2b400d615d92"
+  },
+  "chatInherited": true,
+  "worldInherited": true,
+  "biliPackage": {
+    "sourcePayloadSha256": "592daeae4d7675fac576041ea6a1a020a2bc9eb271d3d3764b579d621f26f6d4",
+    "apkSha256": "d436538e047d40bc4ab3e12fcc7162f9e1e73630ffdb17db150b6af26127313e",
+    "dependencies": {
+      "libatomic1": {
+        "apkIdentity": "Q1+tikxVTZuwwsyeD6r2XxKtkIcyk=",
+        "feed": "target",
+        "sha256": "7ba4a3b3292079f752acd49ab0eb2b5c44ab535e9565a01cee75a87f3ef95c6f",
+        "version": "14.3.0-r5"
+      },
+      "libbz2-1.0": {
+        "apkIdentity": "Q1KWhNtgry94HafQ/nfhfOSAGoJLI=",
+        "feed": "base",
+        "sha256": "3795079b8b999801cbe38b1e8fa328668517412d9f212593b7ee2e6ff7c1ab81",
+        "version": "1.0.8-r1"
+      },
+      "libffi": {
+        "apkIdentity": "Q16/nEIe82lwivEYM4QiqD1M+nsco=",
+        "feed": "packages",
+        "sha256": "1bab113866fe5fe7a70d006a0100416c46b0f2425e71815cd4af45136ed521cd",
+        "version": "3.4.7-r1"
+      },
+      "libgdbm": {
+        "apkIdentity": "Q1JIUbkugrRfTkpTIQIYo3do/bLzE=",
+        "feed": "packages",
+        "sha256": "e6db8d87ffc0d14dd67d969941177546b07ddf36e9b7eea2a08161c0c5837019",
+        "version": "1.25-r1"
+      },
+      "liblzma": {
+        "apkIdentity": "Q17T6F/5dYquOOBZqJkPjRcSXrWVs=",
+        "feed": "packages",
+        "sha256": "26a65b9e0ba2afc325e90cfff53247420f2c504f7d33254bacce12659c5548af",
+        "version": "5.8.3-r1"
+      },
+      "libncurses6": {
+        "apkIdentity": "Q1nbjo5eWX3zvCApECNRnIeFUgwCs=",
+        "feed": "base",
+        "sha256": "af3e1e63bcbcf897b147f9f0d2f4cf60b43dc4ed2e871997f5f54fdfbc561dd5",
+        "version": "6.4-r3"
+      },
+      "libopenssl3": {
+        "apkIdentity": "Q1AXulgyc50ZsdlOTN4aW9b3PJnI8=",
+        "feed": "base",
+        "sha256": "66889a1c5193afec065cd35f4156c3ebbcc562d328cdf3923e5c90ff656f3746",
+        "version": "3.5.9-r1"
+      },
+      "libpython3-3.13": {
+        "apkIdentity": "Q1QysGAdlkpCvqRcDUJaPTZgnwFrg=",
+        "feed": "packages",
+        "sha256": "bc85c29e975e93cdef627f0c7dd458d7392684adc936571e7b4548256f3c073b",
+        "version": "3.13.18-r1"
+      },
+      "libreadline8": {
+        "apkIdentity": "Q19Tw1j1JpCgO3UwYOmqZjyWY9If8=",
+        "feed": "base",
+        "sha256": "cdee342037951936da230e43b3b38c708f8ec869a76251a433db391f7910da48",
+        "version": "8.3-r1"
+      },
+      "libsodium": {
+        "apkIdentity": "Q1OodgAXenxy2jKq0U05L3nLkCSOY=",
+        "feed": "packages",
+        "sha256": "cdae8151a1ad36a8c576326397eb243d4b8657778e5fd8be1a58fdecf22aee4e",
+        "version": "1.0.20-r1"
+      },
+      "libsqlite3-0": {
+        "apkIdentity": "Q1DzvtLv48AtrJjVVQuISsfd8MYbQ=",
+        "feed": "packages",
+        "sha256": "e54f366ee65be73512176125171e93246c7a91e95ebc0ccfc0f5cb3d8dd933aa",
+        "version": "3.53.1-r1"
+      },
+      "python3": {
+        "apkIdentity": "Q1hzh9RbVS9RFaf6VapBx4NPkF9/c=",
+        "feed": "packages",
+        "sha256": "86e4a87c4f12a7ee68f2b36cf06489e6805ebe0f7963bc7c45e476f94d871021",
+        "version": "3.13.18-r1"
+      },
+      "python3-asyncio": {
+        "apkIdentity": "Q1VNJ78L8r6pUONAuvG1D3LO+hLyk=",
+        "feed": "packages",
+        "sha256": "023b6ea9c022a8b8fc612a1f0d3bad88e7594e16f51be249e12ad9e307fb4ce7",
+        "version": "3.13.18-r1"
+      },
+      "python3-base": {
+        "apkIdentity": "Q1fl0vv+BkbmQwk9eUcyLCY6j2jog=",
+        "feed": "packages",
+        "sha256": "872a9dee14b5ccb62596296c891092b32e67bf55468d9ba2b21dd5e423b7a944",
+        "version": "3.13.18-r1"
+      },
+      "python3-codecs": {
+        "apkIdentity": "Q1lV90hn7PhEWHqh/uVfUx/nOkMC0=",
+        "feed": "packages",
+        "sha256": "83d2fab5c77bf3a9b76b758386d91c2e2fdd52c597120d21f5a34d4ad58d58dc",
+        "version": "3.13.18-r1"
+      },
+      "python3-ctypes": {
+        "apkIdentity": "Q1KegBYMvpZ/7/y8PcQgxIhi9JlcI=",
+        "feed": "packages",
+        "sha256": "313598253c05672ddddc9f9182e970588cd9f3fba652e0a2e3d1ccdb0970b8a5",
+        "version": "3.13.18-r1"
+      },
+      "python3-dbm": {
+        "apkIdentity": "Q1y2k6iu0xqJRbVny0Ga+Y977hfF4=",
+        "feed": "packages",
+        "sha256": "a9d5667e13a4ee7cc3cf3c4229c813b751c24d40ad2de023101e1e0a0a5d3554",
+        "version": "3.13.18-r1"
+      },
+      "python3-decimal": {
+        "apkIdentity": "Q1hhsKmnV9xqGHDnXkYqt+jlvb1zc=",
+        "feed": "packages",
+        "sha256": "ca828fb122ed6d581955361beebcb4c946ab0cf775afe82085d8d100972989bf",
+        "version": "3.13.18-r1"
+      },
+      "python3-email": {
+        "apkIdentity": "Q1feG0g4ZHuwk6R0QR0YTs3A6yM0I=",
+        "feed": "packages",
+        "sha256": "ef8b75491c55954a2daf87138fc630d77e6f8398ba29ea7946b43ac99c57c9da",
+        "version": "3.13.18-r1"
+      },
+      "python3-light": {
+        "apkIdentity": "Q13WecSW4GCVg10A7RtYoBKeo9Gio=",
+        "feed": "packages",
+        "sha256": "b0c421368c6cb1c247ce6d978ad77e057c083c32bacb4b2aaf7de13bb224ce2d",
+        "version": "3.13.18-r1"
+      },
+      "python3-logging": {
+        "apkIdentity": "Q1Co2CJuszzIYoq9mLwLN+Q96SKdY=",
+        "feed": "packages",
+        "sha256": "aa875b0c654386d392a260af6b6b79d323959d3cb66a6ac9cc4ae571ff44e821",
+        "version": "3.13.18-r1"
+      },
+      "python3-lzma": {
+        "apkIdentity": "Q1tdIY/3mNvM3BVukAbFbIw0TfxuM=",
+        "feed": "packages",
+        "sha256": "6c9055a468d31a0f27d8b27c7c8c4a8006d75504564b7f0be892531fe433f8ce",
+        "version": "3.13.18-r1"
+      },
+      "python3-multiprocessing": {
+        "apkIdentity": "Q1igKMC6PsqTbbOcNX/+sALMFE7pA=",
+        "feed": "packages",
+        "sha256": "724aa57b61a96d6fe53cecf7881461dde7e27038bc600f0bdd92e087f0ba26af",
+        "version": "3.13.18-r1"
+      },
+      "python3-ncurses": {
+        "apkIdentity": "Q11TSpkduYr+BBDhW4ejGmL8PPff8=",
+        "feed": "packages",
+        "sha256": "4e07b75d2b365f59c2ed8a3458fb05a20babc67ec674065bcddaead6d8f96872",
+        "version": "3.13.18-r1"
+      },
+      "python3-openssl": {
+        "apkIdentity": "Q1nWe+FMnyIM43JGpSzMZzsluoLbk=",
+        "feed": "packages",
+        "sha256": "9e1d84b5451c424b5c4a9bdc56189a37af3814562e95e8eb47547430cb201d80",
+        "version": "3.13.18-r1"
+      },
+      "python3-pydoc": {
+        "apkIdentity": "Q19hSNjoDpjQzqYCd8fy5EIr+GILQ=",
+        "feed": "packages",
+        "sha256": "c7b549761033408f1e1bd56e47e4fea8c1e056f923324c1447d47a8564787c4c",
+        "version": "3.13.18-r1"
+      },
+      "python3-readline": {
+        "apkIdentity": "Q1ruhK/TMQox/cDRwEKfY9bWeKLz0=",
+        "feed": "packages",
+        "sha256": "c4b97ff519372e116522a2343af2b5de34a75c5d6a015e760a64d0fa2621d8b7",
+        "version": "3.13.18-r1"
+      },
+      "python3-sqlite3": {
+        "apkIdentity": "Q1O0kpqb4Rh+53EhHXAC32xkHflZA=",
+        "feed": "packages",
+        "sha256": "0b7cb0fb352def5a80d509d00c881375938d9ca674aa054e435117acd56d004a",
+        "version": "3.13.18-r1"
+      },
+      "python3-unittest": {
+        "apkIdentity": "Q1nHBTUnbLAfzm7YkqG+sxL7UeJWs=",
+        "feed": "packages",
+        "sha256": "c67d758bf7ec29d0ed5568b4417a86664ac59b1c885b4e449db4f9f3ac99b959",
+        "version": "3.13.18-r1"
+      },
+      "python3-urllib": {
+        "apkIdentity": "Q170bDLGFN691QIELPmQUD3Bk2mqE=",
+        "feed": "packages",
+        "sha256": "ba3d57e22db7acdf7bd23cb8104cb933adb0ff4b0e091a80bb006a77162e88c8",
+        "version": "3.13.18-r1"
+      },
+      "python3-uuid": {
+        "apkIdentity": "Q1dTon+Va2Po/nbyc7r5m2yEJXyMA=",
+        "feed": "packages",
+        "sha256": "00eaf259e43c17130ef32f610e904a6edb0e8e6b845b190462f716dc765d0e12",
+        "version": "3.13.18-r1"
+      },
+      "python3-xml": {
+        "apkIdentity": "Q1APRz9UUGl3cSDk9qUNHDPleQBZs=",
+        "feed": "packages",
+        "sha256": "64476f4ee1e6b5eccf2c88de436f855c93b3bf76ea6d3519fa9e246a8673d728",
+        "version": "3.13.18-r1"
+      },
+      "terminfo": {
+        "apkIdentity": "Q1OtF0kNirgWZGo9f+vUWcT3lEsCg=",
+        "feed": "base",
+        "sha256": "6e4518c6fd8b5b81eeef8d2cb9140eec36018d81078dc85bf86553749da740f9",
+        "version": "6.4-r3"
+      }
+    },
+    "signedFeedIndexes": {
+      "base": "c5bbea120ca973a0c28f0413c7d9e7340f48a474680b1af227f6a2c0cd030fb0",
+      "kmods": "396d8d908ed765664564a86df328ed55d5b7390ea5dfc00dac2931cc3bc3172d",
+      "packages": "88e30abaa4ed96f50ab1a3225bf29cefbb91d7234277fc951094bf70e2019280",
+      "target": "5b1f78e64094ac3c0338e3c8b1e731fd4cfe99ac41d2a84d1a2d90ea308ef9ca"
+    },
+    "revision": 5,
+    "inventorySha256": "d8df2a40b742c2dd22874f3171dcbb850a96fbd83b17697f45e79faa95121ece",
+    "serviceInventorySha256": "a0c64215498d0aa3d2880800be0c9f13106a8cad5c677ce687c0716c53e73d95"
+  }
+}

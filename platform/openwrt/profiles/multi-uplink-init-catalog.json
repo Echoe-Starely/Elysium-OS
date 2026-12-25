@@ -1,0 +1,337 @@
+{
+  "schemaVersion": 2,
+  "scope": "frozenArtifactInitAndReviewedMwan3ShellBodiesOnly",
+  "artifactCatalogSha256": "e7420a7e1b869f767fed8d1a66e15fc3e37b0bfcd572b8419113f4b171ddc7ba",
+  "packages": [
+    {
+      "name": "ip-tiny",
+      "version": "6.18.0-r2",
+      "artifactSha256": "d66e76239af16c93200087b2be5d9108906d2854280d1b39a29b2ca440a1d130",
+      "files": []
+    },
+    {
+      "name": "ip6tables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "4a64ee4021bb81621b4c0f7050460375fbec9de0cb400e83502799ff93e4af3e",
+      "files": []
+    },
+    {
+      "name": "ipset",
+      "version": "7.24-r1",
+      "artifactSha256": "87c666a1161302f71bc47f29f1a0596764890fc8a554058645d69e583b04735e",
+      "files": []
+    },
+    {
+      "name": "iptables-mod-conntrack-extra",
+      "version": "1.8.10-r3",
+      "artifactSha256": "7f7b567e355d832b38f2156b5d73a89494f6999148447b294fe8b392d4344121",
+      "files": []
+    },
+    {
+      "name": "iptables-mod-ipopt",
+      "version": "1.8.10-r3",
+      "artifactSha256": "4d2ba98dddc30570f8bcb3837be096cdede9c3200ee50fddcaf0c8672e0cee85",
+      "files": []
+    },
+    {
+      "name": "iptables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "63bb8b89f36d2a6e0613bc590eabdb6fb94569ce205c6f31ddab7cfcf27e7193",
+      "files": []
+    },
+    {
+      "name": "jshn",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "e93499541c0602053cf0b826b96fb68f701e619ea5f938a8ccc6be2d412c2683",
+      "files": []
+    },
+    {
+      "name": "kernel",
+      "version": "6.12.94~a7bc15f451f9652701ba04af9cfb0b95-r1",
+      "artifactSha256": "d9b15235482e245b2c0f214794f8ff8032afc37d7dcc91c63ce242acbeb60cd7",
+      "files": []
+    },
+    {
+      "name": "kmod-crypto-crc32c",
+      "version": "6.12.94-r1",
+      "artifactSha256": "5c60e8b22f9e6e2bf6c4e188ff7809c5b08c6e236775385742affd9e034c464e",
+      "files": []
+    },
+    {
+      "name": "kmod-crypto-hash",
+      "version": "6.12.94-r1",
+      "artifactSha256": "1552548d8cf68eff0eb35f2fbca6edbf933cc1455a712e974e522904f7e07657",
+      "files": []
+    },
+    {
+      "name": "kmod-ip6tables",
+      "version": "6.12.94-r1",
+      "artifactSha256": "230e2fc5e8d799991fcae3b0e77ae101cc14861861169cedbcb9028c2ec3f465",
+      "files": []
+    },
+    {
+      "name": "kmod-ipt-conntrack",
+      "version": "6.12.94-r1",
+      "artifactSha256": "f84a7282c460a8362572f01489fbb4824655ad59969a4e1883e958c091c9edba",
+      "files": []
+    },
+    {
+      "name": "kmod-ipt-conntrack-extra",
+      "version": "6.12.94-r1",
+      "artifactSha256": "655d0fe6162e87a226819ebbdae51da6aa0e3f1967877c610045783c1f155828",
+      "files": []
+    },
+    {
+      "name": "kmod-ipt-core",
+      "version": "6.12.94-r1",
+      "artifactSha256": "d67f71e562a798f6a268dafe90858e663bd660666d56a2b5c4978a6c2e0241aa",
+      "files": []
+    },
+    {
+      "name": "kmod-ipt-ipopt",
+      "version": "6.12.94-r1",
+      "artifactSha256": "5c9d85d5a426da61b02e47c2359db11afcefa6515051d002875635699bdd1537",
+      "files": []
+    },
+    {
+      "name": "kmod-ipt-ipset",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3f5613450f5dde7f68957d38ec957a581c3493736f5ef59fd044ab09b8f3c4ca",
+      "files": []
+    },
+    {
+      "name": "kmod-lib-crc32c",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3926b9d33403be4893aa04832dfffce83afffb766c0adc9640d27ea5835b2b68",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-conncount",
+      "version": "6.12.94-r1",
+      "artifactSha256": "3b61790ed0d888b9f60523b2e3f21467244029351f28addc1eff1235c16ebca7",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-conntrack",
+      "version": "6.12.94-r1",
+      "artifactSha256": "46a674b74a5580a21c184cdf96cc90d23df39db0ef5d413ba6e0326aec3518fb",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-conntrack6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "657c5ab6504c155a8dfedbeee9447c280d27bfb0d5514d6aeaba97ebca6f3dc6",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-ipt",
+      "version": "6.12.94-r1",
+      "artifactSha256": "b4a69eb62a91a7f187568d4814344b7a550f78fa9828c32840a32d9fdee7d41c",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-ipt6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "ee00fad1adb0a9e056931da8ae9dba7746372c085457a6069f48516e35dcd0a4",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-log",
+      "version": "6.12.94-r1",
+      "artifactSha256": "b4aebf7fca288da4d2afaf29ad0679c340667a6f2ff410694b1565a46afc87e0",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-log6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "c058ab3309d927623c421414bcfcc40689d96d5c078dee63ab241a04c3f50e46",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-nat",
+      "version": "6.12.94-r1",
+      "artifactSha256": "ce26819360fbd60fd5cb07bc9b27a49532cd6a98799a88329b14a0e8d00f275b",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-reject",
+      "version": "6.12.94-r1",
+      "artifactSha256": "128a9cad2ad4b788030b72780fac1a75be364138993f64f5df28aea8604e3532",
+      "files": []
+    },
+    {
+      "name": "kmod-nf-reject6",
+      "version": "6.12.94-r1",
+      "artifactSha256": "1afc5d84ebe1f5c7b8f061085fdad1410f0a4c33c984a5883dbbd5a6fede99f7",
+      "files": []
+    },
+    {
+      "name": "kmod-nfnetlink",
+      "version": "6.12.94-r1",
+      "artifactSha256": "36b42fb553e70cf82f05ebcde906ced5e3b6bf6d6394b968ecde1b927251f885",
+      "files": []
+    },
+    {
+      "name": "kmod-nft-compat",
+      "version": "6.12.94-r1",
+      "artifactSha256": "a2d6681e8ba1ecc133473f7349e3f93384aa555fefb7ea31cd72773d2b08ed78",
+      "files": []
+    },
+    {
+      "name": "kmod-nft-core",
+      "version": "6.12.94-r1",
+      "artifactSha256": "dd81554ea02142a17b33158a30603fd5d802c13e51db2b68f0ed6cb7df5caccb",
+      "files": []
+    },
+    {
+      "name": "libblobmsg-json20260213",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "86f21009db849ef161cebe0a7d76b67b238b6b0163d028f122d0127b6736ec63",
+      "files": []
+    },
+    {
+      "name": "libc",
+      "version": "1.2.5-r5",
+      "artifactSha256": "5c510785d3ac2e540a70d58f628bf70fa6b25732d3169e241b844c041a780197",
+      "files": []
+    },
+    {
+      "name": "libgcc1",
+      "version": "14.3.0-r5",
+      "artifactSha256": "e3f17588dd89eab3cac20f88ffa8a7acaa4146e6c83e3a1192be6450fd231d01",
+      "files": []
+    },
+    {
+      "name": "libipset13",
+      "version": "7.24-r1",
+      "artifactSha256": "d84508820aa323405d60b8ad0e22e09a6657d56630665c6e243922424ec0119e",
+      "files": []
+    },
+    {
+      "name": "libiptext-nft0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "93737f973e0341f05e31f7b9b004616ea9b9714c85a8c5fff0b9535c6221246d",
+      "files": []
+    },
+    {
+      "name": "libiptext0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "c9b03303005003caa989d0803f0942be933a652134429c1f8e5fcf6e7c710a89",
+      "files": []
+    },
+    {
+      "name": "libiptext6-0",
+      "version": "1.8.10-r3",
+      "artifactSha256": "5568c1e39089caec8da76cb2ff715fef50472130e59224b1cf5d4bc46066fadb",
+      "files": []
+    },
+    {
+      "name": "libjson-c5",
+      "version": "0.18-r1",
+      "artifactSha256": "e67219e48abd443ecda0904396d15117f6fcd88806ba094057885f1c0e923196",
+      "files": []
+    },
+    {
+      "name": "libmnl0",
+      "version": "1.0.5-r1",
+      "artifactSha256": "971eb9cffd0f85f0b2efb285cc1e2aeaef53c57d4f91fc0c8465e347592d5411",
+      "files": []
+    },
+    {
+      "name": "libnftnl11",
+      "version": "1.3.1-r1",
+      "artifactSha256": "698ce141395be09db008ddcd2a520a2d07c5062b5c13371430a64fc87c0e7454",
+      "files": []
+    },
+    {
+      "name": "libnl-tiny1",
+      "version": "2025.12.02~40493a65-r1",
+      "artifactSha256": "3965075532625a1e5b067f739cc7aa40d89df0dbc7149e5515e44acbec785bee",
+      "files": []
+    },
+    {
+      "name": "libubox20260213",
+      "version": "2026.06.19~7dd12784-r1",
+      "artifactSha256": "43f1fa4ac8c674a5f7cb4df793f9b92d1ed3d207fe012872cd2d0966aa55beb8",
+      "files": []
+    },
+    {
+      "name": "libubus20251202",
+      "version": "2026.06.28~24864e78-r2",
+      "artifactSha256": "c4030c9462c6755b47f831581d1bab8a13fa2480afa4ed67badba2223b725fac",
+      "files": []
+    },
+    {
+      "name": "libuci20250120",
+      "version": "2025.12.02~66127cd7-r1",
+      "artifactSha256": "2faf23f8ad6409fbb441e5d037970594795aee4af9a0e7a434a49da015232d02",
+      "files": []
+    },
+    {
+      "name": "libucode20230711",
+      "version": "2026.01.16~85922056-r2",
+      "artifactSha256": "5822de438b0a890dce65d8af7630af36658cea314f3d38d98efde9782b513c06",
+      "files": []
+    },
+    {
+      "name": "libxtables12",
+      "version": "1.8.10-r3",
+      "artifactSha256": "e642f005e8df7ea6b17b9201dc1ed8b9bc39cf7d3b4ad0932c3b2dd24868c942",
+      "files": []
+    },
+    {
+      "name": "mwan3",
+      "version": "2.12.0-r3",
+      "artifactSha256": "08338750fe9f98db0281d57553c229c65f5f15730992f3c3a6ecbb3b7456b5d4",
+      "files": [
+        {
+          "path": "/etc/init.d/mwan3",
+          "mode": 493,
+          "bytes": 2589,
+          "sha256": "d3acea623135b44f54dc7c1b29423b5e2195705190fbe0ff66783625af38b01a",
+          "body": "#!/bin/sh /etc/rc.common\n\n. \"${IPKG_INSTROOT}/lib/functions/network.sh\"\n. \"${IPKG_INSTROOT}/lib/mwan3/mwan3.sh\"\n\nSTART=19\nUSE_PROCD=1\nSCRIPTNAME=\"mwan3-init\"\n\nservice_running() {\n\t[ -d \"$MWAN3_STATUS_DIR\" ]\n}\n\nstart_tracker() {\n\tlocal enabled interface\n\tinterface=$1\n\tconfig_get_bool enabled $interface 'enabled' '0'\n\t[ $enabled -eq 0 ] && return\n\t[ -z \"$(config_get $interface track_ip)\" ] && return\n\n\tprocd_open_instance \"track_${1}\"\n\tprocd_set_param command /usr/sbin/mwan3track $interface\n\tprocd_set_param respawn\n\tprocd_close_instance\n}\n\nstart_service() {\n\tlocal enabled hotplug_pids\n\n\tmwan3_init\n\tconfig_foreach start_tracker interface\n\n\tmwan3_update_iface_to_table\n\tmwan3_set_dynamic_ipset\n\tmwan3_set_connected_ipset\n\tmwan3_set_custom_ipset\n\tmwan3_set_general_rules\n\tmwan3_set_general_iptables\n\tconfig_foreach mwan3_ifup interface \"init\"\n\twait $hotplug_pids\n\tmwan3_set_policies_iptables\n\tmwan3_set_user_rules\n\n\tprocd_open_instance rtmon_ipv4\n\tprocd_set_param command /usr/sbin/mwan3rtmon ipv4\n\tprocd_set_param respawn\n\tprocd_close_instance\n\n\tif command -v ip6tables > /dev/null; then\n\t\tprocd_open_instance rtmon_ipv6\n\t\tprocd_set_param command /usr/sbin/mwan3rtmon ipv6\n\t\tprocd_set_param respawn\n\t\tprocd_close_instance\n\tfi\n}\n\nstop_service() {\n\tlocal ipset rule IP IPTR IPT family table tid\n\n\tmwan3_init\n\tconfig_foreach mwan3_interface_shutdown interface\n\n\tfor family in ipv4 ipv6; do\n\t\tif [ \"$family\" = \"ipv4\" ]; then\n\t\t\tIPT=\"$IPT4\"\n\t\t\tIPTR=\"$IPT4R\"\n\t\t\tIP=\"$IP4\"\n\t\telif [ \"$family\" = \"ipv6\" ]; then\n\t\t\t[ $NO_IPV6 -ne 0 ] && continue\n\t\t\tIPT=\"$IPT6\"\n\t\t\tIPTR=\"$IPT6R\"\n\t\t\tIP=\"$IP6\"\n\t\tfi\n\n\t\tfor tid in $($IP route list table all | sed -ne 's/.*table \\([0-9]\\+\\).*/\\1/p' | sort -u); do\n\t\t\t[ $tid -gt $MWAN3_INTERFACE_MAX ] && continue\n\t\t\t$IP route flush table $tid &> /dev/null\n\t\tdone\n\n\t\tfor rule in $($IP rule list | grep -E '^[1-3][0-9]{3}:' | cut -d ':' -f 1); do\n\t\t\t$IP rule del pref $rule &> /dev/null\n\t\tdone\n\t\ttable=\"$($IPT -S)\"\n\t\t{\n\t\t\techo \"*mangle\";\n\t\t\t[ -z \"${table##*PREROUTING -j mwan3_hook*}\" ] && echo \"-D PREROUTING -j mwan3_hook\"\n\t\t\t[ -z \"${table##*OUTPUT -j mwan3_hook*}\" ] && echo \"-D OUTPUT -j mwan3_hook\"\n\t\t\techo \"$table\" | awk '{print \"-F \"$2}' | grep mwan3 | sort -u\n\t\t\techo \"$table\" | awk '{print \"-X \"$2}' | grep mwan3 | sort -u\n\t\t\techo \"COMMIT\"\n\t\t} | $IPTR\n\tdone\n\n\t# Needed for the firewall backend to release the ipsets reference\n\tsleep 2\n\tfor ipset in $($IPS -n list | grep mwan3_); do\n\t\t$IPS -q destroy $ipset\n\tdone\n\n\trm -rf $MWAN3_STATUS_DIR $MWAN3TRACK_STATUS_DIR\n\n}\n\nreload_service() {\n\tstop\n\tstart\n}\n\nservice_triggers() {\n\tprocd_add_reload_trigger 'mwan3'\n}\n"
+        },
+        {
+          "path": "/lib/mwan3/common.sh",
+          "mode": 420,
+          "bytes": 6861,
+          "sha256": "ec5b19aacaf701414f3783de70615566c9aaf877f73d2a4f822716abef80a5ce",
+          "body": "#!/bin/sh\n\nIP4=\"ip -4\"\nIP6=\"ip -6\"\nSCRIPTNAME=\"$(basename \"$0\")\"\n\nMWAN3_STATUS_DIR=\"/var/run/mwan3\"\nMWAN3_STATUS_IPTABLES_LOG_DIR=\"${MWAN3_STATUS_DIR}/iptables_log\"\nMWAN3TRACK_STATUS_DIR=\"/var/run/mwan3track\"\n\nMWAN3_INTERFACE_MAX=\"\"\n\nMMX_MASK=\"\"\nMMX_DEFAULT=\"\"\nMMX_BLACKHOLE=\"\"\nMM_BLACKHOLE=\"\"\n\nMMX_UNREACHABLE=\"\"\nMM_UNREACHABLE=\"\"\nMAX_SLEEP=$(((1<<31)-1))\n\ncommand -v ip6tables > /dev/null\nNO_IPV6=$?\n\nIPS=\"ipset\"\nIPT4=\"iptables -t mangle -w\"\nIPT6=\"ip6tables -t mangle -w\"\nIPT4R=\"iptables-restore -T mangle -w -n\"\nIPT6R=\"ip6tables-restore -T mangle -w -n\"\n\nLOG()\n{\n\tlocal facility=$1; shift\n\t# in development, we want to show 'debug' level logs\n\t# when this release is out of beta, the comment in the line below\n\t# should be removed\n\t[ \"$facility\" = \"debug\" ] && return\n\tlogger -t \"${SCRIPTNAME}[$$]\" -p $facility \"$*\"\n}\n\nmwan3_get_true_iface()\n{\n\tlocal family V\n\t_true_iface=$2\n\tconfig_get family \"$2\" family ipv4\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tV=4\n\telif [ \"$family\" = \"ipv6\" ]; then\n\t\tV=6\n\tfi\n\tubus call \"network.interface.${2}_${V}\" status &>/dev/null && _true_iface=\"${2}_${V}\"\n\texport \"$1=$_true_iface\"\n}\n\nmwan3_get_src_ip()\n{\n\tlocal family _src_ip interface true_iface device addr_cmd default_ip IP sed_str\n\tinterface=$2\n\tmwan3_get_true_iface true_iface $interface\n\n\tunset \"$1\"\n\tconfig_get family \"$interface\" family ipv4\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\taddr_cmd='network_get_ipaddr'\n\t\tdefault_ip=\"0.0.0.0\"\n\t\tsed_str='s/ *inet \\([^ \\/]*\\).*/\\1/;T;p;q'\n\t\tIP=\"$IP4\"\n\telif [ \"$family\" = \"ipv6\" ]; then\n\t\taddr_cmd='network_get_ipaddr6'\n\t\tdefault_ip=\"::\"\n\t\tsed_str='s/ *inet6 \\([^ \\/]*\\).* scope.*/\\1/;T;p;q'\n\t\tIP=\"$IP6\"\n\tfi\n\n\t$addr_cmd _src_ip \"$true_iface\"\n\tif [ -z \"$_src_ip\" ]; then\n\t\tif [ \"$family\" = \"ipv6\" ]; then\n\t\t\t# on IPv6-PD interfaces (like PPPoE interfaces) we don't\n\t\t\t# have a real address, just a prefix, that can be delegated\n\t\t\t# to interfaces, because using :: (the fallback above) or\n\t\t\t# the local address (fe80:... which will be returned from\n\t\t\t# the sed_str expression defined above) will not work\n\t\t\t# (reliably, if at all) try to find an address which we can\n\t\t\t# use instead\n\t\t\tnetwork_get_prefix6 _src_ip \"$true_iface\"\n\t\t\tif [ -n \"$_src_ip\" ]; then\n\t\t\t\t# got a prefix like 2001:xxxx:yyyy::/48, clean it up to\n\t\t\t\t# only contain the prefix -> 2001:xxxx:yyyy\n\t\t\t\t_src_ip=$(echo \"$_src_ip\" | sed -e 's;:*/.*$;;')\n\t\t\t\t# find an interface with a delegated address, and use\n\t\t\t\t# it, this would be sth like 2001:xxxx:yyyy:zzzz:...\n\t\t\t\t# we just select the first address that matches the prefix\n\t\t\t\t# NOTE: is there a better/more reliable way to get a\n\t\t\t\t#       usable address to use as source for pings here?\n\t\t\t\tlocal pfx_sed\n\t\t\t\tpfx_sed='s/ *inet6 \\('\"$_src_ip\"':[0-6a-f:]\\+\\).* scope.*/\\1/'\n\t\t\t\t_src_ip=$($IP address ls | sed -ne \"${pfx_sed};T;p;q\")\n\t\t\tfi\n\t\tfi\n\t\tif [ -z \"$_src_ip\" ]; then\n\t\t\tnetwork_get_device device $true_iface\n\t\t\t_src_ip=$($IP address ls dev $device 2>/dev/null | sed -ne \"$sed_str\")\n\t\tfi\n\t\tif [ -n \"$_src_ip\" ]; then\n\t\t\tLOG warn \"no src $family address found from netifd for interface '$true_iface' dev '$device' guessing $_src_ip\"\n\t\telse\n\t\t\t_src_ip=\"$default_ip\"\n\t\t\tLOG warn \"no src $family address found for interface '$true_iface' dev '$device'\"\n\t\tfi\n\tfi\n\texport \"$1=$_src_ip\"\n}\n\nreadfile() {\n\t[ -f \"$2\" ] || return 1\n\t# read returns 1 on EOF\n\tread -d'\\0' $1 <\"$2\" || :\n}\n\nmwan3_get_mwan3track_status()\n{\n\tlocal interface=$2\n\tlocal track_ips pid cmdline started\n\tmwan3_list_track_ips()\n\t{\n\t\ttrack_ips=\"$1 $track_ips\"\n\t}\n\tconfig_list_foreach \"$interface\" track_ip mwan3_list_track_ips\n\n\tif [ -z \"$track_ips\" ]; then\n\t\texport -n \"$1=disabled\"\n\t\treturn\n\tfi\n\treadfile pid $MWAN3TRACK_STATUS_DIR/$interface/PID 2>/dev/null\n\tif [ -z \"$pid\" ]; then\n\t\texport -n \"$1=down\"\n\t\treturn\n\tfi\n\treadfile cmdline /proc/$pid/cmdline 2>/dev/null\n\tif [ $cmdline != \"/bin/sh/usr/sbin/mwan3track${interface}\" ]; then\n\t\texport -n \"$1=down\"\n\t\treturn\n\tfi\n\treadfile started $MWAN3TRACK_STATUS_DIR/$interface/STARTED\n\tcase \"$started\" in\n\t\t0)\n\t\t\texport -n \"$1=paused\"\n\t\t\t;;\n\t\t1)\n\t\t\texport -n \"$1=active\"\n\t\t\t;;\n\t\t*)\n\t\t\texport -n \"$1=down\"\n\t\t\t;;\n\tesac\n}\n\nmwan3_init()\n{\n\tlocal bitcnt mmdefault source_routing\n\n\tconfig_load mwan3\n\n\t[ -d $MWAN3_STATUS_DIR ] || mkdir -p $MWAN3_STATUS_DIR/iface_state\n\t[ -d \"$MWAN3_STATUS_IPTABLES_LOG_DIR\" ] || mkdir -p \"$MWAN3_STATUS_IPTABLES_LOG_DIR\"\n\n\t# mwan3's MARKing mask (at least 3 bits should be set)\n\tif [ -e \"${MWAN3_STATUS_DIR}/mmx_mask\" ]; then\n\t\treadfile MMX_MASK \"${MWAN3_STATUS_DIR}/mmx_mask\"\n\t\tMWAN3_INTERFACE_MAX=$(uci_get_state mwan3 globals iface_max)\n\telse\n\t\tconfig_get MMX_MASK globals mmx_mask '0x3F00'\n\t\techo \"$MMX_MASK\"| tr 'A-F' 'a-f' > \"${MWAN3_STATUS_DIR}/mmx_mask\"\n\t\tLOG debug \"Using firewall mask ${MMX_MASK}\"\n\n\t\tbitcnt=$(mwan3_count_one_bits MMX_MASK)\n\t\tmmdefault=$(((1<<bitcnt)-1))\n\t\tMWAN3_INTERFACE_MAX=$((mmdefault-3))\n\t\tuci_toggle_state mwan3 globals iface_max \"$MWAN3_INTERFACE_MAX\"\n\t\tLOG debug \"Max interface count is ${MWAN3_INTERFACE_MAX}\"\n\tfi\n\n\t# remove \"linkdown\", expiry and source based routing modifiers from route lines\n\tconfig_get_bool source_routing globals source_routing 0\n\t[ $source_routing -eq 1 ] && unset source_routing\n\tMWAN3_ROUTE_LINE_EXP=\"s/offload//; s/linkdown //; s/expires [0-9]\\+sec//; s/error [0-9]\\+//; ${source_routing:+s/default\\(.*\\) from [^ ]*/default\\1/;} p\"\n\n\t# mark mask constants\n\tbitcnt=$(mwan3_count_one_bits MMX_MASK)\n\tmmdefault=$(((1<<bitcnt)-1))\n\tMM_BLACKHOLE=$((mmdefault-2))\n\tMM_UNREACHABLE=$((mmdefault-1))\n\n\t# MMX_DEFAULT should equal MMX_MASK\n\tMMX_DEFAULT=$(mwan3_id2mask mmdefault MMX_MASK)\n\tMMX_BLACKHOLE=$(mwan3_id2mask MM_BLACKHOLE MMX_MASK)\n\tMMX_UNREACHABLE=$(mwan3_id2mask MM_UNREACHABLE MMX_MASK)\n}\n\n# maps the 1st parameter so it only uses the bits allowed by the bitmask (2nd parameter)\n# which means spreading the bits of the 1st parameter to only use the bits that are set to 1 in the 2nd parameter\n# 0 0 0 0 0 1 0 1 (0x05) 1st parameter\n# 1 0 1 0 1 0 1 0 (0xAA) 2nd parameter\n#     1   0   1          result\nmwan3_id2mask()\n{\n\tlocal bit_msk bit_val result\n\tbit_val=0\n\tresult=0\n\tfor bit_msk in $(seq 0 31); do\n\t\tif [ $((($2>>bit_msk)&1)) = \"1\" ]; then\n\t\t\tif [ $((($1>>bit_val)&1)) = \"1\" ]; then\n\t\t\t\tresult=$((result|(1<<bit_msk)))\n\t\t\tfi\n\t\t\tbit_val=$((bit_val+1))\n\t\tfi\n\tdone\n\tprintf \"0x%x\" $result\n}\n\n# counts how many bits are set to 1\n# n&(n-1) clears the lowest bit set to 1\nmwan3_count_one_bits()\n{\n\tlocal count n\n\tcount=0\n\tn=$(($1))\n\twhile [ \"$n\" -gt \"0\" ]; do\n\t\tn=$((n&(n-1)))\n\t\tcount=$((count+1))\n\tdone\n\techo $count\n}\n\nget_uptime() {\n\tlocal _tmp\n\treadfile _tmp /proc/uptime\n\tif [ $# -eq 0 ]; then\n\t\techo \"${_tmp%%.*}\"\n\telse\n\t\texport -n \"$1=${_tmp%%.*}\"\n\tfi\n}\n\nget_online_time() {\n\tlocal time_n time_u iface\n\tiface=\"$2\"\n\treadfile time_u \"$MWAN3TRACK_STATUS_DIR/${iface}/ONLINE\" 2>/dev/null\n\t[ -z \"${time_u}\" ] || [ \"${time_u}\" = \"0\" ] || {\n\t\tget_uptime time_n\n\t\texport -n \"$1=$((time_n-time_u))\"\n\t}\n}\n"
+        },
+        {
+          "path": "/lib/mwan3/mwan3.sh",
+          "mode": 420,
+          "bytes": 33942,
+          "sha256": "9bdc94bf22a452e3373fd90d6343beba390acad2602d90197f4a820d20a49d49",
+          "body": "#!/bin/sh\n\n. \"${IPKG_INSTROOT}/usr/share/libubox/jshn.sh\"\n. \"${IPKG_INSTROOT}/lib/mwan3/common.sh\"\n\nCONNTRACK_FILE=\"/proc/net/nf_conntrack\"\nIPv6_REGEX=\"([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,7}:|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|\"\nIPv6_REGEX=\"${IPv6_REGEX}[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|\"\nIPv6_REGEX=\"${IPv6_REGEX}:((:[0-9a-fA-F]{1,4}){1,7}|:)|\"\nIPv6_REGEX=\"${IPv6_REGEX}fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|\"\nIPv6_REGEX=\"${IPv6_REGEX}::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|\"\nIPv6_REGEX=\"${IPv6_REGEX}([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\"\nIPv4_REGEX=\"((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\"\n\nDEFAULT_LOWEST_METRIC=256\n\nmwan3_push_update()\n{\n\t# helper function to build an update string to pass on to\n\t# IPTR or IPS RESTORE. Modifies the 'update' variable in\n\t# the local scope.\n\tupdate=\"$update\"$'\\n'\"$*\";\n}\n\nmwan3_update_dev_to_table()\n{\n\tlocal _tid\n\t# shellcheck disable=SC2034\n\tmwan3_dev_tbl_ipv4=\" \"\n\t# shellcheck disable=SC2034\n\tmwan3_dev_tbl_ipv6=\" \"\n\n\tupdate_table()\n\t{\n\t\tlocal family curr_table device enabled\n\t\tlet _tid++\n\t\tconfig_get family \"$1\" family ipv4\n\t\tnetwork_get_device device \"$1\"\n\t\t[ -z \"$device\" ] && return\n\t\tconfig_get_bool enabled \"$1\" enabled\n\t\t[ \"$enabled\" -eq 0 ] && return\n\t\tcurr_table=$(eval \"echo\t \\\"\\$mwan3_dev_tbl_${family}\\\"\")\n\t\texport \"mwan3_dev_tbl_$family=${curr_table}${device}=$_tid \"\n\t}\n\tnetwork_flush_cache\n\tconfig_foreach update_table interface\n}\n\nmwan3_update_iface_to_table()\n{\n\tlocal _tid\n\tmwan3_iface_tbl=\" \"\n\tupdate_table()\n\t{\n\t\tlet _tid++\n\t\texport mwan3_iface_tbl=\"${mwan3_iface_tbl}${1}=$_tid \"\n\t}\n\tconfig_foreach update_table interface\n}\n\nmwan3_route_line_dev()\n{\n\t# must have mwan3 config already loaded\n\t# arg 1 is route device\n\tlocal _tid route_line route_device route_family entry curr_table\n\troute_line=$2\n\troute_family=$3\n\troute_device=$(echo \"$route_line\" | sed -ne \"s/.*dev \\([^ ]*\\).*/\\1/p\")\n\tunset \"$1\"\n\t[ -z \"$route_device\" ] && return\n\n\tcurr_table=$(eval \"echo \\\"\\$mwan3_dev_tbl_${route_family}\\\"\")\n\tfor entry in $curr_table; do\n\t\tif [ \"${entry%%=*}\" = \"$route_device\" ]; then\n\t\t\t_tid=${entry##*=}\n\t\t\texport \"$1=$_tid\"\n\t\t\treturn\n\t\tfi\n\tdone\n}\n\n# counts how many bits are set to 1\n# n&(n-1) clears the lowest bit set to 1\nmwan3_count_one_bits()\n{\n\tlocal count n\n\tcount=0\n\tn=$(($1))\n\twhile [ \"$n\" -gt \"0\" ]; do\n\t\tn=$((n&(n-1)))\n\t\tcount=$((count+1))\n\tdone\n\techo $count\n}\n\nmwan3_get_iface_id()\n{\n\tlocal _tmp\n\t[ -z \"$mwan3_iface_tbl\" ] && mwan3_update_iface_to_table\n\t_tmp=\"${mwan3_iface_tbl##* ${2}=}\"\n\t_tmp=${_tmp%% *}\n\texport \"$1=$_tmp\"\n}\n\nmwan3_set_custom_ipset_v4()\n{\n\tlocal custom_network_v4\n\n\tfor custom_network_v4 in $($IP4 route list table \"$1\" | awk '{print $1}' | grep -E \"$IPv4_REGEX\"); do\n\t\tLOG notice \"Adding network $custom_network_v4 from table $1 to mwan3_custom_v4 ipset\"\n\t\tmwan3_push_update -! add mwan3_custom_ipv4 \"$custom_network_v4\"\n\tdone\n}\n\nmwan3_set_custom_ipset_v6()\n{\n\tlocal custom_network_v6\n\n\tfor custom_network_v6 in $($IP6 route list table \"$1\" | awk '{print $1}' | grep -E \"$IPv6_REGEX\"); do\n\t\tLOG notice \"Adding network $custom_network_v6 from table $1 to mwan3_custom_v6 ipset\"\n\t\tmwan3_push_update -! add mwan3_custom_ipv6 \"$custom_network_v6\"\n\tdone\n}\n\nmwan3_set_custom_ipset()\n{\n\tlocal update=\"\"\n\n\tmwan3_push_update -! create mwan3_custom_ipv4 hash:net\n\tmwan3_push_update flush mwan3_custom_ipv4\n\tconfig_list_foreach \"globals\" \"rt_table_lookup\" mwan3_set_custom_ipset_v4\n\n\tif [ $NO_IPV6 -eq 0 ]; then\n\t\tmwan3_push_update -! create mwan3_custom_ipv6 hash:net family inet6\n\t\tmwan3_push_update flush mwan3_custom_ipv6\n\t\tconfig_list_foreach \"globals\" \"rt_table_lookup\" mwan3_set_custom_ipset_v6\n\tfi\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_custom_ipset.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_custom_ipset: $error\"\n}\n\n\nmwan3_set_connected_ipv4()\n{\n\tlocal connected_network_v4 error\n\tlocal candidate_list cidr_list\n\tlocal update=\"\"\n\n\tmwan3_push_update -! create mwan3_connected_ipv4 hash:net\n\tmwan3_push_update flush mwan3_connected_ipv4\n\n\tcandidate_list=\"\"\n\tcidr_list=\"\"\n\troute_lists()\n\t{\n\t\t$IP4 route | awk '{print $1}'\n\t\t$IP4 route list table 0 | awk '{print $2}'\n\t}\n\tfor connected_network_v4 in $(route_lists | grep -E \"$IPv4_REGEX\"); do\n\t\tif [ -z \"${connected_network_v4##*/*}\" ]; then\n\t\t\tcidr_list=\"$cidr_list $connected_network_v4\"\n\t\telse\n\t\t\tcandidate_list=\"$candidate_list $connected_network_v4\"\n\t\tfi\n\tdone\n\n\tfor connected_network_v4 in $cidr_list; do\n\t\tmwan3_push_update -! add mwan3_connected_ipv4 \"$connected_network_v4\"\n\tdone\n\tfor connected_network_v4 in $candidate_list; do\n\t\tmwan3_push_update -! add mwan3_connected_ipv4 \"$connected_network_v4\"\n\tdone\n\n\tmwan3_push_update add mwan3_connected_ipv4 224.0.0.0/3\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_connected_ipv4.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_connected_ipv4: $error\"\n}\n\nmwan3_set_connected_ipv6()\n{\n\tlocal connected_network_v6 error\n\tlocal update=\"\"\n\t[ $NO_IPV6 -eq 0 ] || return\n\n\tmwan3_push_update -! create mwan3_connected_ipv6 hash:net family inet6\n\tmwan3_push_update flush mwan3_connected_ipv6\n\n\tfor connected_network_v6 in $($IP6 route | awk '{print $1}' | grep -E \"$IPv6_REGEX\"); do\n\t\tmwan3_push_update -! add mwan3_connected_ipv6 \"$connected_network_v6\"\n\tdone\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_connected_ipv6.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_connected_ipv6: $error\"\n}\n\nmwan3_set_connected_ipset()\n{\n\tlocal error\n\tlocal update=\"\"\n\n\tmwan3_push_update -! create mwan3_connected_ipv4 hash:net\n\tmwan3_push_update flush mwan3_connected_ipv4\n\n\tif [ $NO_IPV6 -eq 0 ]; then\n\t\tmwan3_push_update -! create mwan3_connected_ipv6 hash:net family inet6\n\t\tmwan3_push_update flush mwan3_connected_ipv6\n\tfi\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_connected_ipset.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_connected_ipset: $error\"\n}\n\nmwan3_set_dynamic_ipset()\n{\n\tlocal error\n\tlocal update=\"\"\n\n\tmwan3_push_update -! create mwan3_dynamic_ipv4 list:set\n\tmwan3_push_update flush mwan3_dynamic_ipv4\n\n\tif [ $NO_IPV6 -eq 0 ]; then\n\t\tmwan3_push_update -! create mwan3_dynamic_ipv6 hash:net family inet6\n\t\tmwan3_push_update flush mwan3_dynamic_ipv6\n\tfi\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_dynamic_ipset.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_dynamic_ipset: $error\"\n}\n\nmwan3_set_general_rules()\n{\n\tlocal IP\n\n\tfor IP in \"$IP4\" \"$IP6\"; do\n\t\t[ \"$IP\" = \"$IP6\" ] && [ $NO_IPV6 -ne 0 ] && continue\n\t\tRULE_NO=$((MM_BLACKHOLE+2000))\n\t\tif [ -z \"$($IP rule list | awk -v var=\"$RULE_NO:\" '$1 == var')\" ]; then\n\t\t\t$IP rule add pref $RULE_NO fwmark $MMX_BLACKHOLE/$MMX_MASK blackhole\n\t\tfi\n\n\t\tRULE_NO=$((MM_UNREACHABLE+2000))\n\t\tif [ -z \"$($IP rule list | awk -v var=\"$RULE_NO:\" '$1 == var')\" ]; then\n\t\t\t$IP rule add pref $RULE_NO fwmark $MMX_UNREACHABLE/$MMX_MASK unreachable\n\t\tfi\n\tdone\n}\n\nmwan3_set_general_iptables()\n{\n\tlocal IPT current update error family\n\n\tfor IPT in \"$IPT4\" \"$IPT6\"; do\n\t\t[ \"$IPT\" = \"$IPT6\" ] && [ $NO_IPV6 -ne 0 ] && continue\n\t\tcurrent=\"$($IPT -S)\"$'\\n'\n\t\tupdate=\"*mangle\"\n\t\tif [ -n \"${current##*-N mwan3_ifaces_in*}\" ]; then\n\t\t\tmwan3_push_update -N mwan3_ifaces_in\n\t\tfi\n\n\t\tif [ \"$IPT\" = \"$IPT6\" ]; then\n\t\t\tfamily=\"ipv6\"\n\t\telse\n\t\t\tfamily=\"ipv4\"\n\t\tfi\n\n\t\tfor chain in custom connected dynamic; do\n\t\t\techo \"${current}\" | grep -q \"\\-N mwan3_${chain}_${family}$\"\n\t\t\tlocal ret=\"$?\"\n\t\t\tif [ \"$ret\" = 1 ]; then\n\t\t\t\tmwan3_push_update -N mwan3_${chain}_${family}\n\t\t\t\tmwan3_push_update -A mwan3_${chain}_${family} \\\n\t\t\t\t\t-m set --match-set mwan3_${chain}_${family} dst \\\n\t\t\t\t\t-j MARK --set-xmark $MMX_DEFAULT/$MMX_MASK\n\t\t\tfi\n\t\tdone\n\n\t\tif [ -n \"${current##*-N mwan3_rules*}\" ]; then\n\t\t\tmwan3_push_update -N mwan3_rules\n\t\tfi\n\n\t\tif [ -n \"${current##*-N mwan3_hook*}\" ]; then\n\t\t\tmwan3_push_update -N mwan3_hook\n\t\t\t# do not mangle ipv6 ra service\n\t\t\tif [ \"$IPT\" = \"$IPT6\" ]; then\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t\t  -p ipv6-icmp \\\n\t\t\t\t\t\t  -m icmp6 --icmpv6-type 133 \\\n\t\t\t\t\t\t  -j RETURN\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t\t  -p ipv6-icmp \\\n\t\t\t\t\t\t  -m icmp6 --icmpv6-type 134 \\\n\t\t\t\t\t\t  -j RETURN\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t\t  -p ipv6-icmp \\\n\t\t\t\t\t\t  -m icmp6 --icmpv6-type 135 \\\n\t\t\t\t\t\t  -j RETURN\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t\t  -p ipv6-icmp \\\n\t\t\t\t\t\t  -m icmp6 --icmpv6-type 136 \\\n\t\t\t\t\t\t  -j RETURN\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t\t  -p ipv6-icmp \\\n\t\t\t\t\t\t  -m icmp6 --icmpv6-type 137 \\\n\t\t\t\t\t\t  -j RETURN\n\n\t\t\tfi\n\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t  -j CONNMARK --restore-mark --nfmask \"$MMX_MASK\" --ctmask \"$MMX_MASK\"\n\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t  -j mwan3_ifaces_in\n\n\t\t\tfor chain in custom connected dynamic; do\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t-m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t-j mwan3_${chain}_${family}\n\t\t\tdone\n\n\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t  -j mwan3_rules\n\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t  -j CONNMARK --save-mark --nfmask \"$MMX_MASK\" --ctmask \"$MMX_MASK\"\n\n\t\t\tfor chain in custom connected dynamic; do\n\t\t\t\tmwan3_push_update -A mwan3_hook \\\n\t\t\t\t\t-m mark ! --mark $MMX_DEFAULT/$MMX_MASK \\\n\t\t\t\t\t-j mwan3_${chain}_${family}\n\t\t\tdone\n\t\tfi\n\n\t\tif [ -n \"${current##*-A PREROUTING -j mwan3_hook*}\" ]; then\n\t\t\tmwan3_push_update -A PREROUTING -j mwan3_hook\n\t\tfi\n\t\tif [ -n \"${current##*-A OUTPUT -j mwan3_hook*}\" ]; then\n\t\t\tmwan3_push_update -A OUTPUT -j mwan3_hook\n\t\tfi\n\t\tmwan3_push_update COMMIT\n\t\tmwan3_push_update \"\"\n\n\t\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-set_general_iptables-${family}.dump\"\n\t\tif [ \"$IPT\" = \"$IPT4\" ]; then\n\t\t\terror=$(echo \"$update\" | $IPT4R 2>&1) || LOG error \"set_general_iptables (${family}): $error\"\n\t\telse\n\t\t\terror=$(echo \"$update\" | $IPT6R 2>&1) || LOG error \"set_general_iptables (${family}): $error\"\n\t\tfi\n\tdone\n}\n\nmwan3_create_iface_iptables()\n{\n\tlocal id family IPT IPTR current update error\n\n\tconfig_get family \"$1\" family ipv4\n\tmwan3_get_iface_id id \"$1\"\n\n\t[ -n \"$id\" ] || return 0\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIPT=\"$IPT4\"\n\t\tIPTR=\"$IPT4R\"\n\telif [ \"$family\" = \"ipv6\" ] && [ $NO_IPV6 -eq 0 ]; then\n\t\tIPT=\"$IPT6\"\n\t\tIPTR=\"$IPT6R\"\n\telse\n\t\treturn\n\tfi\n\n\tcurrent=\"$($IPT -S)\"$'\\n'\n\tupdate=\"*mangle\"\n\tif [ -n \"${current##*-N mwan3_ifaces_in*}\" ]; then\n\t\tmwan3_push_update -N mwan3_ifaces_in\n\tfi\n\n\tif [ -n \"${current##*-N mwan3_iface_in_$1$'\\n'*}\" ]; then\n\t\tmwan3_push_update -N \"mwan3_iface_in_$1\"\n\telse\n\t\tmwan3_push_update -F \"mwan3_iface_in_$1\"\n\tfi\n\n\tfor chain in custom connected dynamic; do\n\t\tmwan3_push_update -A \"mwan3_iface_in_$1\" \\\n\t\t\t-i \"$2\" \\\n\t\t\t-m set --match-set mwan3_${chain}_${family} src \\\n\t\t\t-m mark --mark \"0x0/$MMX_MASK\" \\\n\t\t\t-m comment --comment \"default\" \\\n\t\t\t-j MARK --set-xmark \"$MMX_DEFAULT/$MMX_MASK\"\n\tdone\n\tmwan3_push_update -A \"mwan3_iface_in_$1\" \\\n\t\t\t  -i \"$2\" \\\n\t\t\t  -m mark --mark \"0x0/$MMX_MASK\" \\\n\t\t\t  -m comment --comment \"$1\" \\\n\t\t\t  -j MARK --set-xmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\"\n\n\tif [ -n \"${current##*-A mwan3_ifaces_in -m mark --mark 0x0/$MMX_MASK -j mwan3_iface_in_${1}$'\\n'*}\" ]; then\n\t\tmwan3_push_update -A mwan3_ifaces_in \\\n\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t  -j \"mwan3_iface_in_$1\"\n\t\tLOG debug \"create_iface_iptables: mwan3_iface_in_$1 not in iptables, adding\"\n\telse\n\t\tLOG debug \"create_iface_iptables: mwan3_iface_in_$1 already in iptables, skip\"\n\tfi\n\n\tmwan3_push_update COMMIT\n\tmwan3_push_update \"\"\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-create_iface_iptables-${1}.dump\"\n\terror=$(echo \"$update\" | $IPTR 2>&1) || LOG error \"create_iface_iptables (${1}): $error\"\n}\n\nmwan3_delete_iface_iptables()\n{\n\tlocal IPT update\n\tconfig_get family \"$1\" family ipv4\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIPT=\"$IPT4\"\n\tfi\n\n\tif [ \"$family\" = \"ipv6\" ]; then\n\t\t[ $NO_IPV6 -ne 0 ] && return\n\t\tIPT=\"$IPT6\"\n\tfi\n\n\tupdate=\"*mangle\"\n\n\tmwan3_push_update -D mwan3_ifaces_in \\\n\t\t-m mark --mark 0x0/$MMX_MASK \\\n\t\t-j \"mwan3_iface_in_$1\" &> /dev/null\n\tmwan3_push_update -F \"mwan3_iface_in_$1\" &> /dev/null\n\tmwan3_push_update -X \"mwan3_iface_in_$1\" &> /dev/null\n\n\tmwan3_push_update COMMIT\n\tmwan3_push_update \"\"\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-delete_iface_iptables-${1}.dump\"\n\terror=$(echo \"$update\" | $IPTR 2>&1) || LOG error \"delete_iface_iptables (${1}): $error\"\n}\n\nmwan3_extra_tables_routes()\n{\n\t$IP route list table \"$1\"\n}\n\nmwan3_get_routes()\n{\n\t{\n\t\t$IP route list table main\n\t\tconfig_list_foreach \"globals\" \"rt_table_lookup\" mwan3_extra_tables_routes\n\t} | sed -ne \"$MWAN3_ROUTE_LINE_EXP\" | sort -u\n}\n\nmwan3_create_iface_route()\n{\n\tlocal tid route_line family IP id tbl\n\tconfig_get family \"$1\" family ipv4\n\tmwan3_get_iface_id id \"$1\"\n\n\t[ -n \"$id\" ] || return 0\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIP=\"$IP4\"\n\telif [ \"$family\" = \"ipv6\" ]; then\n\t\tIP=\"$IP6\"\n\tfi\n\n\ttbl=$($IP route list table $id 2>/dev/null)$'\\n'\n\tmwan3_update_dev_to_table\n\tmwan3_get_routes | while read -r route_line; do\n\t\tmwan3_route_line_dev \"tid\" \"$route_line\" \"$family\"\n\t\t{ [ -z \"${route_line##default*}\" ] || [ -z \"${route_line##fe80::/64*}\" ]; } && [ \"$tid\" != \"$id\" ] && continue\n\t\tif [ -z \"$tid\" ] || [ \"$tid\" = \"$id\" ]; then\n\t\t\t# possible that routes are already in the table\n\t\t\t# if 'connected' was called after 'ifup'\n\t\t\t[ -n \"$tbl\" ] && [ -z \"${tbl##*$route_line$'\\n'*}\" ] && continue\n\t\t\t$IP route add table $id $route_line ||\n\t\t\t\tLOG debug \"Route '$route_line' already added to table $id\"\n\t\tfi\n\n\tdone\n}\n\nmwan3_delete_iface_route()\n{\n\tlocal id family\n\n\tconfig_get family \"$1\" family ipv4\n\tmwan3_get_iface_id id \"$1\"\n\n\tif [ -z \"$id\" ]; then\n\t\tLOG warn \"delete_iface_route: could not find table id for interface $1\"\n\t\treturn 0\n\tfi\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\t$IP4 route flush table \"$id\"\n\telif [ \"$family\" = \"ipv6\" ] && [ $NO_IPV6 -eq 0 ]; then\n\t\t$IP6 route flush table \"$id\"\n\tfi\n}\n\nmwan3_create_iface_rules()\n{\n\tlocal id family IP\n\n\tconfig_get family \"$1\" family ipv4\n\tmwan3_get_iface_id id \"$1\"\n\n\t[ -n \"$id\" ] || return 0\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIP=\"$IP4\"\n\telif [ \"$family\" = \"ipv6\" ] && [ $NO_IPV6 -eq 0 ]; then\n\t\tIP=\"$IP6\"\n\telse\n\t\treturn\n\tfi\n\n\tmwan3_delete_iface_rules \"$1\"\n\n\t$IP rule add pref $((id+1000)) iif \"$2\" lookup \"$id\"\n\t$IP rule add pref $((id+2000)) fwmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\" lookup \"$id\"\n\t$IP rule add pref $((id+3000)) fwmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\" unreachable\n}\n\nmwan3_delete_iface_rules()\n{\n\tlocal id family IP rule_id\n\n\tconfig_get family \"$1\" family ipv4\n\tmwan3_get_iface_id id \"$1\"\n\n\t[ -n \"$id\" ] || return 0\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIP=\"$IP4\"\n\telif [ \"$family\" = \"ipv6\" ] && [ $NO_IPV6 -eq 0 ]; then\n\t\tIP=\"$IP6\"\n\telse\n\t\treturn\n\tfi\n\n\tfor rule_id in $(ip rule list | awk -F : '$1 % 1000 == '$id' && $1 > 1000 && $1 < 4000 {print $1}'); do\n\t\t$IP rule del pref $rule_id\n\tdone\n}\n\nmwan3_delete_iface_ipset_entries()\n{\n\tlocal id setname entry\n\n\tmwan3_get_iface_id id \"$1\"\n\n\t[ -n \"$id\" ] || return 0\n\n\tfor setname in $(ipset -n list | grep ^mwan3_rule_); do\n\t\tfor entry in $(ipset list \"$setname\" | grep \"$(mwan3_id2mask id MMX_MASK | awk '{ printf \"0x%08x\", $1; }')\" | cut -d ' ' -f 1); do\n\t\t\t$IPS del \"$setname\" $entry ||\n\t\t\t\tLOG notice \"failed to delete $entry from $setname\"\n\t\tdone\n\tdone\n}\n\n\nmwan3_set_policy()\n{\n\tlocal id iface family metric probability weight device is_lowest is_offline IPT IPTR total_weight current update error\n\n\tis_lowest=0\n\tconfig_get iface \"$1\" interface\n\tconfig_get metric \"$1\" metric 1\n\tconfig_get weight \"$1\" weight 1\n\n\t[ -n \"$iface\" ] || return 0\n\tnetwork_get_device device \"$iface\"\n\t[ \"$metric\" -gt $DEFAULT_LOWEST_METRIC ] && LOG warn \"Member interface $iface has >$DEFAULT_LOWEST_METRIC metric. Not appending to policy\" && return 0\n\n\tmwan3_get_iface_id id \"$iface\"\n\n\t[ -n \"$id\" ] || return 0\n\n\t[ \"$(mwan3_get_iface_hotplug_state \"$iface\")\" = \"online\" ]\n\tis_offline=$?\n\n\tconfig_get family \"$iface\" family ipv4\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIPT=\"$IPT4\"\n\t\tIPTR=\"$IPT4R\"\n\telif [ \"$family\" = \"ipv6\" ]; then\n\t\tIPT=\"$IPT6\"\n\t\tIPTR=\"$IPT6R\"\n\tfi\n\tcurrent=\"$($IPT -S)\"$'\\n'\n\tupdate=\"*mangle\"\n\n\tif [ \"$family\" = \"ipv4\" ] && [ $is_offline -eq 0 ]; then\n\t\tif [ \"$metric\" -lt \"$lowest_metric_v4\" ]; then\n\t\t\tis_lowest=1\n\t\t\ttotal_weight_v4=$weight\n\t\t\tlowest_metric_v4=$metric\n\t\telif [ \"$metric\" -eq \"$lowest_metric_v4\" ]; then\n\t\t\ttotal_weight_v4=$((total_weight_v4+weight))\n\t\t\ttotal_weight=$total_weight_v4\n\t\telse\n\t\t\treturn\n\t\tfi\n\telif [ \"$family\" = \"ipv6\" ] && [ $NO_IPV6 -eq 0 ] && [ $is_offline -eq 0 ]; then\n\t\tif [ \"$metric\" -lt \"$lowest_metric_v6\" ]; then\n\t\t\tis_lowest=1\n\t\t\ttotal_weight_v6=$weight\n\t\t\tlowest_metric_v6=$metric\n\t\telif [ \"$metric\" -eq \"$lowest_metric_v6\" ]; then\n\t\t\ttotal_weight_v6=$((total_weight_v6+weight))\n\t\t\ttotal_weight=$total_weight_v6\n\t\telse\n\t\t\treturn\n\t\tfi\n\tfi\n\tif [ $is_lowest -eq 1 ]; then\n\t\tmwan3_push_update -F \"mwan3_policy_$policy\"\n\t\tmwan3_push_update -A \"mwan3_policy_$policy\" \\\n\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t  -m comment --comment \\\"$iface $weight $weight\\\" \\\n\t\t\t\t  -j MARK --set-xmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\"\n\telif [ $is_offline -eq 0 ]; then\n\t\tprobability=$((weight*1000/total_weight))\n\t\tif [ \"$probability\" -lt 10 ]; then\n\t\t\tprobability=\"0.00$probability\"\n\t\telif [ $probability -lt 100 ]; then\n\t\t\tprobability=\"0.0$probability\"\n\t\telif [ $probability -lt 1000 ]; then\n\t\t\tprobability=\"0.$probability\"\n\t\telse\n\t\t\tprobability=\"1\"\n\t\tfi\n\n\t\tmwan3_push_update -I \"mwan3_policy_$policy\" \\\n\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t  -m statistic \\\n\t\t\t\t  --mode random \\\n\t\t\t\t  --probability \"$probability\" \\\n\t\t\t\t  -m comment --comment \\\"$iface $weight $total_weight\\\" \\\n\t\t\t\t  -j MARK --set-xmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\"\n\telif [ -n \"$device\" ]; then\n\t\techo \"$current\" | grep -q \"^-A mwan3_policy_$policy.*--comment .* [0-9]* [0-9]*\" ||\n\t\t\tmwan3_push_update -I \"mwan3_policy_$policy\" \\\n\t\t\t\t\t  -o \"$device\" \\\n\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t  -m comment --comment \\\"out $iface $device\\\" \\\n\t\t\t\t\t  -j MARK --set-xmark $MMX_DEFAULT/$MMX_MASK\n\tfi\n\tmwan3_push_update COMMIT\n\tmwan3_push_update \"\"\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-set_policy-${1}.dump\"\n\terror=$(echo \"$update\" | $IPTR 2>&1) || LOG error \"set_policy ($1): $error\"\n}\n\nmwan3_create_policies_iptables()\n{\n\tlocal last_resort lowest_metric_v4 lowest_metric_v6 total_weight_v4 total_weight_v6 policy IPT current update error\n\n\tpolicy=\"$1\"\n\n\tconfig_get last_resort \"$1\" last_resort unreachable\n\n\tif [ \"$1\" != \"$(echo \"$1\" | cut -c1-15)\" ]; then\n\t\tLOG warn \"Policy $1 exceeds max of 15 chars. Not setting policy\" && return 0\n\tfi\n\n\tfor IPT in \"$IPT4\" \"$IPT6\"; do\n\t\t[ \"$IPT\" = \"$IPT6\" ] && [ $NO_IPV6 -ne 0 ] && continue\n\t\tcurrent=\"$($IPT -S)\"$'\\n'\n\t\tupdate=\"*mangle\"\n\t\tif [ -n \"${current##*-N mwan3_policy_$1$'\\n'*}\" ]; then\n\t\t\tmwan3_push_update -N \"mwan3_policy_$1\"\n\t\tfi\n\n\t\tmwan3_push_update -F \"mwan3_policy_$1\"\n\n\t\tcase \"$last_resort\" in\n\t\t\tblackhole)\n\t\t\t\tmwan3_push_update -A \"mwan3_policy_$1\" \\\n\t\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t\t  -m comment --comment \"blackhole\" \\\n\t\t\t\t\t\t  -j MARK --set-xmark $MMX_BLACKHOLE/$MMX_MASK\n\t\t\t\t;;\n\t\t\tdefault)\n\t\t\t\tmwan3_push_update -A \"mwan3_policy_$1\" \\\n\t\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t\t  -m comment --comment \"default\" \\\n\t\t\t\t\t\t  -j MARK --set-xmark $MMX_DEFAULT/$MMX_MASK\n\t\t\t\t;;\n\t\t\t*)\n\t\t\t\tmwan3_push_update -A \"mwan3_policy_$1\" \\\n\t\t\t\t\t\t  -m mark --mark 0x0/$MMX_MASK \\\n\t\t\t\t\t\t  -m comment --comment \"unreachable\" \\\n\t\t\t\t\t\t  -j MARK --set-xmark $MMX_UNREACHABLE/$MMX_MASK\n\t\t\t\t;;\n\t\tesac\n\t\tmwan3_push_update COMMIT\n\t\tmwan3_push_update \"\"\n\n\t\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-create_policies_iptables-${1}.dump\"\n\t\tif [ \"$IPT\" = \"$IPT4\" ]; then\n\t\t\terror=$(echo \"$update\" | $IPT4R 2>&1) || LOG error \"create_policies_iptables ($1): $error\"\n\t\telse\n\t\t\terror=$(echo \"$update\" | $IPT6R 2>&1) || LOG error \"create_policies_iptables ($1): $error\"\n\t\tfi\n\tdone\n\n\tlowest_metric_v4=$DEFAULT_LOWEST_METRIC\n\ttotal_weight_v4=0\n\n\tlowest_metric_v6=$DEFAULT_LOWEST_METRIC\n\ttotal_weight_v6=0\n\n\tconfig_list_foreach \"$1\" use_member mwan3_set_policy\n}\n\nmwan3_set_policies_iptables()\n{\n\tconfig_foreach mwan3_create_policies_iptables policy\n}\n\nmwan3_set_sticky_iptables()\n{\n\tlocal interface=\"${1}\"\n\tlocal rule=\"${2}\"\n\tlocal ipv=\"${3}\"\n\tlocal policy=\"${4}\"\n\n\tlocal id iface\n\tfor iface in $(echo \"$current\" | grep \"^-A $policy\" | cut -s -d'\"' -f2 | awk '{print $1}'); do\n\t\tif [ \"$iface\" = \"$interface\" ]; then\n\n\t\t\tmwan3_get_iface_id id \"$iface\"\n\n\t\t\t[ -n \"$id\" ] || return 0\n\t\t\tif [ -z \"${current##*-N mwan3_iface_in_${iface}$'\\n'*}\" ]; then\n\t\t\t\tmwan3_push_update -I \"mwan3_rule_$rule\" \\\n\t\t\t\t\t\t  -m mark --mark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\" \\\n\t\t\t\t\t\t  -m set ! --match-set \"mwan3_rule_${ipv}_${rule}\" src,src \\\n\t\t\t\t\t\t  -j MARK --set-xmark \"0x0/$MMX_MASK\"\n\t\t\t\tmwan3_push_update -I \"mwan3_rule_$rule\" \\\n\t\t\t\t\t\t  -m mark --mark \"0/$MMX_MASK\" \\\n\t\t\t\t\t\t  -j MARK --set-xmark \"$(mwan3_id2mask id MMX_MASK)/$MMX_MASK\"\n\t\t\tfi\n\t\tfi\n\tdone\n}\n\nmwan3_set_sticky_ipset()\n{\n\tlocal rule=\"$1\"\n\tlocal mmx=\"$2\"\n\tlocal timeout=\"$3\"\n\n\tlocal error\n\tlocal update=\"\"\n\n\tmwan3_push_update -! create \"mwan3_rule_ipv4_$rule\" \\\n\t\thash:ip,mark markmask \"$mmx\" \\\n\t\ttimeout \"$timeout\"\n\n\t[ $NO_IPV6 -eq 0 ] &&\n\t\tmwan3_push_update -! create \"mwan3_rule_ipv6_$rule\" \\\n\t\t\thash:ip,mark markmask \"$mmx\" \\\n\t\t\ttimeout \"$timeout\" family inet6\n\n\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_sticky_ipset-${rule}.dump\"\n\terror=$(echo \"$update\" | $IPS restore 2>&1) || LOG error \"set_sticky_ipset (${rule}): $error\"\n}\n\nmwan3_set_user_iptables_rule()\n{\n\tlocal ipset family proto policy src_ip src_port src_iface src_dev\n\tlocal sticky dest_ip dest_port use_policy timeout policy\n\tlocal global_logging rule_logging loglevel rule_policy rule ipv\n\n\trule=\"$1\"\n\tipv=\"$2\"\n\trule_policy=0\n\tconfig_get sticky \"$1\" sticky 0\n\tconfig_get timeout \"$1\" timeout 600\n\tconfig_get ipset \"$1\" ipset\n\tconfig_get proto \"$1\" proto all\n\tconfig_get src_ip \"$1\" src_ip\n\tconfig_get src_iface \"$1\" src_iface\n\tconfig_get src_port \"$1\" src_port\n\tconfig_get dest_ip \"$1\" dest_ip\n\tconfig_get dest_port \"$1\" dest_port\n\tconfig_get use_policy \"$1\" use_policy\n\tconfig_get family \"$1\" family any\n\tconfig_get rule_logging \"$1\" logging 0\n\tconfig_get global_logging globals logging 0\n\tconfig_get loglevel globals loglevel notice\n\n\t[ \"$ipv\" = \"ipv6\" ] && [ $NO_IPV6 -ne 0 ] && return\n\t[ \"$family\" = \"ipv4\" ] && [ \"$ipv\" = \"ipv6\" ] && return\n\t[ \"$family\" = \"ipv6\" ] && [ \"$ipv\" = \"ipv4\" ] && return\n\n\tfor ipaddr in \"$src_ip\" \"$dest_ip\"; do\n\t\tif [ -n \"$ipaddr\" ] && { { [ \"$ipv\" = \"ipv4\" ] && echo \"$ipaddr\" | grep -qE \"$IPv6_REGEX\"; } ||\n\t\t\t\t\t\t { [ \"$ipv\" = \"ipv6\" ] && echo \"$ipaddr\" | grep -qE $IPv4_REGEX; } }; then\n\t\t\tLOG warn \"invalid $ipv address $ipaddr specified for rule $rule\"\n\t\t\treturn\n\t\tfi\n\tdone\n\n\tif [ -n \"$src_iface\" ]; then\n\t\tnetwork_get_device src_dev \"$src_iface\"\n\t\tif [ -z \"$src_dev\" ]; then\n\t\t\tLOG notice \"could not find device corresponding to src_iface $src_iface for rule $1\"\n\t\t\treturn\n\t\tfi\n\tfi\n\n\t[ -z \"$dest_ip\" ] && unset dest_ip\n\t[ -z \"$src_ip\" ] && unset src_ip\n\t[ -z \"$ipset\" ] && unset ipset\n\t[ -z \"$src_port\" ] && unset src_port\n\t[ -z \"$dest_port\" ] && unset dest_port\n\tif [ \"$proto\" != 'tcp' ] && [ \"$proto\" != 'udp' ]; then\n\t\t[ -n \"$src_port\" ] && {\n\t\t\tLOG warn \"src_port set to '$src_port' but proto set to '$proto' not tcp or udp. src_port will be ignored\"\n\t\t}\n\n\t\t[ -n \"$dest_port\" ] && {\n\t\t\tLOG warn \"dest_port set to '$dest_port' but proto set to '$proto' not tcp or udp. dest_port will be ignored\"\n\t\t}\n\t\tunset src_port\n\t\tunset dest_port\n\tfi\n\n\tif [ \"$1\" != \"$(echo \"$1\" | cut -c1-15)\" ]; then\n\t\tLOG warn \"Rule $1 exceeds max of 15 chars. Not setting rule\" && return 0\n\tfi\n\n\tif [ -n \"$ipset\" ]; then\n\t\tipset=\"-m set --match-set $ipset dst\"\n\tfi\n\n\tif [ -z \"$use_policy\" ]; then\n\t\treturn\n\tfi\n\n\tif [ \"$use_policy\" = \"default\" ]; then\n\t\tpolicy=\"MARK --set-xmark $MMX_DEFAULT/$MMX_MASK\"\n\telif [ \"$use_policy\" = \"unreachable\" ]; then\n\t\tpolicy=\"MARK --set-xmark $MMX_UNREACHABLE/$MMX_MASK\"\n\telif [ \"$use_policy\" = \"blackhole\" ]; then\n\t\tpolicy=\"MARK --set-xmark $MMX_BLACKHOLE/$MMX_MASK\"\n\telse\n\t\trule_policy=1\n\t\tpolicy=\"mwan3_policy_$use_policy\"\n\t\tif [ \"$sticky\" -eq 1 ]; then\n\t\t\tmwan3_set_sticky_ipset \"$rule\" \"$MMX_MASK\" \"$timeout\"\n\t\tfi\n\tfi\n\n\tif [ $rule_policy -eq 1 ] && [ -n \"${current##*-N $policy$'\\n'*}\" ]; then\n\t\tmwan3_push_update -N \"$policy\"\n\tfi\n\n\tif [ $rule_policy -eq 1 ] && [ \"$sticky\" -eq 1 ]; then\n\t\tif [ -n \"${current##*-N mwan3_rule_$1$'\\n'*}\" ]; then\n\t\t\tmwan3_push_update -N \"mwan3_rule_$1\"\n\t\tfi\n\n\t\tmwan3_push_update -F \"mwan3_rule_$1\"\n\t\tconfig_foreach mwan3_set_sticky_iptables interface \"$rule\" \"$ipv\" \"$policy\"\n\n\n\t\tmwan3_push_update -A \"mwan3_rule_$1\" \\\n\t\t\t\t  -m mark --mark 0/$MMX_MASK \\\n\t\t\t\t  -j \"$policy\"\n\t\tmwan3_push_update -A \"mwan3_rule_$1\" \\\n\t\t\t\t  -m mark ! --mark 0xfc00/0xfc00 \\\n\t\t\t\t  -j SET --del-set \"mwan3_rule_${ipv}_${rule}\" src,src\n\t\tmwan3_push_update -A \"mwan3_rule_$1\" \\\n\t\t\t\t  -m mark ! --mark 0xfc00/0xfc00 \\\n\t\t\t\t  -j SET --add-set \"mwan3_rule_${ipv}_${rule}\" src,src\n\t\tpolicy=\"mwan3_rule_$1\"\n\tfi\n\tif [ \"$global_logging\" = \"1\" ] && [ \"$rule_logging\" = \"1\" ]; then\n\t\tmwan3_push_update -A mwan3_rules \\\n\t\t\t\t  -p \"$proto\" \\\n\t\t\t\t  ${src_ip:+-s} $src_ip \\\n\t\t\t\t  ${src_dev:+-i} $src_dev \\\n\t\t\t\t  ${dest_ip:+-d} $dest_ip \\\n\t\t\t\t  $ipset \\\n\t\t\t\t  ${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \\\n\t\t\t\t  ${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \\\n\t\t\t\t  -m mark --mark 0/$MMX_MASK \\\n\t\t\t\t  -m comment --comment \"$1\" \\\n\t\t\t\t  -j LOG --log-level \"$loglevel\" --log-prefix \"MWAN3($1)\"\n\tfi\n\n\tmwan3_push_update -A mwan3_rules \\\n\t\t\t  -p \"$proto\" \\\n\t\t\t  ${src_ip:+-s} $src_ip \\\n\t\t\t  ${src_dev:+-i} $src_dev \\\n\t\t\t  ${dest_ip:+-d} $dest_ip \\\n\t\t\t  $ipset \\\n\t\t\t  ${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \\\n\t\t\t  ${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \\\n\t\t\t  -m mark --mark 0/$MMX_MASK \\\n\t\t\t  -j $policy\n\n}\n\nmwan3_set_user_iface_rules()\n{\n\tlocal current iface update family error device is_src_iface\n\tiface=$1\n\tdevice=$2\n\n\tif [ -z \"$device\" ]; then\n\t\tLOG notice \"set_user_iface_rules: could not find device corresponding to iface $iface\"\n\t\treturn\n\tfi\n\n\tconfig_get family \"$iface\" family ipv4\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIPT=\"$IPT4\"\n\t\tIPTR=\"$IPT4R\"\n\telif [ \"$family\" = \"ipv6\" ]; then\n\t\tIPT=\"$IPT6\"\n\t\tIPTR=\"$IPT6R\"\n\tfi\n\t$IPT -S | grep -q \"^-A mwan3_rules.*-i $device\" && return\n\n\tis_src_iface=0\n\n\tiface_rule()\n\t{\n\t\tlocal src_iface\n\t\tconfig_get src_iface \"$1\" src_iface\n\t\t[ \"$src_iface\" = \"$iface\" ] && is_src_iface=1\n\t}\n\tconfig_foreach iface_rule rule\n\t[ $is_src_iface -eq 1 ] && mwan3_set_user_rules\n}\n\nmwan3_set_user_rules()\n{\n\tlocal IPT IPTR ipv\n\tlocal current update error\n\n\tfor ipv in ipv4 ipv6; do\n\t\tif [ \"$ipv\" = \"ipv4\" ]; then\n\t\t\tIPT=\"$IPT4\"\n\t\t\tIPTR=\"$IPT4R\"\n\t\telif [ \"$ipv\" = \"ipv6\" ]; then\n\t\t\tIPT=\"$IPT6\"\n\t\t\tIPTR=\"$IPT6R\"\n\t\tfi\n\t\t[ \"$ipv\" = \"ipv6\" ] && [ $NO_IPV6 -ne 0 ] && continue\n\t\tupdate=\"*mangle\"\n\t\tcurrent=\"$($IPT -S)\"$'\\n'\n\n\n\t\tif [ -n \"${current##*-N mwan3_rules*}\" ]; then\n\t\t\tmwan3_push_update -N \"mwan3_rules\"\n\t\tfi\n\n\t\tmwan3_push_update -F mwan3_rules\n\n\t\tconfig_foreach mwan3_set_user_iptables_rule rule \"$ipv\"\n\n\t\tmwan3_push_update COMMIT\n\t\tmwan3_push_update \"\"\n\n\t\techo \"$update\" > \"${MWAN3_STATUS_IPTABLES_LOG_DIR}/iptables-set_user_rules-${ipv}.dump\"\n\t\terror=$(echo \"$update\" | $IPTR 2>&1) || LOG error \"set_user_rules (${ipv}): $error\"\n\tdone\n\n\n}\n\nmwan3_interface_hotplug_shutdown()\n{\n\tlocal interface status device ifdown\n\tinterface=\"$1\"\n\tifdown=\"$2\"\n\t[ -f $MWAN3TRACK_STATUS_DIR/$interface/STATUS ] && {\n\t\treadfile status $MWAN3TRACK_STATUS_DIR/$interface/STATUS\n\t}\n\n\t[ \"$status\" != \"online\" ] && [ \"$ifdown\" != 1 ] && return\n\n\tif [ \"$ifdown\" = 1 ]; then\n\t\tenv -i ACTION=ifdown \\\n\t\t\tINTERFACE=$interface \\\n\t\t\tDEVICE=$device \\\n\t\t\tsh /etc/hotplug.d/iface/15-mwan3\n\telse\n\t\t[ \"$status\" = \"online\" ] && {\n\t\t\tenv -i MWAN3_SHUTDOWN=\"1\" \\\n\t\t\t\tACTION=\"disconnected\" \\\n\t\t\t\tINTERFACE=\"$interface\" \\\n\t\t\t\tDEVICE=\"$device\" /sbin/hotplug-call iface\n\t\t}\n\tfi\n\n}\n\nmwan3_interface_shutdown()\n{\n\tmwan3_interface_hotplug_shutdown $1\n\tmwan3_track_clean $1\n}\n\nmwan3_ifup()\n{\n\tlocal interface=$1\n\tlocal caller=$2\n\n\tlocal up l3_device status true_iface\n\n\tif [ \"${caller}\" = \"cmd\" ]; then\n\t\t# It is not necessary to obtain a lock here, because it is obtained in the hotplug\n\t\t# script, but we still want to do the check to print a useful error message\n\t\t/etc/init.d/mwan3 running || {\n\t\t\techo 'The service mwan3 is global disabled.'\n\t\t\techo 'Please execute \"/etc/init.d/mwan3 start\" first.'\n\t\t\texit 1\n\t\t}\n\t\tconfig_load mwan3\n\tfi\n\tmwan3_get_true_iface true_iface $interface\n\tstatus=$(ubus -S call network.interface.$true_iface status)\n\n\t[ -n \"$status\" ] && {\n\t\tjson_load \"$status\"\n\t\tjson_get_vars up l3_device\n\t}\n\thotplug_startup()\n\t{\n\t\tenv -i MWAN3_STARTUP=$caller ACTION=ifup \\\n\t\t    INTERFACE=$interface DEVICE=$l3_device \\\n\t\t    sh /etc/hotplug.d/iface/15-mwan3\n\t}\n\n\tif [ \"$up\" != \"1\" ] || [ -z \"$l3_device\" ]; then\n\t\treturn\n\tfi\n\n\tif [ \"${caller}\" = \"init\" ]; then\n\t\thotplug_startup &\n\t\thotplug_pids=\"$hotplug_pids $!\"\n\telse\n\t\thotplug_startup\n\tfi\n\n}\n\nmwan3_set_iface_hotplug_state() {\n\tlocal iface=$1\n\tlocal state=$2\n\n\techo \"$state\" > \"$MWAN3_STATUS_DIR/iface_state/$iface\"\n}\n\nmwan3_get_iface_hotplug_state() {\n\tlocal iface=$1\n\tlocal state=offline\n\treadfile state \"$MWAN3_STATUS_DIR/iface_state/$iface\"\n\techo \"$state\"\n}\n\nmwan3_report_iface_status()\n{\n\tlocal device result tracking IP IPT\n\tlocal status online uptime result\n\n\tmwan3_get_iface_id id \"$1\"\n\tnetwork_get_device device \"$1\"\n\tconfig_get_bool enabled \"$1\" enabled 0\n\tconfig_get family \"$1\" family ipv4\n\n\tif [ \"$family\" = \"ipv4\" ]; then\n\t\tIP=\"$IP4\"\n\t\tIPT=\"$IPT4\"\n\tfi\n\n\tif [ \"$family\" = \"ipv6\" ]; then\n\t\tIP=\"$IP6\"\n\t\tIPT=\"$IPT6\"\n\tfi\n\n\tif [ -f \"$MWAN3TRACK_STATUS_DIR/${1}/STATUS\" ]; then\n\t\treadfile status \"$MWAN3TRACK_STATUS_DIR/${1}/STATUS\"\n\telse\n\t\tstatus=\"unknown\"\n\tfi\n\n\tif [ \"$status\" = \"online\" ]; then\n\t\tget_online_time online \"$1\"\n\t\tnetwork_get_uptime uptime \"$1\"\n\t\tonline=\"$(printf '%02dh:%02dm:%02ds\\n' $((online/3600)) $((online%3600/60)) $((online%60)))\"\n\t\tuptime=\"$(printf '%02dh:%02dm:%02ds\\n' $((uptime/3600)) $((uptime%3600/60)) $((uptime%60)))\"\n\t\tresult=\"$(mwan3_get_iface_hotplug_state $1) $online, uptime $uptime\"\n\telse\n\t\tresult=0\n\t\t[ -n \"$($IP rule | awk '$1 == \"'$((id+1000)):'\"')\" ] ||\n\t\t\tresult=$((result+1))\n\t\t[ -n \"$($IP rule | awk '$1 == \"'$((id+2000)):'\"')\" ] ||\n\t\t\tresult=$((result+2))\n\t\t[ -n \"$($IP rule | awk '$1 == \"'$((id+3000)):'\"')\" ] ||\n\t\t\tresult=$((result+4))\n\t\t[ -n \"$($IPT -S mwan3_iface_in_$1 2> /dev/null)\" ] ||\n\t\t\tresult=$((result+8))\n\t\t[ -n \"$($IP route list table $id default dev $device 2> /dev/null)\" ] ||\n\t\t\tresult=$((result+16))\n\t\t[ \"$result\" = \"0\" ] && result=\"\"\n\tfi\n\n\tmwan3_get_mwan3track_status tracking $1\n\tif [ -n \"$result\" ]; then\n\t\techo \" interface $1 is $status and tracking is $tracking ($result)\"\n\telse\n\t\techo \" interface $1 is $status and tracking is $tracking\"\n\tfi\n}\n\nmwan3_report_policies()\n{\n\tlocal ipt=\"$1\"\n\tlocal policy=\"$2\"\n\n\tlocal percent total_weight weight iface\n\n\ttotal_weight=$($ipt -S \"$policy\" | grep -v '.*--comment \"out .*\" .*$' | cut -s -d'\"' -f2 | head -1 | awk '{print $3}')\n\n\tif [ -n \"${total_weight##*[!0-9]*}\" ]; then\n\t\tfor iface in $($ipt -S \"$policy\" | grep -v '.*--comment \"out .*\" .*$' | cut -s -d'\"' -f2 | awk '{print $1}'); do\n\t\t\tweight=$($ipt -S \"$policy\" | grep -v '.*--comment \"out .*\" .*$' | cut -s -d'\"' -f2 | awk '$1 == \"'$iface'\"' | awk '{print $2}')\n\t\t\tpercent=$((weight*100/total_weight))\n\t\t\techo \" $iface ($percent%)\"\n\t\tdone\n\telse\n\t\techo \" $($ipt -S \"$policy\" | grep -v '.*--comment \"out .*\" .*$' | sed '/.*--comment \\([^ ]*\\) .*$/!d;s//\\1/;q')\"\n\tfi\n}\n\nmwan3_report_policies_v4()\n{\n\tlocal policy\n\n\tfor policy in $($IPT4 -S | awk '{print $2}' | grep mwan3_policy_ | sort -u); do\n\t\techo \"$policy:\" | sed 's/mwan3_policy_//'\n\t\tmwan3_report_policies \"$IPT4\" \"$policy\"\n\tdone\n}\n\nmwan3_report_policies_v6()\n{\n\tlocal policy\n\n\tfor policy in $($IPT6 -S | awk '{print $2}' | grep mwan3_policy_ | sort -u); do\n\t\techo \"$policy:\" | sed 's/mwan3_policy_//'\n\t\tmwan3_report_policies \"$IPT6\" \"$policy\"\n\tdone\n}\n\nmwan3_report_connected_v4()\n{\n\tif [ -n \"$($IPT4 -S mwan3_connected_ipv4 2> /dev/null)\" ]; then\n\t\t$IPS -o save list mwan3_connected_ipv4 | grep add | cut -d \" \" -f 3\n\tfi\n}\n\nmwan3_report_connected_v6()\n{\n\tif [ -n \"$($IPT6 -S mwan3_connected_ipv6 2> /dev/null)\" ]; then\n\t\t$IPS -o save list mwan3_connected_ipv6 | grep add | cut -d \" \" -f 3\n\tfi\n}\n\nmwan3_report_rules_v4()\n{\n\tif [ -n \"$($IPT4 -S mwan3_rules 2> /dev/null)\" ]; then\n\t\t$IPT4 -L mwan3_rules -n -v 2> /dev/null | tail -n+3 | sed 's/mark.*//' | sed 's/mwan3_policy_/- /' | sed 's/mwan3_rule_/S /'\n\tfi\n}\n\nmwan3_report_rules_v6()\n{\n\tif [ -n \"$($IPT6 -S mwan3_rules 2> /dev/null)\" ]; then\n\t\t$IPT6 -L mwan3_rules -n -v 2> /dev/null | tail -n+3 | sed 's/mark.*//' | sed 's/mwan3_policy_/- /' | sed 's/mwan3_rule_/S /'\n\tfi\n}\n\nmwan3_flush_conntrack()\n{\n\tlocal interface=\"$1\"\n\tlocal action=\"$2\"\n\n\thandle_flush() {\n\t\tlocal flush_conntrack=\"$1\"\n\t\tlocal action=\"$2\"\n\n\t\tif [ \"$action\" = \"$flush_conntrack\" ]; then\n\t\t\techo f > ${CONNTRACK_FILE}\n\t\t\tLOG info \"Connection tracking flushed for interface '$interface' on action '$action'\"\n\t\tfi\n\t}\n\n\tif [ -e \"$CONNTRACK_FILE\" ]; then\n\t\tconfig_list_foreach \"$interface\" flush_conntrack handle_flush \"$action\"\n\tfi\n}\n\nmwan3_track_clean()\n{\n\trm -rf \"${MWAN3_STATUS_DIR:?}/${1}\" &> /dev/null\n\trmdir --ignore-fail-on-non-empty \"$MWAN3_STATUS_DIR\"\n}\n"
+        }
+      ]
+    },
+    {
+      "name": "rpcd",
+      "version": "2026.07.19~e37ed9d8-r1",
+      "artifactSha256": "bb4868b382897907c6a1554591b469ab1ef508e6585f5f49a45bccfc5fa2cd13",
+      "files": [
+        {
+          "path": "/etc/init.d/rpcd",
+          "mode": 493,
+          "bytes": 393,
+          "sha256": "2a71c360ab2c42cb8e0dd99dd779b72c171a708d943da529f2d1d2a411d093e3",
+          "body": "#!/bin/sh /etc/rc.common\n\nSTART=12\n\nUSE_PROCD=1\nNAME=rpcd\nPROG=/sbin/rpcd\n\nstart_service() {\n\tlocal socket=$(uci -q get rpcd.@rpcd[0].socket)\n\tlocal timeout=$(uci -q get rpcd.@rpcd[0].timeout)\n\n\tprocd_open_instance\n\tprocd_set_param command \"$PROG\" ${socket:+-s \"$socket\"} ${timeout:+-t \"$timeout\"}\n\tprocd_set_param respawn\n\tprocd_close_instance\n}\n\nreload_service() {\n\tprocd_send_signal rpcd\n}\n"
+        }
+      ]
+    },
+    {
+      "name": "rpcd-mod-ucode",
+      "version": "2026.07.19~e37ed9d8-r1",
+      "artifactSha256": "fa3f1d71146dc7d9ebcc724464602c2cb7a25e75687d772f683e20e670303c1d",
+      "files": []
+    },
+    {
+      "name": "xtables-nft",
+      "version": "1.8.10-r3",
+      "artifactSha256": "3647a8045919309f6a67b99c2a0d08a166c2c190f6571f5f238a3e447eabd784",
+      "files": []
+    }
+  ]
+}

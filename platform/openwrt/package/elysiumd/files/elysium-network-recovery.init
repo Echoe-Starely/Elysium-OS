@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+
+START=15
+STOP=85
+PROG=/usr/sbin/elysium-networkd
+
+start() {
+	"$PROG" --recover
+}

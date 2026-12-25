@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+
+START=20
+STOP=09
+
+start() {
+	/usr/sbin/elysiumd --restore-native-network-services > /tmp/elysium-native-network.log 2>&1 ||
+		logger -t elysium-network 'Native network service startup settings could not be restored.'
+}

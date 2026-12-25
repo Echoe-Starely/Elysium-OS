@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "elysium.system",
+  "name": "Elysium 系统服务",
+  "version": "0.1.0",
+  "package": "elysiumd",
+  "runtime": "systemService",
+  "services": ["elysiumd", "elysium-networkd"],
+  "requestedCapabilities": ["system.read", "network.read", "network.write"]
+}

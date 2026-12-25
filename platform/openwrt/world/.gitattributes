@@ -1,0 +1,5 @@
+# Core build inputs are checked by SHA-256 and contain unified diff context.
+mihomo-provider-refresh.patch -text -whitespace
+mihomo-required-front.patch -text -whitespace
+mihomo-socks5-preconnect.patch -text -whitespace
+mihomo-udp-egress.patch -text -whitespace

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows-x86_64",
+  "version": "11.1.0",
+  "build": "v11.1.0-12130-ge470268ff4",
+  "installer": {
+    "filename": "qemu-w64-setup-20260811.exe",
+    "source": "https://qemu.weilnetz.de/w64/qemu-w64-setup-20260811.exe",
+    "sha512": "5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543",
+    "provenance": "Windows build provider linked from the official QEMU download page; not built by OpenWrt."
+  },
+  "requiredFiles": [
+    "qemu-system-x86_64.exe",
+    "qemu-img.exe",
+    "share/edk2-x86_64-code.fd"
+  ]
+}

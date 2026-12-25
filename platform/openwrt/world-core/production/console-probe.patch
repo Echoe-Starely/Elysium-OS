@@ -1,0 +1,358 @@
+diff --git a/apps/console/public/yaml-LICENSE.txt b/apps/console/public/yaml-LICENSE.txt
+new file mode 100644
+index 0000000..e060aaa
+--- /dev/null
++++ b/apps/console/public/yaml-LICENSE.txt
+@@ -0,0 +1,13 @@
++Copyright Eemeli Aro <eemeli@gmail.com>
++
++Permission to use, copy, modify, and/or distribute this software for any purpose
++with or without fee is hereby granted, provided that the above copyright notice
++and this permission notice appear in all copies.
++
++THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
++REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
++FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
++INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
++OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
++TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
++THIS SOFTWARE.
+diff --git a/apps/console/src/components/WorldDesktopFronts.vue b/apps/console/src/components/WorldDesktopFronts.vue
+new file mode 100644
+index 0000000..8a24331
+--- /dev/null
++++ b/apps/console/src/components/WorldDesktopFronts.vue
+@@ -0,0 +1,67 @@
++<script setup lang="ts">
++import { computed, ref } from "vue";
++import type { WorldNativeGroup, WorldNativeTarget } from "@elysium/os-contracts";
++import ActionButton from "./ActionButton.vue";
++import OsSelect from "./OsSelect.vue";
++import { desktopAddress, desktopDraft } from "../services/worldDesktopFronts";
++
++const props = defineProps<{ draft: string; groups: WorldNativeGroup[]; writable: boolean }>();
++const emit = defineEmits<{ change: [draft: string]; open: [] }>();
++const opened = ref(false), client = ref(""), selected = ref("");
++const parsed = computed(() => opened.value ? desktopDraft(props.draft) : undefined);
++const candidates = computed(() => {
++  const result = new Map<string, NonNullable<WorldNativeTarget["desktopFront"]>>();
++  for (const group of props.groups) for (const node of group.all) {
++    if (node.desktopFront && node.supported !== false) result.set(node.name, node.desktopFront);
++  }
++  return result;
++});
++const options = computed(() => [...candidates.value.keys()].map(name => ({ value: name, label: name })));
++const address = computed(() => desktopAddress(client.value));
++const target = computed(() => candidates.value.get(selected.value));
++function endpoint(host: string, port: number) {
++  return host.includes(":") ? "[" + host + "]:" + port : host + ":" + port;
++}
++function add() {
++  const node = selected.value, front = candidates.value.get(node), value = parsed.value;
++  if (!props.writable || !value || !address.value || !front) return;
++  const index = value.rows.findIndex(row => desktopAddress(row.client) === address.value && row.node === node);
++  const { server, port, type } = front;
++  const binding = front.address ? { address: front.address } : front.alias ? { alias: front.alias } : {};
++  emit("change", value.update(index, { client: address.value, node, server, port, type, ...binding }));
++}
++function remove(index: number) {
++  if (props.writable && parsed.value) emit("change", parsed.value.update(index));
++}
++function toggle(event: Event) {
++  opened.value = (event.currentTarget as HTMLDetailsElement).open;
++  if (opened.value) emit("open");
++}
++</script>
++<template>
++  <details class="world-subscription-label" @toggle="toggle">
++    <summary>桌面代理节点直连</summary>
++    <template v-if="opened">
++      <p class="world-editor-status">允许指定电脑上的 Clash Verge 等客户端直接连接选中的前置节点。保存配置后生效。</p>
++      <p v-if="!parsed" class="world-editor-status">请先检查 YAML 及桌面代理节点列表。</p>
++      <template v-else>
++        <ul v-if="parsed.rows.length" class="world-desktop-bindings">
++          <li v-for="(row, index) in parsed.rows" :key="index">
++            {{ row.client }} · {{ row.node }}
++            <span v-if="row.address && row.port"> · 固定入口 {{ endpoint(row.address, row.port) }}</span>
++            <span v-else-if="row.alias && row.port"> · 入口别名 {{ endpoint(row.alias, row.port) }}</span>
++            <ActionButton :disabled="!writable" :action="() => remove(index)" :aria-label="'移除 ' + row.client + ' ' + row.node">移除</ActionButton>
++          </li>
++        </ul>
++        <label>电脑的局域网 IP<input v-model.trim="client" type="text" autocomplete="off" spellcheck="false" placeholder="例如 192.168.1.20" :disabled="!writable"></label>
++        <p v-if="client && !address" class="world-editor-status">请输入一个完整的 IPv4 或 IPv6 地址。</p>
++        <OsSelect v-model="selected" label="直连的前置节点" :options="options" :disabled="!writable || !options.length" />
++        <p v-if="target?.address" class="world-editor-status">保存后允许这台电脑直连固定入口 {{ endpoint(target.address, target.port) }}。入口变化时需重新确认。</p>
++        <p v-else-if="target?.alias" class="world-editor-status">保存后将核对入口别名 {{ endpoint(target.alias, target.port) }}。仅在它指向唯一公网 IP 时允许这台电脑直连该地址。</p>
++        <p v-else-if="target" class="world-editor-status">将按这台电脑的 DNS 记录匹配 {{ endpoint(target.server, target.port) }}。</p>
++        <p v-if="!options.length" class="world-editor-status">当前配置运行并加载节点后，可选择支持的前置。</p>
++        <ActionButton :disabled="!writable || !address || !candidates.has(selected)" :action="add">加入配置草稿</ActionButton>
++      </template>
++    </template>
++  </details>
++</template>
+diff --git a/apps/console/src/components/WorldGroupCard.vue b/apps/console/src/components/WorldGroupCard.vue
+index 850b6d3..80c0832 100644
+--- a/apps/console/src/components/WorldGroupCard.vue
++++ b/apps/console/src/components/WorldGroupCard.vue
+@@ -39,7 +39,7 @@ const activeTargets = ref(new Set<string>());
+ const completed = ref(0);
+ const total = ref(0);
+ const message = ref("");
+-const probeHelp = "测量到 gstatic 的 HTTPS 小请求延迟。历史结果来自之前的线路或未记录线路的测量。";
++const probeHelp = "重新测量到 gstatic 的首次请求及同一连接上的第二次请求。";
+ let probe: AbortController | undefined;
+ let disposed = false;
+ let motion: ReturnType<typeof animateElement> | undefined;
+@@ -136,7 +136,7 @@ function latency(member: WorldNativeTarget) {
+   const last = results.value.get(member.name);
+   if (last) {
+     const { sample, context } = last;
+-    const label = sample.status === "ok" ? sample.delay + " ms"
++    const label = sample.status === "ok" ? "首次 " + sample.delay + " ms"
+       : { timeout: "超时", failed: "失败", unavailable: "不可测" }[sample.status];
+     return context === props.probeContext ? label : "历史 " + label;
+   }
+@@ -144,6 +144,18 @@ function latency(member: WorldNativeTarget) {
+   if (member.status === "failed") return "历史失败";
+   return "";
+ }
++function reuseLabel(member: WorldNativeTarget) {
++  const sample = results.value.get(member.name)?.sample;
++  if (sample?.status !== "ok" || measuring.value.has(member.name)) return "";
++  return sample.reusedDelay ? "复用 " + sample.reusedDelay + " ms" : "复用未测得";
++}
++function measuredRoute(member: WorldNativeTarget) {
++  const sample = results.value.get(member.name)?.sample;
++  if (!sample || measuring.value.has(member.name)) return "";
++  if (!sample.hops?.length) return "测量线路未记录";
++  if (sample.hops.length === 2) return "前置 " + sample.hops[0] + " → 落地 " + sample.hops[1];
++  return sample.hops[0] === "DIRECT" ? "直连" : "单前置 " + sample.hops[0];
++}
+ const eligible = computed(() => props.group.all.filter(member => member.status !== "unavailable"));
+ async function measure(members: WorldNativeTarget[]) {
+   if (!props.writable || props.probesPaused || !props.token || measuring.value.size || !members.length) return;
+@@ -213,6 +225,7 @@ async function measure(members: WorldNativeTarget[]) {
+       <div v-if="renderMembers" ref="memberList" class="world-group-members-list">
+         <div class="world-native-members" role="group" tabindex="0" :aria-label="group.name + '成员'">
+           <div v-for="member in group.all" :key="member.name" class="world-native-member" :data-selected="member.name === group.now"
++            :data-has-sample="!!results.get(member.name) || undefined"
+             :data-pending="pendingSelection === member.name || undefined" :title="[member.name, member.type, capabilityReason(member)].filter(Boolean).join(' · ')">
+             <ActionButton plain class="world-member-select" :aria-pressed="member.name === group.now" :aria-busy="pendingSelection === member.name"
+               :disabled="!writable || !!pendingSelection || group.type !== 'Selector' || member.supported === false" :action="() => select(group.name, member.name)">
+@@ -221,11 +234,12 @@ async function measure(members: WorldNativeTarget[]) {
+               <small v-else-if="capabilityReason(member)" class="world-member-note">{{ capabilityReason(member) }}</small>
+               <small v-else>{{ member.type || '节点' }}{{ member.udp ? ' / UDP' : '' }}</small>
+             </ActionButton>
+-            <ActionButton v-if="!capabilityReason(member) && pendingSelection !== member.name" plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), probeHelp].filter(Boolean).join('。')" :title="probeHelp"
++            <ActionButton v-if="!capabilityReason(member) && pendingSelection !== member.name" plain class="world-node-delay" :aria-label="'测试延迟 ' + member.name" :aria-description="[latency(member), reuseLabel(member), measuredRoute(member), probeHelp].filter(Boolean).join('。')" :title="probeHelp"
+               :disabled="!writable || probesPaused || !!measuring.size || member.status === 'unavailable'" :action="() => measure([member])">
+-              <span v-if="latency(member)">{{ latency(member) }}</span>
++              <template v-if="latency(member)"><span>{{ latency(member) }}</span><span v-if="reuseLabel(member)">{{ reuseLabel(member) }}</span></template>
+               <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M1 11h4l3-8 4 15 3-8h4"/></svg>
+             </ActionButton>
++            <small v-if="measuredRoute(member)" class="world-measured-route">{{ measuredRoute(member) }}</small>
+           </div>
+         </div>
+       </div>
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+index 07ae5b9..2eddd44 100644
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -1,5 +1,5 @@
+ <script setup lang="ts">
+-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
++import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+ import type {
+   AuthSession, WorldAction, WorldConfigSource, WorldDashboard, WorldLogs, WorldProfile,
+   WorldProxyMode, WorldStatus, WorldTask, WorldYamlDiagnostic, WorldYamlValidation,
+@@ -38,6 +38,13 @@ const modes: { value: WorldProxyMode; label: string }[] = [
+ ];
+ const preconnectOptions = [{ value: "off", label: "关闭" }, { value: "on", label: "开启" }];
+ const active = ref(readApplicationTab("world"));
++const WorldDesktopFronts = defineAsyncComponent(() => import("../components/WorldDesktopFronts.vue"));
++const desktopLoadError = ref("");
++async function loadDesktopFronts() {
++  desktopLoadError.value = "";
++  try { await refreshDashboard(); }
++  catch (cause) { desktopLoadError.value = worldErrorMessage(cause); }
++}
+ const status = ref<WorldStatus>();
+ const profiles = ref<WorldProfile[]>([]);
+ const dashboard = ref<WorldDashboard>();
+@@ -676,7 +683,7 @@ onBeforeUnmount(() => {
+             <OsSelect label="当前配置" :model-value="selectedProfile" :options="profileOptions"
+               :disabled="busy || !profiles.length || (running && !writable)" @update:model-value="selectProfile" />
+           </div>
+-          <small v-if="running && dashboard">手动测速使用发往 gstatic 的 HTTPS 小请求。每组分批测量，最多两组同时进行。“历史”表示之前线路的结果，或测量时未记录线路。</small>
++          <small v-if="running && dashboard">测速向 gstatic 发送两次 HTTPS 小请求。首次包含建连，复用在同一条连接上测量。“历史”保留之前线路的结果。</small>
+         </PageHeading>
+         <p v-if="feedback" class="world-feedback" role="status">{{ feedback }}</p>
+         <OsGlass v-if="!running || !dashboard" class="card world-empty-state">
+@@ -764,6 +771,10 @@ onBeforeUnmount(() => {
+                     <p v-else class="world-editor-status">可在配置顶层手动设置 <code>elysium-anytls-preconnect</code>。</p>
+                     <p class="world-editor-status">AnyTLS 尚待真实节点验证。两个开关都开启并保存后，才会为 AnyTLS 前置尝试预连接。</p>
+                   </div>
++                  <WorldDesktopFronts v-if="editedProfile.active" :key="editedName" :draft="editor.draft" :writable="editorWritable"
++                    :groups="dashboard?.profile === editedName && dashboard.revision === editor.source.revision ? dashboard.groups : []"
++                    @open="loadDesktopFronts" @change="value => { if (editor && editorWritable) editor.draft = value; }" />
++                  <small v-if="editedProfile.active && desktopLoadError" role="status">{{ desktopLoadError }}</small>
+                   <label class="world-subscription-label">YAML 配置
+                     <textarea v-model="editor.draft" class="world-yaml-editor" spellcheck="false" aria-describedby="world-yaml-status"
+                       :readonly="!writable || editorLoading" :aria-invalid="yamlFeedback.status === 'invalid'"></textarea>
+diff --git a/apps/console/src/services/worldDesktopFronts.ts b/apps/console/src/services/worldDesktopFronts.ts
+new file mode 100644
+index 0000000..eb62039
+--- /dev/null
++++ b/apps/console/src/services/worldDesktopFronts.ts
+@@ -0,0 +1,69 @@
++import { Document, isMap, isSeq, parseDocument } from "yaml";
++import type { WorldNativeTarget } from "@elysium/os-contracts";
++
++const key = "elysium-desktop-fronts";
++export type Front = { client: string; node: string } & NonNullable<WorldNativeTarget["desktopFront"]>;
++
++export function desktopAddress(value: string): string | undefined {
++  value = value.trim();
++  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value) && value.split(".").every(n => String(Number(n)) === n && Number(n) < 256))
++    return value;
++  if (!/^[0-9a-f:.]+$/i.test(value) || !value.includes(":")) return;
++  try { return new URL("http://[" + value + "]/").hostname.slice(1, -1); }
++  catch { return; }
++}
++
++export function desktopDraft(text: string) {
++  const doc = parseDocument(text, { logLevel: "silent" });
++  if (doc.errors.length || !isMap(doc.contents)) return;
++  const root = doc.contents;
++  const existing = root.get(key, true);
++  if (existing !== undefined && !isSeq(existing)) return;
++  const seq = isSeq(existing) ? existing : undefined;
++  const rows: { client: string; node: string; address?: string; alias?: string; port?: number }[] = [];
++  for (const entry of seq?.items ?? []) {
++    if (!isMap(entry)) return;
++    const client = entry.get("client"), node = entry.get("node");
++    if (typeof client !== "string" || typeof node !== "string") return;
++    const address = entry.get("address"), alias = entry.get("alias"), port = entry.get("port");
++    rows.push({client, node, address: typeof address === "string" ? desktopAddress(address) : undefined, alias: typeof alias === "string" ? alias : undefined, port: typeof port === "number" ? port : undefined});
++  }
++  function update(index: number, entry?: Front) {
++    // Edit only this top-level pair. Keep all other YAML, including comments,
++    // anchors, quoted identifiers, custom indentation and line endings verbatim.
++    const eol = text.includes("\r\n") ? "\r\n" : "\n";
++    if (seq?.range) {
++      // Emit the modified sequence as flow YAML, valid in both flow and block
++      // parent mappings. Carry comments within the edited sequence with its nodes.
++      const replacement = new Document();
++      const list = seq.clone();
++      if (!isSeq(list)) return text;
++      if (entry) {
++        const node = doc.createNode(entry);
++        if (index < 0) list.add(node); else list.set(index, node);
++      } else {
++        list.delete(index);
++      }
++      list.flow = true;
++      list.comment = null;
++      list.commentBefore = null;
++      list.anchor = undefined;
++      list.tag = undefined;
++      replacement.contents = list;
++      const emitted = replacement.toString({ directives: false, lineWidth: 0 }).trimEnd();
++      const indent = " ".repeat(seq.range[0] - text.lastIndexOf("\n", seq.range[0] - 1) - 1);
++      const end = text.slice(seq.range[0], seq.range[1]).endsWith("\n") ? eol : "";
++      return text.slice(0, seq.range[0]) + emitted.replace(/\n/g, eol + indent) + end + text.slice(seq.range[1]);
++    }
++    if (!entry || !root.range) return text;
++    const encoded = JSON.stringify([entry]);
++    if (root.flow) {
++      const pos = root.range[0] + 1;
++      return text.slice(0, pos) + JSON.stringify(key) + ":" + encoded + (root.items.length ? "," : "") + text.slice(pos);
++    }
++    const pos = root.range[0];
++    const indent = text.slice(text.lastIndexOf("\n", pos - 1) + 1, pos);
++    return text.slice(0, pos) + key + ": " + encoded + eol + indent + text.slice(pos);
++  }
++  return { rows, update };
++}
+diff --git a/apps/console/src/services/worldGateway.ts b/apps/console/src/services/worldGateway.ts
+index 4d4ceef..364e502 100644
+--- a/apps/console/src/services/worldGateway.ts
++++ b/apps/console/src/services/worldGateway.ts
+@@ -92,6 +92,9 @@ export const worldGateway = {
+       return Array.isArray(results) && results.length === targets.length
+         && new Set(results.map(item => item?.name)).size === targets.length
+         && results.every(item => item && targets.includes(item.name)
++          && (item.reusedDelay == null || Number.isSafeInteger(item.reusedDelay) && item.reusedDelay > 0 && item.status === "ok")
++          && (item.hops == null || Array.isArray(item.hops) && item.hops.length > 0 && item.hops.length <= 2
++            && item.hops.every((hop: unknown) => typeof hop === "string" && hop.length > 0 && [...hop].length <= 512 && !/[\u0000-\u001f\u007f]/.test(hop)))
+           && (item.status === "ok" ? Number.isSafeInteger(item.delay) && item.delay > 0
+             : ["timeout", "failed", "unavailable"].includes(item.status) && item.delay === null));
+     }, { method: "POST", headers: write(token), body: JSON.stringify(action), signal });
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+index 5cd73b3..b6477b8 100644
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -271,7 +271,7 @@
+   --world-member-rows: 7;
+   --world-member-gap: 6px;
+   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 152px), 1fr));
+-  grid-auto-rows: var(--world-member-height); align-content: start; gap: var(--world-member-gap);
++  grid-auto-rows: minmax(var(--world-member-height), auto); align-content: start; gap: var(--world-member-gap);
+   max-block-size: calc((var(--world-member-height) + var(--world-member-gap)) * var(--world-member-rows) - var(--world-member-gap) + 4px);
+   overflow-y: auto; scrollbar-width: none; padding: 2px;
+ }
+@@ -298,7 +298,7 @@
+ .world-native-member[data-selected=true] {
+   color: var(--world-accent); border-color: var(--world-selection-edge); background: var(--world-selected);
+ }
+-.world-native-member strong { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.world-native-member strong { grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+ .world-native-member small { color: var(--os-muted); }
+ .world-native-member .world-member-select {
+   grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid;
+@@ -306,6 +306,11 @@
+ }
+ .world-member-select small { grid-area: 2 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ .world-member-select .world-member-note { grid-column: 1 / -1; }
++.world-native-member[data-has-sample] { grid-template-rows: auto auto auto auto; align-content: start; }
++.world-native-member[data-has-sample] .world-member-select { grid-row: 1 / 3; }
++.world-native-member[data-has-sample] .world-member-select small { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
++.world-native-member[data-has-sample] .world-node-delay { grid-area: 3 / 1 / 4 / -1; justify-self: start; flex-wrap: wrap; justify-content: start; column-gap: 8px; margin: 0 6px 2px; border-radius: 6px; max-width: calc(100% - 12px); }
++.world-measured-route { grid-area: 4 / 1 / 5 / -1; padding: 1px 10px 5px; overflow-wrap: anywhere; font-size: 11px; }
+ .world-node-delay { grid-area: 2 / 2; place-self: end; z-index: 1; margin: 0 4px 3px 0; min-width: 28px; min-height: 24px; padding-inline: 5px; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+ .world-rule-search { max-width: 280px; }
+ .world-rule-table { display: grid; gap: 8px; margin-top: 18px; }
+diff --git a/packages/contracts/src/world.ts b/packages/contracts/src/world.ts
+index 63f1d80..bc41f0f 100644
+--- a/packages/contracts/src/world.ts
++++ b/packages/contracts/src/world.ts
+@@ -65,6 +65,7 @@ export interface WorldYamlValidation extends WorldYamlDiagnostic {
+ }
+ 
+ export interface WorldNativeTarget {
++  desktopFront?: { server: string; port: number; type: "trojan" | "anytls" | "vless" | "hysteria2"; address?: string; alias?: string };
+   supported?: boolean | null;
+   unsupportedReason?: string | null;
+   name: string;
+@@ -79,6 +80,8 @@ export interface WorldDelayResult {
+   name: string;
+   status: "ok" | "timeout" | "failed" | "unavailable";
+   delay: number | null;
++  reusedDelay?: number | null;
++  hops?: string[] | null;
+ }
+ 
+ export interface WorldNativeGroup {
+@@ -207,6 +210,12 @@ function nonNegative(value: unknown): value is number {
+ }
+ function target(value: unknown): value is WorldNativeTarget {
+   return object(value) && text(value.name) && (value.type === undefined || text(value.type, 64))
++    && (value.desktopFront === undefined || object(value.desktopFront)
++      && text(value.desktopFront.server, 253) && nonNegative(value.desktopFront.port)
++      && value.desktopFront.port > 0 && value.desktopFront.port <= 65535
++      && (value.desktopFront.address === undefined || text(value.desktopFront.address, 45))
++      && (value.desktopFront.alias === undefined || text(value.desktopFront.alias, 253))
++      && ["trojan", "anytls", "vless", "hysteria2"].includes(String(value.desktopFront.type)))
+     && (value.supported == null || typeof value.supported === "boolean")
+     && (value.unsupportedReason == null || text(value.unsupportedReason, 64))
+     && (value.udp == null || typeof value.udp === "boolean")

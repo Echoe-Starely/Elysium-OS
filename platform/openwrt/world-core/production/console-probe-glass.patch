@@ -1,0 +1,114 @@
+diff --git a/apps/console/src/App.vue b/apps/console/src/App.vue
+--- a/apps/console/src/App.vue
++++ b/apps/console/src/App.vue
+@@ -67,6 +67,9 @@
+ watch(glass, value => writeGlassPreferences(value), { deep:true });
+ watch(() => glass.value.opacity, opacity => appearance?.update(consoleTheme(theme.value, opacity)));
+ const background = ref("");
++const wallpaperUrl = ref<string>();
++const wallpaperLayer = computed(() => wallpaperUrl.value ? `url(${JSON.stringify(wallpaperUrl.value)})` : undefined);
++const wallpaperImage = computed(() => wallpaperLayer.value ?? (background.value ? `url(${JSON.stringify(background.value)})` : undefined));
+ let wallpaperInk:ReturnType<typeof bindWallpaperInk>|undefined;
+ watch(background,value=>void wallpaperInk?.update(value));
+ watch(theme,()=>wallpaperInk?.refresh(),{flush:"post"});
+@@ -73,4 +76,20 @@
+ const backgroundError = ref("");
+ try { const saved = localStorage.getItem("elysium-console-custom-background"); if (saved?.startsWith("data:image/")) background.value = saved; } catch { /* Keep the default background. */ }
++watch(background, (source, _previous, onCleanup) => {
++  wallpaperUrl.value = undefined;
++  const prefix = /^data:(image\/[\w.+-]+);base64,/.exec(source);
++  if (!prefix) return;
++  try {
++    // A short URL keeps large wallpaper data out of CSS custom properties.
++    const decoded = atob(source.slice(prefix[0].length));
++    const bytes = new Uint8Array(decoded.length);
++    for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
++    const url = URL.createObjectURL(new Blob([bytes], { type: prefix[1] }));
++    wallpaperUrl.value = url;
++    onCleanup(() => URL.revokeObjectURL(url));
++  } catch {
++    // Keep the page wallpaper visible while the cards use their transparent tint.
++  }
++}, { immediate: true });
+ function changeBackground(value: string) {
+   background.value = value;
+@@ -290,4 +309,6 @@
+-  <main ref="root" class="console" :class="{ 'console--wallpaper':background && showWorkspace, 'console--login':!showWorkspace }">
+-    <div v-if="background && showWorkspace" class="console-wallpaper" :style="{ backgroundImage: `url(${JSON.stringify(background)})` }" aria-hidden="true"></div>
++  <main ref="root" class="console" :class="{ 'console--wallpaper':background && showWorkspace, 'console--login':!showWorkspace }"
++    :data-world-wallpaper-effects="(glass.blur > 0 || glass.refraction > 0) && (!background || !!wallpaperUrl) || undefined"
++    :style="{ '--console-wallpaper-image': wallpaperLayer, '--world-wallpaper-blur': `${glass.blur}px` }">
++    <div v-if="background && showWorkspace" class="console-wallpaper" :style="{ backgroundImage: wallpaperImage }" aria-hidden="true"></div>
+     <LoginPage v-if="!showWorkspace" v-model:username="username" v-model:password="password" v-model:confirmation="confirmation" :theme="theme" :setup="setup" :checking="authenticating" :busy="authBusy" :unavailable="authUnavailable" :invalid="authInvalid" :error="authError" @submit="signIn" @retry="initialize" @theme="theme = $event" />
+     <OsNotice ref="notice" />
+diff --git a/apps/console/src/components/OsGlass.vue b/apps/console/src/components/OsGlass.vue
+--- a/apps/console/src/components/OsGlass.vue
++++ b/apps/console/src/components/OsGlass.vue
+@@ -8,6 +8,7 @@
+ const props = withDefaults(defineProps<{
+   as?: string;
+   optical?: boolean;
++  wallpaper?: boolean;
+   suspendRefraction?: boolean;
+   blur?: number;
+   opacity?: number;
+@@ -46,10 +47,12 @@
++const displacementFilter = () => !props.suspendRefraction && refraction?.enabled ? `url(#${filterId})` : "";
+ const configuration = () => ({
+   surface: {
+     background: `color-mix(in srgb,${props.tint ?? "var(--os-surface-tint,var(--os-tint))"} ${opacity.value},transparent)`,
+-    "backdrop-filter": `blur(${blur.value}px)${!props.suspendRefraction && refraction?.enabled ? ` url(#${filterId})` : ""}`,
++    "backdrop-filter": props.wallpaper ? "none" : `blur(${blur.value}px) ${displacementFilter()}`.trim(),
+   },
+   lens: {
+     "border-radius": "inherit", overflow: "clip",
++    "--os-glass-wallpaper-refraction": displacementFilter() || "none",
+     // Taper the wider glow once the tint is almost opaque.
+     "--os-glass-wide-glow": `clamp(60%,calc(100% - (${opacity.value} - 88%) * 10 / 3),100%)`,
+     "--os-glass-sheen": refraction?.enabled ? `${Math.min(48, strength.value) * .12}%` : "0%",
+@@ -156,6 +159,7 @@
+   <component :is="as" ref="root" class="os-glass" :class="{ 'os-glass--optical': optical }">
+     <div ref="outerEdge" class="os-glass__rim" aria-hidden="true"></div>
+     <div ref="lens" class="os-glass__lens" aria-hidden="true">
++      <div v-if="wallpaper" class="os-glass__wallpaper"></div>
+       <div ref="surface" class="os-glass__surface"></div>
+       <div ref="light" class="os-glass__light"></div>
+       <div ref="innerEdge" class="os-glass__edge"></div>
+diff --git a/apps/console/src/components/WorldGroupCard.vue b/apps/console/src/components/WorldGroupCard.vue
+--- a/apps/console/src/components/WorldGroupCard.vue
++++ b/apps/console/src/components/WorldGroupCard.vue
+@@ -209,4 +209,4 @@
+ <template>
+-  <OsGlass class="card world-native-group" tabindex="-1" :suspend-refraction="animating" disabled>
++  <OsGlass class="card world-native-group" tabindex="-1" :suspend-refraction="animating" wallpaper disabled>
+     <div class="world-group-heading">
+       <div class="world-group-caption">
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -247,6 +247,24 @@
+ }
+ .world-group-slot { min-width: 0; }
+-.world-group-slot .os-glass { transform: translateZ(0); }
++/* Blur and refract the wallpaper inside the lens without sampling adjacent cards. */
++.world-native-group .os-glass__wallpaper { display: none; }
++[data-world-wallpaper-effects] .world-native-group[data-eu-material=glass] .os-glass__wallpaper {
++  display: block;
++  position: absolute;
++  inset: 0;
++  filter: var(--os-glass-wallpaper-refraction);
++}
++.world-native-group .os-glass__wallpaper::before {
++  content: "";
++  position: absolute;
++  inset: calc(-3 * var(--world-wallpaper-blur));
++  background-color: var(--os-canvas);
++  background-image: var(--console-wallpaper-image, none), var(--design-wallpaper);
++  background-position: center;
++  background-size: cover;
++  background-attachment: fixed;
++  filter: blur(var(--world-wallpaper-blur));
++}
+ @media (width > 1060px) {
+   .world-native-dashboard { --world-group-columns: 2; }
+   .world-native-dashboard[data-packed] { min-height: var(--world-groups-height); }

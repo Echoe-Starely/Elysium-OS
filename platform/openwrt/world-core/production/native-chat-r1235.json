@@ -1,0 +1,35 @@
+{
+  "parentBundleSha256": "9809505b3316cc2e42c8d374aa7a8898a214a8f2bfbd502e8c9321f496c74ee3",
+  "parentDaemonSha256": "a63d4eb7eeabcfc85ba254def1f0be0e0c71e829b64a8fc0266b2609eb4b267a",
+  "parentComponents": {
+    "usr/lib/elysium-chat/chat_behavior.py": "0d158fdbbb071e32f81de5ed6a2551b6e4e49b4c7c86ce479eb71f630c92f8c6",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "8d6ed6d0eac33d062cbc7c5a4e7fac0792adc06e452045cca956ca223311515c",
+    "usr/lib/elysium-chat/native-install": "9f5d421e30c9ef9c70bedd3cc2e1c934d797547f287613f3cc3c994157e92c48",
+    "usr/lib/elysium-chat/native-jail": "fdad10e65eef38ce8c0b1cf16c99ecb38576dcf51e5889ec88a9da82a9b105eb",
+    "usr/lib/elysium-chat/patch-login.py": "a029183c285267641a420cae606e8b17bbacd247e9345e5e07c7aec663f01cba",
+    "usr/lib/elysium-chat/qq-native.py": "9a2d74e27e419263d376ae19b52db5173c6d4d3e453ccd1437efbb7deb07c9e7",
+    "usr/lib/elysium-chat/worker.py": "dd38cfa702d24e38ca1492d14b77359ad592959616260f29eb67a31eb7030c6f",
+    "usr/sbin/elysium-qq-service": "e9c30c2038dfc1b3a7a7c631f54a2eb810769861db5e610dbc59839cc0a18ef1"
+  },
+  "components": {
+    "usr/lib/elysium-chat/chat_behavior.py": "df7fd86d825aa3e1b5186ea0700b698aa0b5582fbf7027e1d23ae50fe82f717e",
+    "usr/lib/elysium-chat/chat_turn_tools.py": "fd3648a7738e9844e14f21dad62dd1d170c7b16f95a0161f71f43980ba08ed60",
+    "usr/lib/elysium-chat/native-install": "27e56260af4177b6e404d1b3788d6791379de65968e43d10c9005c19aa49df2b",
+    "usr/lib/elysium-chat/native-jail": "f2ee66cf7e8c370563e312c7b152648ca89b33be88f33a6529cbe2c1af724169",
+    "usr/lib/elysium-chat/patch-login.py": "5469e558ad8a8e3ed0c569315ad2a11f1078200f93a227e6bbe886379bee549a",
+    "usr/lib/elysium-chat/qq-native.py": "e85abb1a9a016a29e5782fe25b35dd0f8332464eab4e66eba223a5bf5c8eb888",
+    "usr/lib/elysium-chat/worker.py": "306219502c5522ec19bf1acb36335c7d91eb00fe6fc2eb4847f51aed01750ffd",
+    "usr/sbin/elysium-qq-service": "b6293f8bd98c51506c273632742c9b051f1c920b7a22bc91871d7616313bc8c8"
+  },
+  "console": {
+    "index.html": "2f53cabceccfd9e8d0ac87a14093334e8351468110e39168db1285789ff01722",
+    "yaml-LICENSE.txt": "05acf00ef5ba06a2ed6e4b324087711e553bee113eca01beb5561745ded1444e",
+    "assets/elysium-logo-translucent.svg": "1dcca888ab71bc4def64502a94eaf313745641e67712320ed186d7f014f97877",
+    "assets/index-BhujCBXm.css": "5eb6e7ae5599932ab4079d784cb586be2189c0f68f3334c76e2a9d3c851e34d1",
+    "assets/index-BIWNgoil.js": "9ceff1a56b18705c205adab7b8e7940e9bff4d8efad1b0d7c29991a5b15a3374",
+    "assets/login-nebula.jpg": "cfc267059c4b415891225bb5ed590c2a7f2b3f3b7277157c224d2b400d615d92",
+    "assets/WorldDesktopFronts-BGbL0cYp.js": "d74589a20c950ef55b9ea90309091b1c938f55855639ed126f44ad0720a61eb3"
+  },
+  "daemonSha256": "52405f9d015ca59bd6556cf2a939ef487458adfb7fe229bc11fb21dfe5662df1",
+  "nativeLoginAdapterSha256": "05dd412f41644acca4556fda41b07335b560ee2eaebfce7ad47850f5176164de"
+}

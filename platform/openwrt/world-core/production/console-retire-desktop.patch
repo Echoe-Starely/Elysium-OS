@@ -1,0 +1,209 @@
+diff --git a/apps/console/src/components/WorldDesktopFronts.vue b/apps/console/src/components/WorldDesktopFronts.vue
+deleted file mode 100644
+index 679bc86..0000000
+--- a/apps/console/src/components/WorldDesktopFronts.vue
++++ /dev/null
+@@ -1,67 +0,0 @@
+-<script setup lang="ts">
+-import { computed, ref } from "vue";
+-import type { WorldNativeGroup, WorldNativeTarget } from "@elysium/os-contracts";
+-import ActionButton from "./ActionButton.vue";
+-import OsSelect from "./OsSelect.vue";
+-import { desktopAddress, desktopDraft } from "../services/worldDesktopFronts";
+-
+-const props = defineProps<{ draft: string; groups: WorldNativeGroup[]; writable: boolean }>();
+-const emit = defineEmits<{ change: [draft: string]; open: [] }>();
+-const opened = ref(false), client = ref(""), selected = ref("");
+-const parsed = computed(() => opened.value ? desktopDraft(props.draft) : undefined);
+-const candidates = computed(() => {
+-  const result = new Map<string, NonNullable<WorldNativeTarget["desktopFront"]>>();
+-  for (const group of props.groups) for (const node of group.all) {
+-    if (node.desktopFront && node.supported !== false) result.set(node.name, node.desktopFront);
+-  }
+-  return result;
+-});
+-const options = computed(() => [...candidates.value.keys()].map(name => ({ value: name, label: name })));
+-const address = computed(() => desktopAddress(client.value));
+-const target = computed(() => candidates.value.get(selected.value));
+-function endpoint(host: string, port: number) {
+-  return host.includes(":") ? "[" + host + "]:" + port : host + ":" + port;
+-}
+-function add() {
+-  const node = selected.value, front = candidates.value.get(node), value = parsed.value;
+-  if (!props.writable || !value || !address.value || !front) return;
+-  const index = value.rows.findIndex(row => desktopAddress(row.client) === address.value && row.node === node);
+-  const { server, port, type } = front;
+-  const binding = front.address ? { address: front.address } : front.alias ? { alias: front.alias } : {};
+-  emit("change", value.update(index, { client: address.value, node, server, port, type, ...binding }));
+-}
+-function remove(index: number) {
+-  if (props.writable && parsed.value) emit("change", parsed.value.update(index));
+-}
+-function toggle(event: Event) {
+-  opened.value = (event.currentTarget as HTMLDetailsElement).open;
+-  if (opened.value) emit("open");
+-}
+-</script>
+-<template>
+-  <details class="world-subscription-label" @toggle="toggle">
+-    <summary>桌面代理节点直连</summary>
+-    <template v-if="opened">
+-      <p class="world-editor-status">允许指定电脑上的 Clash Verge 等客户端直接连接选中的前置节点。保存配置后生效。</p>
+-      <p v-if="!parsed" class="world-editor-status">请先检查 YAML 及桌面代理节点列表。</p>
+-      <template v-else>
+-        <ul v-if="parsed.rows.length" class="world-desktop-bindings">
+-          <li v-for="(row, index) in parsed.rows" :key="index">
+-            {{ row.client }} · {{ row.node }}
+-            <span v-if="row.address && row.port"> · 固定入口 {{ endpoint(row.address, row.port) }}</span>
+-            <span v-else-if="row.alias && row.port"> · 入口别名 {{ endpoint(row.alias, row.port) }}</span>
+-            <ActionButton :disabled="!writable" :action="() => remove(index)" :aria-label="'移除 ' + row.client + ' ' + row.node">移除</ActionButton>
+-          </li>
+-        </ul>
+-        <label>电脑的局域网 IP<input v-model.trim="client" type="text" autocomplete="off" spellcheck="false" placeholder="例如 192.168.1.20" :disabled="!writable"></label>
+-        <p v-if="client && !address" class="world-editor-status">请输入一个完整的 IPv4 或 IPv6 地址。</p>
+-        <OsSelect v-model="selected" label="直连的前置节点" :options="options" :disabled="!writable || !options.length" />
+-        <p v-if="target?.address" class="world-editor-status">保存后允许这台电脑直连固定入口 {{ endpoint(target.address, target.port) }}。入口变化时需重新确认。</p>
+-        <p v-else-if="target?.alias" class="world-editor-status">保存后将核对入口别名 {{ endpoint(target.alias, target.port) }}。仅在它指向唯一公网 IP 时允许这台电脑直连该地址。</p>
+-        <p v-else-if="target" class="world-editor-status">将按这台电脑的 DNS 记录匹配 {{ endpoint(target.server, target.port) }}。</p>
+-        <p v-if="!options.length" class="world-editor-status">当前配置运行并加载节点后，可选择支持的前置。</p>
+-        <ActionButton :disabled="!writable || !address || !candidates.has(selected)" :action="add">加入配置草稿</ActionButton>
+-      </template>
+-    </template>
+-  </details>
+-</template>
+diff --git a/apps/console/src/pages/WorldPage.vue b/apps/console/src/pages/WorldPage.vue
+index 70d302f..d859ea2 100644
+--- a/apps/console/src/pages/WorldPage.vue
++++ b/apps/console/src/pages/WorldPage.vue
+@@ -1,5 +1,5 @@
+ <script setup lang="ts">
+-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
++import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+ import type {
+   AuthSession, WorldAction, WorldConfigSource, WorldDashboard, WorldLogs, WorldProfile,
+   WorldProxyMode, WorldStatus, WorldTask, WorldYamlDiagnostic, WorldYamlValidation,
+@@ -40,13 +40,6 @@ const modes: { value: WorldProxyMode; label: string }[] = [
+ ];
+ const preconnectOptions = [{ value: "off", label: "关闭" }, { value: "on", label: "开启" }];
+ const active = ref(readApplicationTab("world"));
+-const WorldDesktopFronts = defineAsyncComponent(() => import("../components/WorldDesktopFronts.vue"));
+-const desktopLoadError = ref("");
+-async function loadDesktopFronts() {
+-  desktopLoadError.value = "";
+-  try { await refreshDashboard(); }
+-  catch (cause) { desktopLoadError.value = worldErrorMessage(cause); }
+-}
+ const status = ref<WorldStatus>();
+ const profiles = ref<WorldProfile[]>([]);
+ const dashboard = ref<WorldDashboard>();
+@@ -767,10 +760,6 @@ onBeforeUnmount(() => {
+                     <p v-if="preconnectDraft" class="world-editor-status">开启并保存后，World 会通过 Trojan、Hysteria2 或 AnyTLS 前置提前连接 HTTP 或 SOCKS5 落地节点。</p>
+                     <p v-else class="world-editor-status">可在配置顶层手动设置 <code>elysium-socks5-preconnect</code>。</p>
+                   </div>
+-                  <WorldDesktopFronts v-if="editedProfile.active" :key="editedName" :draft="editor.draft" :writable="editorWritable"
+-                    :groups="dashboard?.profile === editedName && dashboard.revision === editor.source.revision ? dashboard.groups : []"
+-                    @open="loadDesktopFronts" @change="value => { if (editor && editorWritable) editor.draft = value; }" />
+-                  <small v-if="editedProfile.active && desktopLoadError" role="status">{{ desktopLoadError }}</small>
+                   <label class="world-subscription-label">YAML 配置
+                     <textarea v-model="editor.draft" class="world-yaml-editor" spellcheck="false" aria-describedby="world-yaml-status"
+                       :readonly="!writable || editorLoading" :aria-invalid="yamlFeedback.status === 'invalid'"></textarea>
+diff --git a/apps/console/src/services/worldDesktopFronts.ts b/apps/console/src/services/worldDesktopFronts.ts
+deleted file mode 100644
+index fd8bb8e..0000000
+--- a/apps/console/src/services/worldDesktopFronts.ts
++++ /dev/null
+@@ -1,69 +0,0 @@
+-import { Document, isMap, isSeq, parseDocument } from "yaml";
+-import type { WorldNativeTarget } from "@elysium/os-contracts";
+-
+-const key = "elysium-desktop-fronts";
+-export type Front = { client: string; node: string } & NonNullable<WorldNativeTarget["desktopFront"]>;
+-
+-export function desktopAddress(value: string): string | undefined {
+-  value = value.trim();
+-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value) && value.split(".").every(n => String(Number(n)) === n && Number(n) < 256))
+-    return value;
+-  if (!/^[0-9a-f:.]+$/i.test(value) || !value.includes(":")) return;
+-  try { return new URL("http://[" + value + "]/").hostname.slice(1, -1); }
+-  catch { return; }
+-}
+-
+-export function desktopDraft(text: string) {
+-  const doc = parseDocument(text, { logLevel: "silent" });
+-  if (doc.errors.length || !isMap(doc.contents)) return;
+-  const root = doc.contents;
+-  const existing = root.get(key, true);
+-  if (existing !== undefined && !isSeq(existing)) return;
+-  const seq = isSeq(existing) ? existing : undefined;
+-  const rows: { client: string; node: string; address?: string; alias?: string; port?: number }[] = [];
+-  for (const entry of seq?.items ?? []) {
+-    if (!isMap(entry)) return;
+-    const client = entry.get("client"), node = entry.get("node");
+-    if (typeof client !== "string" || typeof node !== "string") return;
+-    const address = entry.get("address"), alias = entry.get("alias"), port = entry.get("port");
+-    rows.push({client, node, address: typeof address === "string" ? desktopAddress(address) : undefined, alias: typeof alias === "string" ? alias : undefined, port: typeof port === "number" ? port : undefined});
+-  }
+-  function update(index: number, entry?: Front) {
+-    // Edit only this top-level pair. Keep all other YAML, including comments,
+-    // anchors, quoted identifiers, custom indentation and line endings verbatim.
+-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+-    if (seq?.range) {
+-      // Emit the modified sequence as flow YAML, valid in both flow and block
+-      // parent mappings. Carry comments within the edited sequence with its nodes.
+-      const replacement = new Document();
+-      const list = seq.clone();
+-      if (!isSeq(list)) return text;
+-      if (entry) {
+-        const node = doc.createNode(entry);
+-        if (index < 0) list.add(node); else list.set(index, node);
+-      } else {
+-        list.delete(index);
+-      }
+-      list.flow = true;
+-      list.comment = null;
+-      list.commentBefore = null;
+-      list.anchor = undefined;
+-      list.tag = undefined;
+-      replacement.contents = list;
+-      const emitted = replacement.toString({ directives: false, lineWidth: 0 }).trimEnd();
+-      const indent = " ".repeat(seq.range[0] - text.lastIndexOf("\n", seq.range[0] - 1) - 1);
+-      const end = text.slice(seq.range[0], seq.range[1]).endsWith("\n") ? eol : "";
+-      return text.slice(0, seq.range[0]) + emitted.replace(/\n/g, eol + indent) + end + text.slice(seq.range[1]);
+-    }
+-    if (!entry || !root.range) return text;
+-    const encoded = JSON.stringify([entry]);
+-    if (root.flow) {
+-      const pos = root.range[0] + 1;
+-      return text.slice(0, pos) + JSON.stringify(key) + ":" + encoded + (root.items.length ? "," : "") + text.slice(pos);
+-    }
+-    const pos = root.range[0];
+-    const indent = text.slice(text.lastIndexOf("\n", pos - 1) + 1, pos);
+-    return text.slice(0, pos) + key + ": " + encoded + eol + indent + text.slice(pos);
+-  }
+-  return { rows, update };
+-}
+diff --git a/packages/contracts/src/world.ts b/packages/contracts/src/world.ts
+index ba8806c..a39e9f4 100644
+--- a/packages/contracts/src/world.ts
++++ b/packages/contracts/src/world.ts
+@@ -97,7 +97,6 @@ export interface WorldYamlValidation extends WorldYamlDiagnostic {
+ }
+ 
+ export interface WorldNativeTarget {
+-  desktopFront?: { server: string; port: number; type: "trojan" | "anytls" | "vless" | "hysteria2"; address?: string; alias?: string };
+   supported?: boolean | null;
+   unsupportedReason?: string | null;
+   name: string;
+@@ -243,12 +242,6 @@ function nonNegative(value: unknown): value is number {
+ }
+ function target(value: unknown): value is WorldNativeTarget {
+   return object(value) && text(value.name) && (value.type === undefined || text(value.type, 64))
+-    && (value.desktopFront === undefined || object(value.desktopFront)
+-      && text(value.desktopFront.server, 253) && nonNegative(value.desktopFront.port)
+-      && value.desktopFront.port > 0 && value.desktopFront.port <= 65535
+-      && (value.desktopFront.address === undefined || text(value.desktopFront.address, 45))
+-      && (value.desktopFront.alias === undefined || text(value.desktopFront.alias, 253))
+-      && ["trojan", "anytls", "vless", "hysteria2"].includes(String(value.desktopFront.type)))
+     && (value.supported == null || typeof value.supported === "boolean")
+     && (value.unsupportedReason == null || text(value.unsupportedReason, 64))
+     && (value.udp == null || typeof value.udp === "boolean")

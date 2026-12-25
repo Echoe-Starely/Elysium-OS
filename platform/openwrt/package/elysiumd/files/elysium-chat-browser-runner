@@ -1,0 +1,114 @@
+#!/bin/sh
+# Start the optional browser in its own offline namespace once the native runtime exists.
+set -eu
+umask 077
+files=/usr/lib/elysium-chat
+app=/mnt/elysium-data/applications/elysium.chat
+state=/var/run/elysium-chat-state
+cache="$app/components"
+runtime="$app/qq-runtime/browser-install"
+profiles="$app/qq-runtime/social-browser-profiles"
+jail="$files/native-jail"
+record="$files/browser-component.json"
+engine=$(jsonfilter -i "$record" -e '@.engineFile')
+tree=$(jsonfilter -i "$record" -e '@.engineTree')
+engine_size=$(jsonfilter -i "$record" -e '@.engineBytes')
+engine_sha=$(jsonfilter -i "$record" -e '@.engineSha256')
+worker=$(jsonfilter -i "$record" -e '@.workerFile')
+size=$(jsonfilter -i "$record" -e '@.workerBytes')
+digest=$(jsonfilter -i "$record" -e '@.workerSha256')
+printf '%s\n' "$tree" | grep -qE '^[0-9a-f]{64}$' || exit 1
+export ELYSIUM_BROWSER_TREE="$tree" ELYSIUM_BROWSER_ENGINE="$engine" ELYSIUM_BROWSER_WORKER="$worker"
+child=
+stop() {
+    trap - TERM INT EXIT
+    if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; fi
+}
+trap 'exit 0' TERM INT
+trap stop EXIT
+for dir in "$cache" "$runtime" "$profiles"; do
+    [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir "$dir"; } || exit 1
+done
+# Serialize installs across a supervisor restart. The flock follows the final
+# supervisor until all its private namespace processes have exited.
+exec 7>"$cache/.browser-install.lock"
+flock -x 7 || exit 1
+chown 0:0 "$cache" && chmod 0700 "$cache"
+chown 10004:10004 "$runtime" && chmod 0700 "$runtime"
+chown 10003:10003 "$profiles" && chmod 0700 "$profiles"
+installed_tree=
+if [ ! -L "$runtime/$tree" ] && [ -d "$runtime/$tree" ]; then
+    installed_tree=$("$jail" browser-check) || installed_tree=
+fi
+rm -f "$cache/$worker.partial" "$cache/$engine.partial"
+missing_kb() {
+    local size_kb=$((($2+1023)/1024)) present=0
+    if [ -f "$1" ] && [ ! -L "$1" ]; then present=$(du -k "$1" | awk '{print $1}'); fi
+    if [ "$present" -ge "$size_kb" ]; then echo 0; else echo $((size_kb-present)); fi
+}
+need=8192
+need=$((need+$(missing_kb "$cache/$worker" "$size")))
+if [ "$installed_tree" != "$tree" ]; then
+    need=$((need+$(missing_kb "$cache/$engine" "$engine_size")))
+    need=$((need+(engine_size+1023)/1024))
+fi
+free=$(df -Pk "$runtime" | tail -1 | awk '{print $4}')
+case "$free" in ''|*[!0-9]*) exit 1 ;; esac
+[ "$free" -ge "$need" ] || exit 1
+matches() {
+    [ -f "$1" ] && [ "$(wc -c <"$1")" -eq "$2" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$3" ]
+}
+acquire() {
+    local file="$1" limit="$2" dst="$cache/$1" inbox="/mnt/elysium-data/files/$1" seed="$files/browser-$3.gz" checksum="$4"
+    [ ! -L "$dst" ] || return 1
+    if ! matches "$dst" "$limit" "$checksum"; then
+        rm -f "$dst"
+        rm -f "$dst.partial"
+        if [ -f "$seed" ] && [ ! -L "$seed" ]; then
+            gzip -dc "$seed" >"$dst.partial" || return 1
+        elif [ ! -L "$inbox" ] && [ -f "$inbox" ]; then
+            [ "$(wc -c <"$inbox")" -le "$limit" ] || return 1
+            head -c "$limit" "$inbox" >"$dst.partial" || return 1
+        else
+            return 1
+        fi
+        matches "$dst.partial" "$limit" "$checksum" || { rm -f "$dst.partial"; return 1; }
+        mv "$dst.partial" "$dst"
+    fi
+    [ -s "$dst" ] && [ "$(wc -c <"$dst")" -le "$limit" ]
+}
+acquire "$worker" "$size" worker "$digest"
+chmod 0555 "$cache/$worker"
+if [ "$installed_tree" != "$tree" ]; then
+    acquire "$engine" "$engine_size" engine "$engine_sha"
+    chmod 0444 "$cache/$engine"
+    # The verified engine is read by a different unprivileged UID at runtime.
+    (umask 022; exec "$jail" browser-install) &
+    child=$!
+    wait "$child" || exit 1
+    child=
+fi
+run_browser() {
+    # Keep the browser helper attached to the same supervised process. A
+    # transient Firefox/native-jail failure, including a clean helper exit,
+    # must not leave an authorized account permanently without an observer
+    # until QQ itself is restarted.
+    local delay=2 started now
+    while :; do
+        started=$(cut -d. -f1 /proc/uptime)
+        "$jail" browser &
+        child=$!
+        wait "$child" || :
+        child=
+        [ ! -e "$state/stop-request" ] && [ ! -e "$state/shutdown-request" ] || return 0
+        now=$(cut -d. -f1 /proc/uptime)
+        [ $((now-started)) -lt 60 ] || delay=2
+        sleep "$delay" &
+        child=$!
+        wait "$child" || :
+        child=
+        [ "$delay" -ge 30 ] || delay=$((delay*2))
+        [ "$delay" -le 30 ] || delay=30
+    done
+}
+run_browser

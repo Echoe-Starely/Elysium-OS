@@ -1,0 +1,7 @@
+config dropbear 'elysium'
+	option enable '0'
+	option Interface 'lan'
+	option Port '22'
+	option PasswordAuth 'off'
+	option RootPasswordAuth 'off'
+	option RootLogin 'on'

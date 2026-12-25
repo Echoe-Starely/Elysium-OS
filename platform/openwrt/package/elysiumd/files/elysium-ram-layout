@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+umask 077
+
+session=/tmp/elysium-ram-layout
+fail() { echo "RAM maintenance refused: $*" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || fail 'local root required'
+[ "$#" = 1 ] || fail 'expected check or start'
+case "$1" in check|start) ;; *) fail 'expected check or start' ;; esac
+[ -d "$session" ] && [ ! -L "$session" ] || fail 'missing private session directory'
+[ -f "$session/session.json" ] && [ ! -L "$session/session.json" ] || fail 'missing session record'
+[ -f "$session/SHA256SUMS" ] && [ ! -L "$session/SHA256SUMS" ] || fail 'missing runtime digest inventory'
+[ -x "$session/payload/bin/python3" ] || fail 'missing private runtime'
+[ -f /lib/upgrade/zz-elysium-ram-layout.sh ] || fail 'RAM upgrade hook is absent'
+cd "$session"
+sha256sum -c SHA256SUMS >/dev/null || fail 'runtime digest differs'
+"$session/payload/bin/python3" -c '
+import json, os, pathlib
+p=pathlib.Path("/tmp/elysium-ram-layout/session.json")
+directory=p.parent.stat()
+assert directory.st_uid==0 and directory.st_mode & 0o7777 == 0o700, "session directory must be private and root-owned"
+assert p.stat().st_uid==0 and p.stat().st_mode & 0o077==0, "session file must be private and root-owned"
+s=json.loads(p.read_text())
+assert s.get("schemaVersion")==1 and s.get("mode") in ("probe", "fixture")
+assert s.get("physicalWrites") is False
+if s["mode"]=="probe":
+    assert len(s.get("probeId", ""))==32 and all(c in "0123456789abcdef" for c in s["probeId"])
+n=s.get("lanInterface", "")
+assert n and len(n)<=15 and all(c.isalnum() or c in "_-" for c in n)
+assert pathlib.Path("/sys/class/net", n).is_dir()
+available=int(next(line.split()[1] for line in pathlib.Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")))*1024
+assert available >= 4*1024**3, "at least 4 GiB available RAM required"
+if s["mode"]=="fixture":
+    assert pathlib.Path("/sys/class/dmi/id/product_name").read_text().strip() in ("Standard PC (Q35 + ICH9, 2009)", "Standard PC (i440FX + PIIX, 1996)")
+    assert "elysium.slot=B" in pathlib.Path("/proc/cmdline").read_text().split(), "migration must retain the old active B slot"
+    total=int(next(line.split()[1] for line in pathlib.Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemTotal:")))*1024
+    assert total >= 15*1024**3, "the 16 GB RAM target is required"
+    for name in ("prepared.json", "pending.json"):
+        record=pathlib.Path("/etc/elysium/update",name)
+        assert not record.exists() or json.loads(record.read_text()).get("phase")=="confirmed", "system update remains pending"
+print(json.dumps({"status":"RAM_HANDOFF_READY", "mode":s["mode"], "physicalWrites":False}))
+' || fail 'session or memory preflight failed'
+[ "$1" = start ] || exit 0
+# The OpenWrt helpers use optional variables and conditional return statuses.
+# Validate the required copied program explicitly after invoking those helpers.
+set +eu
+. /lib/functions.sh
+. /lib/upgrade/common.sh
+. /usr/share/libubox/jshn.sh
+install_bin /sbin/upgraded
+[ -x "$RAM_ROOT/sbin/upgraded" ] || fail 'upgrade handoff program was not staged'
+json_init
+json_add_string prefix /tmp/root
+json_add_string path /tmp/elysium-ram-layout/session.json
+json_add_boolean force 1
+json_add_string command /usr/libexec/elysium-ram-layout-handoff
+json_add_object options
+json_add_int save_partitions 1
+json_close_object
+ubus call system sysupgrade "$(json_dump)" || fail 'system RAM handoff request was rejected'

@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+START=19
+. /usr/share/elysium/world/network.sh
+extra_command "release" "Release World rules after explicit disable"
+
+start() {
+    local policy
+    world_network guard || return 1
+    policy=$(/usr/sbin/elysiumd --world-boot-guard) || policy=BLOCK
+    case "$policy" in
+        DIRECT) world_network stop;;
+        *) return 0;;
+    esac
+}
+
+release() { world_network stop; }

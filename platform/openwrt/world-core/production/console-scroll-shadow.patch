@@ -1,0 +1,12 @@
+diff --git a/apps/console/src/styles/world.css b/apps/console/src/styles/world.css
+index 34df8e7..85a1cea 100644
+--- a/apps/console/src/styles/world.css
++++ b/apps/console/src/styles/world.css
+@@ -246,6 +246,7 @@
+   gap: var(--world-group-gap);
+ }
+ .world-group-slot { min-width: 0; }
++.world-group-slot .os-glass { transform: translateZ(0); }
+ @media (width > 1060px) {
+   .world-native-dashboard { --world-group-columns: 2; }
+   .world-native-dashboard[data-packed] { min-height: var(--world-groups-height); }

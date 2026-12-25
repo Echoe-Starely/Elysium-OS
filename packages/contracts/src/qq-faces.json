@@ -1,0 +1,1290 @@
+{
+  "source": "https://koishi.js.org/QFace/assets/qq_emoji/_index.v2.json",
+  "syncedAt": "2026-09-28T03:43:28.805Z",
+  "faces": {
+    "0": {
+      "name": "惊讶",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/0_base_1712825561.zip"
+    },
+    "1": {
+      "name": "撇嘴",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/1_base_1712825561.zip"
+    },
+    "2": {
+      "name": "色",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/2_base_1712825561.zip"
+    },
+    "3": {
+      "name": "发呆",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/3_base_1712825561.zip"
+    },
+    "4": {
+      "name": "得意",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/4_base_1712825561.zip"
+    },
+    "5": {
+      "name": "流泪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/5_base_1712825561.zip"
+    },
+    "6": {
+      "name": "害羞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/6_base_1712825561.zip"
+    },
+    "7": {
+      "name": "闭嘴",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/7_base_1712825561.zip"
+    },
+    "8": {
+      "name": "睡",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/8_base_1712825561.zip"
+    },
+    "9": {
+      "name": "大哭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/9_base_1712825561.zip"
+    },
+    "10": {
+      "name": "尴尬",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/10_base_1712825561.zip"
+    },
+    "11": {
+      "name": "发怒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/11_base_1712825561.zip"
+    },
+    "12": {
+      "name": "调皮",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/12_base_1712825561.zip"
+    },
+    "13": {
+      "name": "呲牙",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/13_base_1712825561.zip"
+    },
+    "14": {
+      "name": "微笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/14_base_1712825561.zip"
+    },
+    "15": {
+      "name": "难过",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/15_base_1712825561.zip"
+    },
+    "16": {
+      "name": "酷",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/16_base_1712825561.zip"
+    },
+    "18": {
+      "name": "抓狂",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/18_base_1712825561.zip"
+    },
+    "19": {
+      "name": "吐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/19_base_1712825561.zip"
+    },
+    "20": {
+      "name": "偷笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/20_base_1712825561.zip"
+    },
+    "21": {
+      "name": "可爱",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/21_base_1712825561.zip"
+    },
+    "22": {
+      "name": "白眼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/22_base_1712825561.zip"
+    },
+    "23": {
+      "name": "傲慢",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/23_base_1712825561.zip"
+    },
+    "24": {
+      "name": "饥饿",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/24_base_1712825561.zip"
+    },
+    "25": {
+      "name": "困",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/25_base_1712825561.zip"
+    },
+    "26": {
+      "name": "惊恐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/26_base_1712825561.zip"
+    },
+    "27": {
+      "name": "流汗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/27_base_1712825561.zip"
+    },
+    "28": {
+      "name": "憨笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/28_base_1712825561.zip"
+    },
+    "29": {
+      "name": "悠闲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/29_base_1712825561.zip"
+    },
+    "30": {
+      "name": "奋斗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/30_base_1712825561.zip"
+    },
+    "31": {
+      "name": "咒骂",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/31_base_1712825561.zip"
+    },
+    "32": {
+      "name": "疑问",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/32_base_1712825561.zip"
+    },
+    "33": {
+      "name": "嘘",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/33_base_1712825561.zip"
+    },
+    "34": {
+      "name": "晕",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/34_base_1712825561.zip"
+    },
+    "35": {
+      "name": "折磨",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/35_base_1712825561.zip"
+    },
+    "36": {
+      "name": "衰",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/36_base_1712825561.zip"
+    },
+    "37": {
+      "name": "骷髅",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/37_base_1712825561.zip"
+    },
+    "38": {
+      "name": "敲打",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/38_base_1712825561.zip"
+    },
+    "39": {
+      "name": "再见",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/39_base_1712825561.zip"
+    },
+    "41": {
+      "name": "发抖",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/41_base_1712825561.zip"
+    },
+    "42": {
+      "name": "爱情",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/42_base_1712825561.zip"
+    },
+    "43": {
+      "name": "跳跳",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/43_base_1712825561.zip"
+    },
+    "46": {
+      "name": "猪头",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/46_base_1712825561.zip"
+    },
+    "49": {
+      "name": "拥抱",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/49_base_1712825561.zip"
+    },
+    "53": {
+      "name": "蛋糕",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/53_base_1712825561.zip"
+    },
+    "55": {
+      "name": "炸弹",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/55_base_1719222678.zip"
+    },
+    "56": {
+      "name": "刀",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/56_base_1712825561.zip"
+    },
+    "59": {
+      "name": "便便",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/59_base_1712825561.zip"
+    },
+    "60": {
+      "name": "咖啡",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/60_base_1712825561.zip"
+    },
+    "63": {
+      "name": "玫瑰",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/63_base_1712825561.zip"
+    },
+    "64": {
+      "name": "凋谢",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/64_base_1712825561.zip"
+    },
+    "66": {
+      "name": "爱心",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/66_base_1712825561.zip"
+    },
+    "67": {
+      "name": "心碎",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/67_base_1712825561.zip"
+    },
+    "74": {
+      "name": "太阳",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/74_base_1712825561.zip"
+    },
+    "75": {
+      "name": "月亮",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/75_base_1712825561.zip"
+    },
+    "76": {
+      "name": "赞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/76_base_1712825561.zip"
+    },
+    "77": {
+      "name": "踩",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/77_base_1712825561.zip"
+    },
+    "78": {
+      "name": "握手",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/78_base_1712825561.zip"
+    },
+    "79": {
+      "name": "胜利",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/79_base_1712825561.zip"
+    },
+    "85": {
+      "name": "飞吻",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/85_base_1712825561.zip"
+    },
+    "86": {
+      "name": "怄火",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/86_base_1712825561.zip"
+    },
+    "89": {
+      "name": "西瓜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/89_base_1712825561.zip"
+    },
+    "96": {
+      "name": "冷汗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/96_base_1712825561.zip"
+    },
+    "97": {
+      "name": "擦汗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/97_base_1712825561.zip"
+    },
+    "98": {
+      "name": "抠鼻",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/98_base_1712825561.zip"
+    },
+    "99": {
+      "name": "鼓掌",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/99_base_1712825561.zip"
+    },
+    "100": {
+      "name": "糗大了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/100_base_1712825561.zip"
+    },
+    "101": {
+      "name": "坏笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/101_base_1712825561.zip"
+    },
+    "102": {
+      "name": "左哼哼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/102_base_1712825561.zip"
+    },
+    "103": {
+      "name": "右哼哼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/103_base_1712825561.zip"
+    },
+    "104": {
+      "name": "哈欠",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/104_base_1712825561.zip"
+    },
+    "105": {
+      "name": "鄙视",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/105_base_1712825561.zip"
+    },
+    "106": {
+      "name": "委屈",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/106_base_1712825561.zip"
+    },
+    "107": {
+      "name": "快哭了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/107_base_1712825561.zip"
+    },
+    "108": {
+      "name": "阴险",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/108_base_1712825561.zip"
+    },
+    "109": {
+      "name": "左亲亲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/109_base_1712825561.zip"
+    },
+    "110": {
+      "name": "吓",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/110_base_1712825561.zip"
+    },
+    "111": {
+      "name": "可怜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/111_base_1712825561.zip"
+    },
+    "112": {
+      "name": "菜刀",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/112_base_1712825561.zip"
+    },
+    "114": {
+      "name": "篮球",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/114_base_1712825561.zip"
+    },
+    "116": {
+      "name": "示爱",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/116_base_1712825561.zip"
+    },
+    "118": {
+      "name": "抱拳",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/118_base_1712825561.zip"
+    },
+    "119": {
+      "name": "勾引",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/119_base_1712825561.zip"
+    },
+    "120": {
+      "name": "拳头",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/120_base_1712825561.zip"
+    },
+    "121": {
+      "name": "差劲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/121_base_1712825561.zip"
+    },
+    "123": {
+      "name": "NO",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/123_base_1712825561.zip"
+    },
+    "124": {
+      "name": "OK",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/124_base_1712825561.zip"
+    },
+    "125": {
+      "name": "转圈",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/125_base_1712825561.zip"
+    },
+    "129": {
+      "name": "挥手",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/129_base_1712825561.zip"
+    },
+    "137": {
+      "name": "鞭炮",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/137_base_1712825561.zip"
+    },
+    "144": {
+      "name": "喝彩",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/144_base_1712825561.zip"
+    },
+    "146": {
+      "name": "爆筋",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/146_base_1712825561.zip"
+    },
+    "147": {
+      "name": "棒棒糖",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/147_base_1712825561.zip"
+    },
+    "148": {
+      "name": "喝奶",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/148_base_1719222678.zip"
+    },
+    "169": {
+      "name": "手枪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/169_base_1712825561.zip"
+    },
+    "171": {
+      "name": "茶",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/171_base_1712825561.zip"
+    },
+    "172": {
+      "name": "眨眼睛",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/172_base_1712825561.zip"
+    },
+    "173": {
+      "name": "泪奔",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/173_base_1712825561.zip"
+    },
+    "174": {
+      "name": "无奈",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/174_base_1712825561.zip"
+    },
+    "175": {
+      "name": "卖萌",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/175_base_1712825561.zip"
+    },
+    "176": {
+      "name": "小纠结",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/176_base_1712825561.zip"
+    },
+    "177": {
+      "name": "喷血",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/177_base_1712825561.zip"
+    },
+    "178": {
+      "name": "斜眼笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/178_base_1712825561.zip"
+    },
+    "179": {
+      "name": "doge",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/179_base_1712825561.zip"
+    },
+    "181": {
+      "name": "戳一戳",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/181_base_1712825561.zip"
+    },
+    "182": {
+      "name": "笑哭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/182_base_1712825561.zip"
+    },
+    "183": {
+      "name": "我最美",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/183_base_1712825561.zip"
+    },
+    "185": {
+      "name": "羊驼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/185_base_1712825561.zip"
+    },
+    "187": {
+      "name": "幽灵",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/187_base_1712825561.zip"
+    },
+    "201": {
+      "name": "点赞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/201_base_1712825561.zip"
+    },
+    "212": {
+      "name": "托腮",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/212_base_1712825561.zip"
+    },
+    "262": {
+      "name": "脑阔疼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/262_base_1712825561.zip"
+    },
+    "263": {
+      "name": "沧桑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/263_base_1712825561.zip"
+    },
+    "264": {
+      "name": "捂脸",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/264_base_1712825561.zip"
+    },
+    "265": {
+      "name": "辣眼睛",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/265_base_1712825561.zip"
+    },
+    "266": {
+      "name": "哦哟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/266_base_1712825561.zip"
+    },
+    "267": {
+      "name": "头秃",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/267_base_1712825561.zip"
+    },
+    "268": {
+      "name": "问号脸",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/268_base_1712825561.zip"
+    },
+    "269": {
+      "name": "暗中观察",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/269_base_1712825561.zip"
+    },
+    "270": {
+      "name": "emm",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/270_base_1712825561.zip"
+    },
+    "271": {
+      "name": "吃瓜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/271_base_1712825561.zip"
+    },
+    "272": {
+      "name": "呵呵哒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/272_base_1712825561.zip"
+    },
+    "273": {
+      "name": "我酸了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/273_base_1712825561.zip"
+    },
+    "277": {
+      "name": "汪汪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/277_base_1712825561.zip"
+    },
+    "281": {
+      "name": "无眼笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/281_base_1712825561.zip"
+    },
+    "282": {
+      "name": "敬礼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/282_base_1712825561.zip"
+    },
+    "283": {
+      "name": "狂笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/283_base_1712825561.zip"
+    },
+    "284": {
+      "name": "面无表情",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/284_base_1712825561.zip"
+    },
+    "285": {
+      "name": "摸鱼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/285_base_1712825561.zip"
+    },
+    "286": {
+      "name": "魔鬼笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/286_base_1712825561.zip"
+    },
+    "287": {
+      "name": "哦",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/287_base_1712825561.zip"
+    },
+    "289": {
+      "name": "睁眼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/289_base_1712825561.zip"
+    },
+    "293": {
+      "name": "摸锦鲤",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/293_base_1712825561.zip"
+    },
+    "294": {
+      "name": "期待",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/294_base_1712825561.zip"
+    },
+    "295": {
+      "name": "拿到红包",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/295_base_1712825561.zip"
+    },
+    "297": {
+      "name": "拜谢",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/297_base_1712825561.zip"
+    },
+    "298": {
+      "name": "元宝",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/298_base_1712825561.zip"
+    },
+    "299": {
+      "name": "牛啊",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/299_base_1712825561.zip"
+    },
+    "300": {
+      "name": "胖三斤",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/300_base_1712825561.zip"
+    },
+    "302": {
+      "name": "左拜年",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/302_base_1712825561.zip"
+    },
+    "303": {
+      "name": "右拜年",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/303_base_1712825561.zip"
+    },
+    "305": {
+      "name": "右亲亲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/305_base_1712825561.zip"
+    },
+    "306": {
+      "name": "牛气冲天",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/306_base_1712825561.zip"
+    },
+    "307": {
+      "name": "喵喵",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/307_base_1712825561.zip"
+    },
+    "311": {
+      "name": "打call",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/311_base_1712825561.zip"
+    },
+    "312": {
+      "name": "变形",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/312_base_1712825561.zip"
+    },
+    "314": {
+      "name": "仔细分析",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/314_base_1712825561.zip"
+    },
+    "317": {
+      "name": "菜汪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/317_base_1712825561.zip"
+    },
+    "318": {
+      "name": "崇拜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/318_base_1712825561.zip"
+    },
+    "319": {
+      "name": "比心",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/319_base_1712825561.zip"
+    },
+    "320": {
+      "name": "庆祝",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/320_base_1712825561.zip"
+    },
+    "323": {
+      "name": "嫌弃",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/323_base_1712825561.zip"
+    },
+    "324": {
+      "name": "吃糖",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/324_base_1712825561.zip"
+    },
+    "325": {
+      "name": "惊吓",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/325_base_1712825561.zip"
+    },
+    "326": {
+      "name": "生气",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/326_base_1712825561.zip"
+    },
+    "332": {
+      "name": "举牌牌",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/332_base_1766043611.zip"
+    },
+    "333": {
+      "name": "烟花",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/333_base_1712825561.zip"
+    },
+    "334": {
+      "name": "虎虎生威",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/334_base_1712825561.zip"
+    },
+    "336": {
+      "name": "豹富",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/336_base_1712825561.zip"
+    },
+    "337": {
+      "name": "花朵脸",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/337_base_1712825561.zip"
+    },
+    "338": {
+      "name": "我想开了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/338_base_1712825561.zip"
+    },
+    "339": {
+      "name": "舔屏",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/339_base_1712825561.zip"
+    },
+    "341": {
+      "name": "打招呼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/341_base_1712825561.zip"
+    },
+    "342": {
+      "name": "酸Q",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/342_base_1712825561.zip"
+    },
+    "343": {
+      "name": "我方了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/343_base_1712825561.zip"
+    },
+    "344": {
+      "name": "大怨种",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/344_base_1755499209.zip"
+    },
+    "345": {
+      "name": "红包多多",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/345_base_1712825561.zip"
+    },
+    "346": {
+      "name": "你真棒棒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/346_base_1712825561.zip"
+    },
+    "347": {
+      "name": "大展宏兔",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/347_base_1712825561.zip"
+    },
+    "349": {
+      "name": "坚强",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/349_base_1712825561.zip"
+    },
+    "350": {
+      "name": "贴贴",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/350_base_1712825561.zip"
+    },
+    "351": {
+      "name": "敲敲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/351_base_1712825561.zip"
+    },
+    "352": {
+      "name": "咦",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/352_base_1712825561.zip"
+    },
+    "353": {
+      "name": "拜托",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/353_base_1712825561.zip"
+    },
+    "354": {
+      "name": "尊嘟假嘟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/354_base_1712825561.zip"
+    },
+    "355": {
+      "name": "耶",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/355_base_1712825561.zip"
+    },
+    "356": {
+      "name": "666",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/356_base_1712825561.zip"
+    },
+    "357": {
+      "name": "裂开",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/357_base_1712825561.zip"
+    },
+    "358": {
+      "name": "骰子",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/358_base_1755225670.zip"
+    },
+    "359": {
+      "name": "包剪锤",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/359_base_1755225670.zip"
+    },
+    "360": {
+      "name": "亲亲",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/360_base_1712825561.zip"
+    },
+    "361": {
+      "name": "狗狗笑哭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/361_base_1712825561.zip"
+    },
+    "362": {
+      "name": "好兄弟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/362_base_1712825561.zip"
+    },
+    "363": {
+      "name": "狗狗可怜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/363_base_1712825561.zip"
+    },
+    "364": {
+      "name": "超级赞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/364_base_1712825561.zip"
+    },
+    "365": {
+      "name": "狗狗生气",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/365_base_1712825561.zip"
+    },
+    "366": {
+      "name": "芒狗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/366_base_1712825561.zip"
+    },
+    "367": {
+      "name": "狗狗疑问",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/367_base_1712825561.zip"
+    },
+    "368": {
+      "name": "奥特笑哭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/368_base_1712825561.zip"
+    },
+    "369": {
+      "name": "彩虹",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/369_base_1712825561.zip"
+    },
+    "370": {
+      "name": "祝贺",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/370_base_1712825561.zip"
+    },
+    "371": {
+      "name": "冒泡",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/371_base_1712825561.zip"
+    },
+    "372": {
+      "name": "气呼呼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/372_base_1712825561.zip"
+    },
+    "373": {
+      "name": "忙",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/373_base_1712825561.zip"
+    },
+    "374": {
+      "name": "波波流泪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/374_base_1712825561.zip"
+    },
+    "375": {
+      "name": "超级鼓掌",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/375_base_1712825561.zip"
+    },
+    "376": {
+      "name": "跺脚",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/376_base_1712825561.zip"
+    },
+    "377": {
+      "name": "嗨",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/377_base_1712825561.zip"
+    },
+    "378": {
+      "name": "企鹅笑哭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/378_base_1712825561.zip"
+    },
+    "379": {
+      "name": "企鹅流泪",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/379_base_1712825561.zip"
+    },
+    "380": {
+      "name": "真棒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/380_base_1712825561.zip"
+    },
+    "381": {
+      "name": "路过",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/381_base_1712825561.zip"
+    },
+    "382": {
+      "name": "emo",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/382_base_1712825561.zip"
+    },
+    "383": {
+      "name": "企鹅爱心",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/383_base_1712825561.zip"
+    },
+    "384": {
+      "name": "晚安",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/384_base_1712825561.zip"
+    },
+    "385": {
+      "name": "太气了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/385_base_1712825561.zip"
+    },
+    "386": {
+      "name": "呜呜呜",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/386_base_1712825561.zip"
+    },
+    "387": {
+      "name": "太好笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/387_base_1712825561.zip"
+    },
+    "388": {
+      "name": "太头疼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/388_base_1712825561.zip"
+    },
+    "389": {
+      "name": "太赞了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/389_base_1712825561.zip"
+    },
+    "390": {
+      "name": "太头秃",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/390_base_1712825561.zip"
+    },
+    "391": {
+      "name": "太沧桑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/391_base_1712825561.zip"
+    },
+    "392": {
+      "name": "龙年快乐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/392_base_1712825561.zip"
+    },
+    "393": {
+      "name": "新年中龙",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/393_base_1712825561.zip"
+    },
+    "394": {
+      "name": "新年大龙",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/394_base_1712825561.zip"
+    },
+    "395": {
+      "name": "略略略",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/395_base_1712825561.zip"
+    },
+    "396": {
+      "name": "狼狗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/396_base_1712825561.zip"
+    },
+    "397": {
+      "name": "抛媚眼",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/397_base_1712825561.zip"
+    },
+    "398": {
+      "name": "超级ok",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/398_base_1712825561.zip"
+    },
+    "399": {
+      "name": "tui",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/399_base_1712825561.zip"
+    },
+    "400": {
+      "name": "快乐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/400_base_1712825561.zip"
+    },
+    "401": {
+      "name": "超级转圈",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/401_base_1712825561.zip"
+    },
+    "402": {
+      "name": "别说话",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/402_base_1712825561.zip"
+    },
+    "403": {
+      "name": "出去玩",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/403_base_1712825561.zip"
+    },
+    "404": {
+      "name": "闪亮登场",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/404_base_1712825561.zip"
+    },
+    "405": {
+      "name": "好运来",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/405_base_1712825561.zip"
+    },
+    "406": {
+      "name": "姐是女王",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/406_base_1712825561.zip"
+    },
+    "407": {
+      "name": "我听听",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/407_base_1712825561.zip"
+    },
+    "408": {
+      "name": "臭美",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/408_base_1712825561.zip"
+    },
+    "409": {
+      "name": "送你花花",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/409_base_1712825561.zip"
+    },
+    "410": {
+      "name": "么么哒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/410_base_1712825561.zip"
+    },
+    "411": {
+      "name": "一起嗨",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/411_base_1712825561.zip"
+    },
+    "412": {
+      "name": "开心",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/412_base_1712825561.zip"
+    },
+    "413": {
+      "name": "摇起来",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/413_base_1712825561.zip"
+    },
+    "415": {
+      "name": "划龙舟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/415_base_1717502894.zip"
+    },
+    "416": {
+      "name": "中龙舟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/416_base_1717502894.zip"
+    },
+    "417": {
+      "name": "大龙舟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/417_base_1717502894.zip"
+    },
+    "418": {
+      "name": "填罐罐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/418_base_1717502894.zip"
+    },
+    "419": {
+      "name": "火车",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/419_base_1727061166.zip"
+    },
+    "420": {
+      "name": "中火车",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/420_base_1727061166.zip"
+    },
+    "421": {
+      "name": "大火车",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/421_base_1727061166.zip"
+    },
+    "422": {
+      "name": "粽于等到你",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/422_base_1725334580.zip"
+    },
+    "423": {
+      "name": "复兴号",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/423_base_1727061166.zip"
+    },
+    "424": {
+      "name": "续标识",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/424_base_1725960670.zip"
+    },
+    "425": {
+      "name": "求放过",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/425_base_1725334580.zip"
+    },
+    "426": {
+      "name": "玩火",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/426_base_1725334580.zip"
+    },
+    "427": {
+      "name": "偷感",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/427_base_1725334580.zip"
+    },
+    "428": {
+      "name": "收到",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/428_base_1725334580.zip"
+    },
+    "429": {
+      "name": "蛇年快乐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/429_base_1736835691.zip"
+    },
+    "430": {
+      "name": "蛇身",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/430_base_1736835691.zip"
+    },
+    "431": {
+      "name": "蛇尾",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/431_base_1736838652.zip"
+    },
+    "432": {
+      "name": "灵蛇献瑞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/432_base_1736835691.zip"
+    },
+    "433": {
+      "name": "大鸽",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/433_base_1740541498.zip"
+    },
+    "434": {
+      "name": "鸽来了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/434_base_1740541498.zip"
+    },
+    "435": {
+      "name": "关我鸟事",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/435_base_1740541498.zip"
+    },
+    "436": {
+      "name": "跟鸽走",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/436_base_1740541498.zip"
+    },
+    "437": {
+      "name": "鸽鸽生气",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/437_base_1740541498.zip"
+    },
+    "438": {
+      "name": "可靠",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/438_base_1740541498.zip"
+    },
+    "439": {
+      "name": "鸽瞅瞅",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/439_base_1740541498.zip"
+    },
+    "440": {
+      "name": "鸽喜欢",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/440_base_1740541498.zip"
+    },
+    "441": {
+      "name": "相信鸽",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/441_base_1740541498.zip"
+    },
+    "442": {
+      "name": "鸽王",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/442_base_1740541498.zip"
+    },
+    "449": {
+      "name": "+1",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/449_base_1754559092.zip"
+    },
+    "450": {
+      "name": "撇嘴",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/450_base_1755829391.zip"
+    },
+    "451": {
+      "name": "色",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/451_base_1755829391.zip"
+    },
+    "452": {
+      "name": "微笑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/452_base_1755829391.zip"
+    },
+    "453": {
+      "name": "发呆",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/453_base_1755829391.zip"
+    },
+    "454": {
+      "name": "得意",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/454_base_1755829391.zip"
+    },
+    "455": {
+      "name": "害羞",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/455_base_1755829391.zip"
+    },
+    "456": {
+      "name": "闭嘴",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/456_base_1755829391.zip"
+    },
+    "457": {
+      "name": "睡",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/457_base_1755829391.zip"
+    },
+    "458": {
+      "name": "我吗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/458_base_1755829391.zip"
+    },
+    "459": {
+      "name": "优雅",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/459_base_1755829391.zip"
+    },
+    "460": {
+      "name": "硬撑",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/460_base_1755829391.zip"
+    },
+    "461": {
+      "name": "宕机",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/461_base_1755829391.zip"
+    },
+    "462": {
+      "name": "无语",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/462_base_1755829391.zip"
+    },
+    "463": {
+      "name": "新年快乐",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/463_base_1770110940.zip"
+    },
+    "464": {
+      "name": "马上到",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/464_base_1770110858.zip"
+    },
+    "465": {
+      "name": "拆红包",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/465_base_1770260458.zip"
+    },
+    "466": {
+      "name": "羞羞哒",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/466_base_1770110858.zip"
+    },
+    "467": {
+      "name": "摇花手",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/467_base_1770110940.zip"
+    },
+    "468": {
+      "name": "失眠",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/468_base_1770110858.zip"
+    },
+    "469": {
+      "name": "坚毅",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/469_base_1770110858.zip"
+    },
+    "470": {
+      "name": "马到成功",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/470_base_1770110858.zip"
+    },
+    "471": {
+      "name": "深情",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/471_base_1778739853.zip"
+    },
+    "472": {
+      "name": "心动",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/472_base_1778739853.zip"
+    },
+    "473": {
+      "name": "爱意",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/473_base_1778739853.zip"
+    },
+    "474": {
+      "name": "给你一拳",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/474_base_1781239647.zip"
+    },
+    "475": {
+      "name": "干饭",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/475_base_1781494455.zip"
+    },
+    "476": {
+      "name": "不是吧",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/476_base_1781494455.zip"
+    },
+    "477": {
+      "name": "你懂的",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/477_base_1781494455.zip"
+    },
+    "478": {
+      "name": "对的对的",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/478_base_1781494455.zip"
+    },
+    "479": {
+      "name": "不对不对",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/479_base_1781494455.zip"
+    },
+    "480": {
+      "name": "散味儿",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/480_base_1782964748.zip"
+    },
+    "481": {
+      "name": "学习",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/481_base_1782964748.zip"
+    },
+    "482": {
+      "name": "热化了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/482_base_1782964748.zip"
+    },
+    "483": {
+      "name": "略",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/483_base_1782964748.zip"
+    },
+    "484": {
+      "name": "比爱心",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/484_base_1782964748.zip"
+    },
+    "485": {
+      "name": "开学啦",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/485_base_1787314256.zip"
+    },
+    "486": {
+      "name": "开学啦2",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/486_base_1787314256.zip"
+    },
+    "487": {
+      "name": "开学啦3",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/487_base_1787314256.zip"
+    },
+    "488": {
+      "name": "开学大吉",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/488_base_1787730114.zip"
+    },
+    "489": {
+      "name": "知识增加",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/489_base_1787734858.zip"
+    },
+    "490": {
+      "name": "能送我吗",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/490_base_1787734858.zip"
+    },
+    "491": {
+      "name": "自信学霸",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/491_base_1787734858.zip"
+    },
+    "492": {
+      "name": "让我细品",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/492_base_1787734858.zip"
+    },
+    "493": {
+      "name": "又是早八",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/493_base_1787734858.zip"
+    },
+    "494": {
+      "name": "举杯邀月",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/494_base_1789715609.zip"
+    },
+    "495": {
+      "name": "兔来",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/495_base_1789715609.zip"
+    },
+    "496": {
+      "name": "阴晴圆缺",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/496_base_1789715609.zip"
+    },
+    "497": {
+      "name": "休假了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/497_base_1789715609.zip"
+    },
+    "498": {
+      "name": "中!",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/498_base_1789715609.zip"
+    },
+    "499": {
+      "name": "观月C位",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/499_base_1789715609.zip"
+    },
+    "500": {
+      "name": "秋秋赏月",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/500_base_1789715609.zip"
+    },
+    "501": {
+      "name": "秋秋之约",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/501_base_1789715609.zip"
+    },
+    "502": {
+      "name": "秋秋泛舟",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/502_base_1789715609.zip"
+    },
+    "503": {
+      "name": "秋愿达成",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/503_base_1789715609.zip"
+    },
+    "504": {
+      "name": "同你玩",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/504_base_1789715609.zip"
+    },
+    "505": {
+      "name": "送花花",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/505_base_1789715609.zip"
+    },
+    "506": {
+      "name": "捡到宝了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/506_base_1789715609.zip"
+    },
+    "507": {
+      "name": "被发现了",
+      "archive": "https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/507_base_1789715609.zip"
+    }
+  }
+}

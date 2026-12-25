@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+
+START=14
+STOP=86
+
+start() {
+	[ -f /etc/elysium/update/pending.json ] || return 0
+	if ! /usr/sbin/elysiumd --system-update-inherit-configuration > /tmp/elysium-update-configuration.log 2>&1; then
+		logger -t elysium-update 'Configuration inheritance failed. Returning to the confirmed system.'
+		sync
+		mount -o remount,ro / || true
+		reboot -f
+		return 1
+	fi
+}

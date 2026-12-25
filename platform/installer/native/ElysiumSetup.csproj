@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Elysium-OS-Setup</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FactoryImage.cs" Link="FactoryImage.cs" />
+    <Compile Include="$(InstallerBuildInfo)" Link="InstallerBuild.g.cs" Condition="'$(InstallerBuildInfo)' != ''" />
+  </ItemGroup>
+  <Target Name="RequirePinnedManifest" BeforeTargets="CoreCompile" Condition="!Exists('$(InstallerBuildInfo)')">
+    <Error Text="Set InstallerBuildInfo to the generated C# file pinning this package's image.json SHA-256." />
+  </Target>
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish">
+    <ItemGroup>
+      <RuntimePackNotice Include="@(ResolvedRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <RuntimePackNotice Include="@(ResolvedRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimePackNotice)" DestinationFiles="@(RuntimePackNotice->'$(PublishDir)/DOTNET-%(Filename)%(Extension)')" />
+  </Target>
+</Project>

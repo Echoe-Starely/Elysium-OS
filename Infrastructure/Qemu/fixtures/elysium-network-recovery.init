@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+
+START=15
+STOP=10
+
+STATE_ROOT=/etc/elysium-test/network-recovery
+PROBE=/usr/sbin/network-role-recovery-probe
+NETWORK_CONFIG=/etc/config/network
+
+start() {
+	mkdir -p "$STATE_ROOT"
+	"$PROBE" recover "$STATE_ROOT" "$NETWORK_CONFIG" \
+		>"$STATE_ROOT/boot-recovery-result.json" \
+		2>"$STATE_ROOT/boot-recovery-error.log"
+}

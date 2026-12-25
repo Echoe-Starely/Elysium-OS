@@ -1,0 +1,55 @@
+#!/bin/sh
+# PID 1 in the independent maintenance initramfs. The installed system stays offline.
+export PATH=/bin:/usr/sbin
+B=/bin/busybox
+[ "$$" -eq 1 ] || exit 1
+# The kernel creates the initramfs root before extracting the archive. Use the
+# same trusted directory permissions as the installed filesystem.
+$B chmod 0755 / /mnt || exit 1
+$B mount -t proc proc /proc || exit 1
+$B mount -t sysfs sysfs /sys || exit 1
+$B mount -t devtmpfs -o mode=0755 devtmpfs /dev || $B mount -t tmpfs -o mode=0755 tmpfs /dev || exit 1
+[ -c /dev/console ] || $B mknod /dev/console c 5 1
+[ -c /dev/null ] || $B mknod /dev/null c 1 3
+[ -c /dev/zero ] || $B mknod /dev/zero c 1 5
+[ -c /dev/random ] || $B mknod /dev/random c 1 8
+[ -c /dev/urandom ] || $B mknod /dev/urandom c 1 9
+exec </dev/console >/dev/console 2>&1
+# Kernel messages reach both configured consoles. Userspace opens only the
+# preferred one (the last name in sysfs), normally the serial port.
+read -r consoles < /sys/class/tty/console/active || consoles=
+mirror_video=false
+case "${consoles##* }" in
+    tty[0-9]*) ;;
+    *) if [ -d /sys/class/tty/tty1 ]; then
+           [ -c /dev/tty1 ] || $B mknod /dev/tty1 c 4 1
+           [ -c /dev/tty1 ] && mirror_video=true
+       fi ;;
+esac
+report() {
+    printf '%s\n' "$1"
+    if $mirror_video; then
+        { printf '%s\n' "$1" > /dev/tty1; } 2>/dev/null || :
+    fi
+}
+
+report "Elysium storage maintenance. The web interface is offline. Keep power on."
+if $mirror_video && $B mknod /run/maintenance-output p; then
+    while IFS= read -r line || [ -n "$line" ]; do report "$line"; done < /run/maintenance-output &
+    relay=$!
+    /usr/sbin/elysiumd --storage-maintenance-boot > /run/maintenance-output 2>&1
+    status=$?
+    wait "$relay"
+else
+    /usr/sbin/elysiumd --storage-maintenance-boot
+    status=$?
+fi
+if [ "$status" -eq 0 ]; then
+    report "Leaving maintenance. Restarting into Elysium OS."
+    $B sync
+    $B reboot -f
+    report "Automatic reboot failed."
+else
+    report "Maintenance stopped (exit $status). Keep power on and record the error above for recovery."
+fi
+while :; do $B sleep 60; done

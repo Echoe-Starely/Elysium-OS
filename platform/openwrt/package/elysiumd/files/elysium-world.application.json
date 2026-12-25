@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "elysium.world",
+  "name": "Elysium World",
+  "version": "0.1.0",
+  "package": "elysiumd",
+  "runtime": "systemService",
+  "services": ["elysium-world", "elysium-world-guard"],
+  "requestedCapabilities": ["network.read", "network.write"]
+}
