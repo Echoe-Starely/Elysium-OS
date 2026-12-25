@@ -1,0 +1,23 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.tgz binary
+*.gz binary
+*.img binary
+*.qcow2 binary
+
+# Unified diffs must keep their context prefixes and original spacing.
+*.patch -whitespace
+*.ttf binary
+
+# Preserve upstream notices and byte-verified overlays for legacy builds.
+platform/openwrt/package/elysiumd/files/antialias/JetBrainsMono-OFL.txt whitespace=-blank-at-eol
+platform/openwrt/terminal/fbterm/GCC-Runtime.txt whitespace=-blank-at-eof
+platform/openwrt/world-core/production/licenses/world-protocols.txt whitespace=-blank-at-eol
+platform/openwrt/world-core/production/daemon/**/*.rs whitespace=-blank-at-eof
+platform/openwrt/world-core/production/renderer/**/*.rs whitespace=-blank-at-eof
