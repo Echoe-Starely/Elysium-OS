@@ -56,6 +56,8 @@ export interface SystemUpdateTask {
   id: string;
   action: SystemUpdateAction;
   manifestSha256: string;
+  downloadedBytes?: number;
+  totalBytes?: number;
   state: "accepted" | "running" | "succeeded" | "failed";
   error: "submission_not_delivered" | "system_update_action_refused" | null;
 }
@@ -92,11 +94,18 @@ export function isAvailableSystemUpdate(value: unknown): value is AvailableSyste
   return isStagedSystemUpdate(upload);
 }
 export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
-  if (!record(value) || !keys(value, ["id", "action", "manifestSha256", "state", "error"])
+  const base = ["id", "action", "manifestSha256", "state", "error"];
+  if (!record(value) || (!keys(value, base) && !keys(value, [...base, "downloadedBytes", "totalBytes"]))
     || typeof value.id !== "string" || !/^[a-f0-9]{64}$/.test(value.id)
     || typeof value.manifestSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.manifestSha256)
     || !["download", "install", "prepare", "schedule", "cancel", "restart"].includes(value.action as string)
     || !["accepted", "running", "succeeded", "failed"].includes(value.state as string)) return false;
+  if ("downloadedBytes" in value || "totalBytes" in value) {
+    if (value.action !== "download" || value.state !== "running"
+      || typeof value.downloadedBytes !== "number" || typeof value.totalBytes !== "number"
+      || !Number.isSafeInteger(value.downloadedBytes) || !Number.isSafeInteger(value.totalBytes)
+      || value.totalBytes <= 0 || value.downloadedBytes < 0 || value.downloadedBytes > value.totalBytes) return false;
+  }
   return value.state === "failed"
     ? value.error === "submission_not_delivered" || value.error === "system_update_action_refused"
     : value.error === null;

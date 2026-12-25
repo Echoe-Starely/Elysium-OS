@@ -177,6 +177,7 @@ pub(crate) fn download_release(selected_manifest: &str) -> io::Result<()> {
         return Err(refused("remote release differs from the selected update"));
     }
     let target = format!("{}/system-update/.incoming.elyupd", data::DATA_ROOT);
+    let _progress = spool::track_download(release.bundle_bytes);
     spool::stage_selected(
         release.bundle_bytes,
         Some(selected_manifest),

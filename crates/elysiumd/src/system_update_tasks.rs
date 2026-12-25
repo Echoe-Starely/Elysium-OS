@@ -53,6 +53,10 @@ struct Task {
     manifest_sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_point_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    downloaded_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_bytes: Option<u64>,
     state: State,
     error: Option<&'static str>,
 }
@@ -102,9 +106,17 @@ pub(super) fn route(
         let Ok(latest) = LATEST.lock() else {
             return fail(503, "system_update_task_unavailable");
         };
-        let task = latest
+        let mut task = latest
             .as_ref()
-            .filter(|task| task.recovery_point_id.is_some() == restore);
+            .filter(|task| task.recovery_point_id.is_some() == restore)
+            .cloned();
+        if let Some(task) = task.as_mut().filter(|task| {
+            matches!(task.action, Action::Download) && task.state == State::Running
+        }) && let Some((downloaded, total)) = crate::system_update_install::download_progress()
+        {
+            task.downloaded_bytes = Some(downloaded);
+            task.total_bytes = Some(total);
+        }
         return (
             json_response(200, "OK", json!({"schemaVersion":1,"task":task})),
             None,
@@ -143,6 +155,8 @@ pub(super) fn route(
         action,
         manifest_sha256,
         recovery_point_id,
+        downloaded_bytes: None,
+        total_bytes: None,
         state: State::Accepted,
         error: None,
     };
