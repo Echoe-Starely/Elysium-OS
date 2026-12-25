@@ -1,0 +1,351 @@
+//! One admitted update action at a time. Durable installation state is observed separately.
+use super::*;
+use crate::auth::{
+    AuthRequest, AuthenticationService, Capability, SecureRandom, SystemSecureRandom,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, mpsc};
+
+pub(super) const PATH: &str = "/api/v1/system/update/task";
+pub(super) const RESTORE_PATH: &str = "/api/v1/system/configuration/restore-task";
+pub(super) const RESTORE_STATUS_PATH: &str = "/api/v1/system/configuration/restore-status";
+static LATEST: Mutex<Option<Task>> = Mutex::new(None);
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Action {
+    Download,
+    Install,
+    Prepare,
+    Schedule,
+    Cancel,
+    Restart,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Intent {
+    action: Action,
+    manifest_sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RestoreIntent {
+    action: Action,
+    manifest_sha256: String,
+    recovery_point_id: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum State {
+    Accepted,
+    Running,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Task {
+    id: String,
+    action: Action,
+    manifest_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_point_id: Option<String>,
+    state: State,
+    error: Option<&'static str>,
+}
+
+pub(super) fn route(
+    request: &Request,
+    source: RuntimeSource,
+    authentication: &dyn AuthenticationService,
+) -> (Response, Option<mpsc::Sender<()>>) {
+    let restore = request.path == RESTORE_PATH;
+    let restore_status = request.path == RESTORE_STATUS_PATH;
+    let fail = |status, code| {
+        (
+            auth_response(crate::package_submission::refuse(status, code)),
+            None,
+        )
+    };
+    if !authentication.enabled() {
+        return fail(503, "authentication_required");
+    }
+    if !matches!(request.method.as_str(), "GET" | "POST")
+        || (restore_status && request.method != "GET")
+    {
+        return fail(405, "method_not_allowed");
+    }
+    let capability = if request.method == "GET" {
+        Capability::SystemRead
+    } else {
+        Capability::SystemUpdateWrite
+    };
+    if let Err(response) = authentication.authorize(auth_request(request), capability) {
+        return (auth_response(response), None);
+    }
+    if source != RuntimeSource::Openwrt || std::env::var_os("ELYSIUMD_OPENWRT_BASELINE").is_some() {
+        return fail(503, "live_source_required");
+    }
+    if request.method == "GET" {
+        if !request.body.is_empty() {
+            return fail(400, "unexpected_request_body");
+        }
+        if restore_status {
+            return match crate::system_update_install::restore_snapshot() {
+                Ok(value) => (json_response(200, "OK", value), None),
+                Err(_) => fail(503, "configuration_restore_unavailable"),
+            };
+        }
+        let Ok(latest) = LATEST.lock() else {
+            return fail(503, "system_update_task_unavailable");
+        };
+        let task = latest
+            .as_ref()
+            .filter(|task| task.recovery_point_id.is_some() == restore);
+        return (
+            json_response(200, "OK", json!({"schemaVersion":1,"task":task})),
+            None,
+        );
+    }
+    if request
+        .content_type
+        .as_deref()
+        .and_then(|v| v.split(';').next())
+        != Some("application/json")
+    {
+        return fail(415, "json_required");
+    }
+    if request.body.len() > 256 {
+        return fail(400, "invalid_system_update_action");
+    }
+    let Some((action, manifest_sha256, recovery_point_id)) = parse_intent(&request.body, restore)
+    else {
+        return fail(400, "invalid_system_update_action");
+    };
+    let Ok(mut latest) = LATEST.lock() else {
+        return fail(503, "system_update_task_unavailable");
+    };
+    if latest
+        .as_ref()
+        .is_some_and(|task| matches!(task.state, State::Accepted | State::Running))
+    {
+        return fail(409, "system_update_task_busy");
+    }
+    let mut nonce = [0; 16];
+    if SystemSecureRandom.fill(&mut nonce).is_err() {
+        return fail(503, "system_update_task_unavailable");
+    }
+    let task = Task {
+        id: crate::system_update_bundle::hex_sha256(&nonce),
+        action,
+        manifest_sha256,
+        recovery_point_id,
+        state: State::Accepted,
+        error: None,
+    };
+    let (start, wait) = mpsc::channel();
+    let worker = task.clone();
+    if std::thread::Builder::new()
+        .name("system-update".into())
+        .spawn(move || {
+            if wait.recv_timeout(Duration::from_secs(5)).is_err() {
+                set_state(&worker.id, State::Failed, Some("submission_not_delivered"));
+                return;
+            }
+            set_state(&worker.id, State::Running, None);
+            let result = std::panic::catch_unwind(|| execute(&worker));
+            if matches!(result, Ok(Ok(()))) {
+                set_state(&worker.id, State::Succeeded, None);
+            } else {
+                if let Ok(Err(error)) = result {
+                    eprintln!("system update action refused: {error}");
+                }
+                set_state(
+                    &worker.id,
+                    State::Failed,
+                    Some("system_update_action_refused"),
+                );
+            }
+        })
+        .is_err()
+    {
+        return fail(503, "system_update_task_unavailable");
+    }
+    *latest = Some(task.clone());
+    (
+        json_response(202, "Accepted", json!({"schemaVersion":1,"task":task})),
+        Some(start),
+    )
+}
+
+fn parse_intent(bytes: &[u8], restore: bool) -> Option<(Action, String, Option<String>)> {
+    let (action, hash, point) = if restore {
+        let intent: RestoreIntent = serde_json::from_slice(bytes).ok()?;
+        if matches!(intent.action, Action::Download | Action::Install)
+            || !crate::system_update_install::is_recovery_point_id(&intent.recovery_point_id)
+        {
+            return None;
+        }
+        (
+            intent.action,
+            intent.manifest_sha256,
+            Some(intent.recovery_point_id),
+        )
+    } else {
+        let intent: Intent = serde_json::from_slice(bytes).ok()?;
+        (intent.action, intent.manifest_sha256, None)
+    };
+    if hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    Some((action, hash, point))
+}
+
+fn auth_request(request: &Request) -> AuthRequest<'_> {
+    AuthRequest {
+        method: &request.method,
+        path: &request.path,
+        content_type: request.content_type.as_deref(),
+        host: request.host.as_deref(),
+        origin: request.origin.as_deref(),
+        cookie: request.cookie.as_deref(),
+        csrf_token: request.csrf_token.as_deref(),
+        body: &request.body,
+    }
+}
+
+pub(super) fn release(
+    request: &Request,
+    authentication: &dyn AuthenticationService,
+    start: mpsc::Sender<()>,
+) {
+    if authentication
+        .authorize(auth_request(request), Capability::SystemUpdateWrite)
+        .is_ok()
+    {
+        let _ = start.send(());
+    }
+}
+
+fn set_state(id: &str, state: State, error: Option<&'static str>) {
+    if let Ok(mut latest) = LATEST.lock()
+        && let Some(task) = latest.as_mut().filter(|task| task.id == id)
+    {
+        task.state = state;
+        task.error = error;
+    }
+}
+
+fn execute(task: &Task) -> io::Result<()> {
+    use crate::system_update_install::{
+        arm_matching, cancel_matching, download_release, prepare_staged, reboot_matching,
+    };
+    match task.action {
+        Action::Download => download_release(&task.manifest_sha256),
+        Action::Install => install_and_restart(
+            || prepare_staged(&task.manifest_sha256, None).map(|_| ()),
+            || arm_matching(&task.manifest_sha256, None).map(|_| ()),
+            || reboot_matching(&task.manifest_sha256, None),
+        ),
+        Action::Prepare => {
+            prepare_staged(&task.manifest_sha256, task.recovery_point_id.as_deref()).map(|_| ())
+        }
+        Action::Schedule => {
+            arm_matching(&task.manifest_sha256, task.recovery_point_id.as_deref()).map(|_| ())
+        }
+        Action::Cancel => {
+            cancel_matching(&task.manifest_sha256, task.recovery_point_id.as_deref()).map(|_| ())
+        }
+        Action::Restart => {
+            reboot_matching(&task.manifest_sha256, task.recovery_point_id.as_deref())
+        }
+    }
+}
+
+fn install_and_restart(
+    prepare: impl FnOnce() -> io::Result<()>,
+    schedule: impl FnOnce() -> io::Result<()>,
+    restart: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    prepare()?;
+    schedule()?;
+    restart()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn install_restarts_only_after_both_preparation_and_boot_scheduling_succeed() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        install_and_restart(
+            || {
+                calls.borrow_mut().push("prepare");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("schedule");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("restart");
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(*calls.borrow(), ["prepare", "schedule", "restart"]);
+        assert!(
+            install_and_restart(
+                || Err(io::Error::other("bad image")),
+                || panic!("must not schedule invalid image"),
+                || panic!("must not reboot invalid image")
+            )
+            .is_err()
+        );
+        assert!(
+            install_and_restart(
+                || Ok(()),
+                || Err(io::Error::other("boot selection failed")),
+                || panic!("must not reboot without scheduled image")
+            )
+            .is_err()
+        );
+        let intent =
+            serde_json::to_vec(&json!({"action":"install", "manifestSha256":"a".repeat(64)}))
+                .unwrap();
+        assert!(parse_intent(&intent, false).is_some());
+        assert!(parse_intent(&intent, true).is_none());
+    }
+    #[test]
+    fn restore_admission_strictly_binds_both_identifiers_without_changing_update_requests() {
+        let digest = "a".repeat(64);
+        let point = "00000000000000000001";
+        let ordinary = json!({"action":"prepare","manifestSha256":digest});
+        assert!(parse_intent(&serde_json::to_vec(&ordinary).unwrap(), false).is_some());
+        assert!(parse_intent(&serde_json::to_vec(&ordinary).unwrap(), true).is_none());
+        for action in ["prepare", "schedule", "cancel", "restart"] {
+            let restore = json!({"action":action,"manifestSha256":digest,"recoveryPointId":point});
+            let bytes = serde_json::to_vec(&restore).unwrap();
+            assert!(parse_intent(&bytes, false).is_none());
+            let (_, hash, id) = parse_intent(&bytes, true).unwrap();
+            assert_eq!(hash, digest);
+            assert_eq!(id.as_deref(), Some(point));
+        }
+        for restore in [
+            json!({"action":"download","manifestSha256":digest,"recoveryPointId":point}),
+            json!({"action":"prepare","manifestSha256":"../malformed","recoveryPointId":point}),
+            json!({"action":"prepare","manifestSha256":digest,"recoveryPointId":"00000000000000000000"}),
+            json!({"action":"prepare","manifestSha256":digest,"recoveryPointId":point,"path":"/tmp"}),
+        ] {
+            assert!(parse_intent(&serde_json::to_vec(&restore).unwrap(), true).is_none());
+        }
+    }
+}
