@@ -509,8 +509,8 @@ mod tests {
 
     #[test]
     fn boot_disk_uses_valid_backup_only_when_primary_is_invalid() {
-        const PREFIX: &[u8] = include_bytes!("../../../Documentation/Development/Capacity/20261118-native-data/native-data-capacity-20261118-024252/factory-prefix.bin");
-        const BACKUP: &[u8] = include_bytes!("../../../Documentation/Development/Capacity/20261118-native-data/native-data-capacity-20261118-024252/factory-backup.bin");
+        const PREFIX: &[u8] = include_bytes!("../tests/fixtures/factory-gpt/factory-prefix.bin");
+        const BACKUP: &[u8] = include_bytes!("../tests/fixtures/factory-gpt/factory-backup.bin");
         let fd = unsafe { libc::memfd_create(c"test-gpt-boot".as_ptr(), libc::MFD_CLOEXEC) };
         assert!(fd >= 0);
         let disk = unsafe { File::from_raw_fd(fd) };
