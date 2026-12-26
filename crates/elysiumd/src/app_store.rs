@@ -1,6 +1,6 @@
 //! Each installed generation is an immutable, root-only image on Data (noexec).
-//! Only the code named here crosses a system upgrade. Neither Python adapters,
-//! init scripts nor a path or permission from Data can enter the new root.
+//! Only the installed, verified code crosses a system upgrade. No init scripts,
+//! privileged launchers, vault or paths or permissions from Data enter the new root.
 //! The activation xattr pins the image, so a rollback selects the old image too.
 use super::super::{application_data, data, refused, replace_file};
 use super::*;
@@ -35,6 +35,24 @@ fn collect(path: &Path, app: &str, update: Option<(&[u8], &ModuleIndex)>) -> Res
         code.insert("world-core".into(), bytes);
     } else if app == "chat" {
         open_code(path, true)?;
+        if let Some((payload, index)) = update
+            && complete_chat(index)
+        {
+            for (name, range) in index {
+                code.insert(name.clone(), payload[range.clone()].to_vec());
+            }
+            return Ok(code);
+        }
+        if path.join(CHAT_RUNTIME).try_exists().map_err(failure)? {
+            if update.is_some() {
+                return Err(INVALID);
+            }
+            for name in chat_sources(path)? {
+                let bytes = read_one(&path.join(&name), MIB)?;
+                code.insert(name, bytes);
+            }
+            return complete_chat(&code).then_some(code).ok_or(INVALID);
+        }
         for &name in CHAT_MODULES {
             let bytes = match update.and_then(|(p, index)| index.get(name).map(|r| &p[r.clone()])) {
                 Some(bytes) => bytes.to_vec(),
@@ -186,8 +204,23 @@ impl Image {
         let path = target(base, app)?;
         let chat = app == "chat";
         open_code(&path, chat)?;
+        let full = chat && complete_chat(&self.code);
+        if full {
+            if !self.code.keys().all(|n| chat_source(n)) {
+                return Err(INVALID);
+            }
+            for name in chat_sources(&path)? {
+                if !self.code.contains_key(&name) {
+                    fs::remove_file(path.join(name)).map_err(failure)?;
+                }
+            }
+        }
         for (name, bytes) in &self.code {
             let dest = if chat { path.join(name) } else { path.clone() };
+            if full && !dest.try_exists().map_err(failure)? {
+                write_code(&dest, bytes, 0o644)?;
+                continue;
+            }
             let original = open_code(&dest, false)?;
             let mode = original.metadata().map_err(failure)?.mode() & 0o777;
             if !chat && mode & 0o111 == 0 {
@@ -205,6 +238,9 @@ impl Image {
             }
         }
         let mut receipt = self.receipt.clone();
+        if full {
+            open_code(&path, true)?.sync_all().map_err(failure)?;
+        }
         receipt.os = os;
         receipt.generation = Some(self.digest.clone());
         seal(&open_code(&path, chat)?, &receipt, 0)?;
@@ -312,6 +348,54 @@ pub(in super::super) fn proof(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whole_chat_generation_follows_the_app_and_keeps_host_tools() {
+        let temp = std::env::temp_dir().join(format!("chat-generation-{}", std::process::id()));
+        let dir = temp.join(CHAT);
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "native-jail",
+            "chat_credential_vault.py",
+            "chat_obsolete.py",
+            "worker.py",
+        ] {
+            write_code(&dir.join(name), b"base", 0o644).unwrap();
+        }
+        let mut index = ModuleIndex::new();
+        for name in CHAT_ENTRYPOINTS.into_iter().chain(["chat_future.py"]) {
+            index.insert(name.to_string(), 0..3);
+        }
+        let code = collect(&dir, "chat", Some((b"new", &index))).unwrap();
+        let installed = Image::new(
+            Receipt {
+                app: "chat".into(),
+                os: 1295,
+                counter: 17,
+                version: "2.0.1".into(),
+                activated: true,
+                generation: None,
+                builtin: false,
+                boot: "00000000-0000-4000-8000-000000000001".into(),
+            },
+            code,
+        )
+        .unwrap();
+        for os in [1296, 1297] {
+            installed.project(&temp, os).unwrap();
+            assert_eq!(
+                Image::active(&temp, "chat", os).unwrap().digest,
+                installed.digest
+            );
+            assert_eq!(fs::read(dir.join("chat_future.py")).unwrap(), b"new");
+            assert!(!dir.join("chat_obsolete.py").exists());
+            for name in ["native-jail", "chat_credential_vault.py"] {
+                assert_eq!(fs::read(dir.join(name)).unwrap(), b"base");
+            }
+        }
+        fs::write(dir.join("worker.py"), b"changed").unwrap();
+        assert!(Image::active(&temp, "chat", 1297).is_err());
+        fs::remove_dir_all(temp).unwrap();
+    }
     #[test]
     fn only_empty_unsealed_slots_are_pristine() {
         let base = std::env::temp_dir().join(format!("elysium-factory-{}", std::process::id()));

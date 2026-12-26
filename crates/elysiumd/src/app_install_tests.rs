@@ -121,6 +121,54 @@ fn rejects_wrong_architecture_dynamic_dependencies_and_malformed_program_headers
 }
 
 #[test]
+fn full_chat_packages_can_add_and_retire_modules_but_never_replace_host_files() {
+    let tmp = Fixture::new();
+    let old = tmp.0.join(CHAT);
+    let new = tmp.0.join("staged");
+    write_code(&old.join("chat_credential_vault.py"), b"vault", 0o644).unwrap();
+    let body = &b"pass\n"[..];
+    let mut entries = CHAT_ENTRYPOINTS.map(|name| (name, body)).to_vec();
+    for name in [
+        "chat_credential_vault.py",
+        "qq-native.py",
+        "patch-login.py",
+        "native-jail",
+        "../chat_out.py",
+        "chat_../out.py",
+        "sitecustomize.py",
+        "chat_X.py",
+    ] {
+        entries.push((name, body));
+        assert!(modules(&archive(&entries)).is_err(), "{name}");
+        entries.pop();
+    }
+    entries.push(("chat_extension.py", body));
+    let bytes = archive(&entries);
+    let mut r = release("chat", &bytes, 5);
+    assert!(verify(&r, bytes.clone()).is_err());
+    r.min_os = 1295;
+    let verified = verify(&r, bytes.clone()).unwrap();
+    stage_chat(&old, &new, &bytes, verified.files).unwrap();
+    assert!(!new.join("chat_archive.py").exists());
+    assert!(old.join("chat_archive.py").exists());
+    assert_eq!(fs::read(new.join("chat_extension.py")).unwrap(), body);
+    assert_eq!(fs::read(new.join("native-jail")).unwrap(), b"system");
+    assert_eq!(
+        fs::read(new.join("chat_credential_vault.py")).unwrap(),
+        b"vault"
+    );
+    assert!(
+        unchanged(
+            &new,
+            &open_code(&new, true).unwrap(),
+            &bytes,
+            &modules(&bytes).unwrap()
+        )
+        .unwrap()
+    );
+}
+
+#[test]
 fn accepts_only_direct_nonempty_unique_business_sources_in_a_single_ustar() {
     let body = b"print(1)\n";
     for name in CHAT_MODULES {
@@ -239,7 +287,10 @@ fn world_receipt_tracks_activation_reboot_and_factory_replacement() {
         current(&live, "world", 1275, NEXT),
         Ok(Some((4, "1.0.4".into(), false)))
     );
-    assert_eq!(current(&live, "world", 1276, NEXT), Err("app_state_unavailable"));
+    assert_eq!(
+        current(&live, "world", 1276, NEXT),
+        Err("app_state_unavailable")
+    );
     assert_eq!(
         apply(&tmp.0, &r, &bytes, NEXT.into()),
         Err("release_changed")
