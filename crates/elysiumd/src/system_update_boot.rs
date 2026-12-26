@@ -506,6 +506,14 @@ fn confirm(pending: &mut PreparedUpdate) -> io::Result<()> {
     )?;
     Ok(())
 }
+// The confirmation must be durable before removing the retry source. A busy
+// or unavailable Data volume must not turn a successful boot into a rollback.
+fn cleanup_confirmed(pending: &PreparedUpdate) {
+    if spool::remove_confirmed(pending).is_err() {
+        eprintln!("system update: deferred package cleanup until next boot");
+    }
+}
+
 pub fn health() -> io::Result<serde_json::Value> {
     if unsafe { libc::geteuid() } != 0 {
         return Err(refused(
@@ -518,12 +526,16 @@ pub fn health() -> io::Result<serde_json::Value> {
     }
     let mut pending: PreparedUpdate = json_file(&path)?;
     if pending.phase == "confirmed" {
+        cleanup_confirmed(&pending);
         return Ok(serde_json::json!({"status":"ALREADY_CONFIRMED"}));
     }
     let end = Instant::now() + Duration::from_secs(60);
     loop {
         match confirm(&mut pending) {
-            Ok(()) => return Ok(serde_json::json!({"status":"CONFIRMED","update":pending})),
+            Ok(()) => {
+                cleanup_confirmed(&pending);
+                return Ok(serde_json::json!({"status":"CONFIRMED","update":pending}));
+            }
             Err(error) if Instant::now() >= end => {
                 // Graceful shutdown lets netifd terminate PPP before the old slot boots.
                 if pending.candidate_slot != "system" { let _ = capture("/sbin/reboot", &[]); }
