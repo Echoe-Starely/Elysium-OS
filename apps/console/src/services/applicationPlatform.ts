@@ -7,6 +7,7 @@ export interface Application {
   repository: string;
   sha256: string;
   native: boolean;
+  icons?: Array<"light"|"dark">;
   permissions: string[];
 }
 export interface RunningApp extends Application { enabled: boolean; running: boolean }
@@ -44,7 +45,7 @@ export const applicationPlatform = {
   async list(): Promise<RunningApp[]> {
     const { applications, api } = await (await request("")).json();
     if (api !== 1 || !Array.isArray(applications)) throw new Error("unsupported application API");
-    return applications.filter(item => !item.native);
+    return applications;
   },
   async upload(file: File, step: "inspect" | "install"): Promise<Application> {
     if (!file.size || file.size > 72 * 1024 * 1024) throw new GatewayHttpError("", 422, "invalid_size");

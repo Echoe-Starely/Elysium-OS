@@ -11,6 +11,8 @@ use std::{
 
 #[path = "app_process.rs"]
 mod process;
+#[path = "app_icon.rs"]
+mod icon;
 pub(crate) const LIMIT: usize = 72 * 1024 * 1024;
 const ROOT: &str = "app-platform";
 const MAGIC: &[u8] = b"ELYKIT1\n";
@@ -128,7 +130,11 @@ impl Kit {
     }
     fn description(&self) -> Value {
         let m = &self.meta;
-        json!({"id":m.id,"name":m.name,"version":m.version,"repository":m.repository,"permissions":m.permissions,"counter":m.counter,"sha256":self.hash,"native":native(&m.id)})
+        let mut result = json!({"id":m.id,"name":m.name,"version":m.version,"repository":m.repository,"permissions":m.permissions,"counter":m.counter,"sha256":self.hash,"native":native(&m.id)});
+        if icon::pair(self.view(), native(&m.id)).is_some() {
+            result["icons"] = json!(["light", "dark"]);
+        }
+        result
     }
     fn save(&self, dir: &Path) -> Result<()> {
         let file = dir.join(&self.hash);
@@ -365,6 +371,13 @@ pub(crate) fn list() -> Result<Value> {
         }
     }
     Ok(json!({"api":1,"applications":values,"bundledApps":bundled}))
+}
+// Icons are part of the verified UI payload, independent of the service state.
+pub(crate) fn app_icon(id: &str, query: &str) -> Result<Vec<u8>> {
+    let apps = APPS.lock().map_err(storage)?;
+    let app = apps.get(id).ok_or("not_installed")?;
+    let kit = &app.kit;
+    icon::read(kit.view(), native(id), &kit.hash, query).ok_or("not_installed")
 }
 pub(crate) fn frontend(id: &str) -> Result<Vec<u8>> {
     let apps = APPS.lock().map_err(storage)?;

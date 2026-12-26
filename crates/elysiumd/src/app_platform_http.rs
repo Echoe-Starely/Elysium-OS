@@ -42,6 +42,25 @@ pub(super) fn route(
         if path == BASE {
             return reply(platform::list());
         }
+        if let Some(id) = rest.strip_suffix("/icon") {
+            let query = req.path.split_once('?').map_or("", |(_, q)| q);
+            return match platform::app_icon(id, query) {
+                Ok(body) => Response {
+                    status: 200,
+                    reason: "OK",
+                    headers: vec![
+                        ("Content-Type".into(), "image/png".into()),
+                        ("Cache-Control".into(), "private, no-store".into()),
+                        (
+                            "Content-Security-Policy".into(),
+                            "default-src 'none'; sandbox".into(),
+                        ),
+                    ],
+                    body,
+                },
+                Err(e) => error(e),
+            };
+        }
         if let Some(id) = rest.strip_suffix("/ui") {
             return match platform::frontend(id) {
                 Ok(body) => Response {

@@ -3,11 +3,22 @@
 import {build} from "vite";
 import vue from "@vitejs/plugin-vue";
 import {fileURLToPath} from "node:url";
-import {mkdir, writeFile} from "node:fs/promises";
+import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 const root=fileURLToPath(new URL(".",import.meta.url));
 const apps={world:"WorldPage",chat:"ChatPage"};
 const target=process.argv[2];
+const assets=process.argv[3];
+async function iconHeader(dir){
+ const pngs=await Promise.all(["light","dark"].map(async theme=>{
+  const bytes=await readFile(join(dir,"icon-"+theme+".png"));
+  if(bytes.length>65536||bytes.length<45||bytes.subarray(0,16).toString("hex")!=="89504e470d0a1a0a0000000d49484452"||
+   [16,20].some(offset=>bytes.readUInt32BE(offset)<1||bytes.readUInt32BE(offset)>512)||
+   bytes.subarray(-12).toString("hex")!=="0000000049454e44ae426082")throw Error("Invalid application PNG: "+theme);
+  return bytes.toString("base64");
+ }));
+ return "const ElysiumIcons="+JSON.stringify(pngs)+";";
+}
 if(target&&!Object.hasOwn(apps,target))throw new Error("Unknown application");
 const shared={vue:"vue","@elysium/ui":"ui",authGateway:"auth",language:"language",appearance:"appearance"};
 const key=id=>id==="@elysium/ui"||id==="vue"?id:id.replaceAll("\\","/").match(/(?:^|\/)(authGateway|language|appearance)(?:\.ts)?$/)?.[1];
@@ -34,6 +45,7 @@ for(const [id,name] of Object.entries(apps)){
  const dir=join(root,"dist/assets");
  await mkdir(dir,{recursive:true});
  await writeFile(join(dir,"elysium-"+id+".js"),[
+  ...(assets?[await iconHeader(assets)]:[]),
   "const ElysiumHost=globalThis.__elysiumHostV1;",
   chunks[0].code,
   'const tag=document.createElement("style");tag.dataset.application="'+id+'";',

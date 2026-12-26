@@ -119,8 +119,8 @@ const descriptions = computed<Record<string, string>>(() => ({
   status:t('查看本机运行状态。', 'Check system health and recent activity.'), system:t('管理设备名称、外观、登录与维护设置。', 'Manage appearance, sign-in and updates.'),
 }));
 const tabs = computed(() => [
-  {value:"console",label:t('系统界面', 'Console'), mark:"OS"}, ...opened.value.map(value => value === "world"
-    ? {value,label:"World",mark:"W"} : {value,label:"Chat",mark:"C"}),
+  {value:"console",label:t('系统界面', 'Console')}, ...opened.value.map(value => value === "world"
+    ? {value,label:"World"} : {value,label:"Chat"}),
 ]);
 function openApplication(value: string) {
   if (!opened.value.includes(value)) opened.value = [...opened.value, value];
@@ -295,7 +295,25 @@ async function signOut() {
   finally { authBusy.value = false; }
 }
 let interaction: ReturnType<typeof bindInteractionPolicy> | undefined;
+// Touch browsers may defer :active until after touchend. Keep the visual
+// feedback on the control itself, without intercepting taps or scrolling.
+let held: { target: Element; pointer: number } | undefined;
+function releaseTouch(event?: PointerEvent) {
+  if (!held || (event && event.pointerId !== held.pointer)) return;
+  held.target.removeAttribute("data-touch-pressed");
+  held = undefined;
+}
+function beginTouch(event: PointerEvent) {
+  if (event.pointerType !== "touch" || !event.isPrimary) return;
+  releaseTouch();
+  const target = event.target instanceof Element && event.target.closest("button:enabled,a[href],summary");
+  if (!target || target.getAttribute("aria-disabled") === "true") return;
+  held = { target, pointer: event.pointerId };
+  target.setAttribute("data-touch-pressed", "");
+}
+function clearTouch() { releaseTouch(); }
 function refreshVisibleSystem() {
+  if (document.hidden) clearTouch();
   if (!document.hidden) void readSystem();
 }
 onMounted(() => {
@@ -309,6 +327,9 @@ onMounted(() => {
   void wallpaperInk.update(background.value);
   window.addEventListener("hashchange", readRoute);
   window.addEventListener("pagehide", saveWorkspace);
+  window.addEventListener("blur", clearTouch);
+  window.addEventListener("pointerup", releaseTouch, true);
+  window.addEventListener("pointercancel", releaseTouch, true);
   document.addEventListener("visibilitychange", refreshVisibleSystem);
   if (workspace) window.scrollTo({top:workspace.scrollY,behavior:"instant"});
   void initialize();
@@ -316,6 +337,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", refreshVisibleSystem);
   window.removeEventListener("pagehide", saveWorkspace);
+  window.removeEventListener("blur", clearTouch);
+  window.removeEventListener("pointerup", releaseTouch, true);
+  window.removeEventListener("pointercancel", releaseTouch, true);
+  clearTouch();
   interaction?.dispose();
   wallpaperInk?.dispose();
   appearance?.dispose(); if (poll !== undefined) window.clearInterval(poll);
@@ -325,13 +350,14 @@ onBeforeUnmount(() => {
 
 <template>
   <main ref="root" class="console" :class="{ 'console--wallpaper':background && showWorkspace, 'console--login':!showWorkspace }"
+    @pointerdown.capture="beginTouch"
     :data-world-wallpaper-effects="(glass.blur > 0 || glass.refraction > 0) && (!background || !!wallpaperUrl) || undefined"
     :style="{ '--console-wallpaper-image': wallpaperLayer, '--world-wallpaper-blur': `${glass.blur}px` }">
     <div v-if="background && showWorkspace" class="console-wallpaper" :style="{ backgroundImage: wallpaperImage }" aria-hidden="true"></div>
     <LoginPage v-if="!showWorkspace" v-model:username="username" v-model:password="password" v-model:confirmation="confirmation" :theme="theme" :setup="setup" :checking="authenticating" :busy="authBusy" :unavailable="authUnavailable" :invalid="authInvalid" :error="authError" @submit="signIn" @retry="initialize" @theme="theme = $event" />
     <OsNotice ref="notice" />
 
-    <OsTabs v-if="showWorkspace" :model-value="requestedApplication" :presented-value="application" :items="tabs" @update:model-value="switchApplication" class="console-applications" :style="!authenticated && workspace ? {minHeight:`${restorationHeight}px`} : undefined" :label="t('已打开的应用', 'Open apps')" :inert="authenticating || undefined" :aria-busy="authenticating" dock>
+    <OsTabs v-if="showWorkspace" :theme="theme" :model-value="requestedApplication" :presented-value="application" :items="tabs" @update:model-value="switchApplication" class="console-applications" :style="!authenticated && workspace ? {minHeight:`${restorationHeight}px`} : undefined" :label="t('已打开的应用', 'Open apps')" :inert="authenticating || undefined" :aria-busy="authenticating" dock>
       <template #console>
         <div :class="['console-layout', 'console-layout--' + placement]">
           <OsGlass as="aside" class="navigation" data-workspace-navigation optical>
@@ -361,7 +387,7 @@ onBeforeUnmount(() => {
             <p v-if="authError" role="alert">{{ authError }}</p>
             <KeepAlive><HomePage v-if="section === 'home'" :snapshot="snapshot" :samples="samples" :error="sampleError" @navigate="navigate" /></KeepAlive>
             <NetworkPage :key="'NetworkPage-' + observationGeneration" v-show="section === 'network'" :visible="application === 'console' && section === 'network'" :snapshot="snapshot" :writable="!!session?.capabilities.includes('network.write')" />
-            <KeepAlive :key="'Ecosystem-' + observationGeneration"><EcosystemPage v-if="section === 'ecosystem' && application === 'console'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
+            <KeepAlive :key="'Ecosystem-' + observationGeneration"><EcosystemPage :theme="theme" v-if="section === 'ecosystem' && application === 'console'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
             <KeepAlive :key="'Storage-' + observationGeneration"><StoragePage v-if="section === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
             <KeepAlive :key="'Status-' + observationGeneration"><StatusPage :visible="application === 'console' && section === 'status'" @refresh="readSystem" v-if="section === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
             <KeepAlive :key="'System-' + observationGeneration"><SystemPage v-if="section === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
@@ -373,7 +399,7 @@ onBeforeUnmount(() => {
       <template #world><WorldPage :key="'WorldPage-' + observationGeneration" v-if="authenticated" :visible="application === 'world'" :theme="theme" :session="session" :preview="preview" @theme="theme = $event" @close="closeApplication('world')" @session-expired="initialize" /></template>
       <template #chat><ChatPage :key="'ChatPage-' + observationGeneration" v-if="authenticated" :visible="application === 'chat'" :theme="theme" :csrf-token="session?.csrfToken" @theme="theme = $event" @close="closeApplication('chat')" /></template>
       <template #before-panels>
-        <ApplicationFrame v-if="!authenticated && application !== 'console'" :data-workspace-panel="application" :model-value="restoringAppTab" :tabs="restoringAppTabs" :name="restoringApp === 'world' ? 'Elysium World' : 'Elysium Chat'" :mark="restoringApp === 'world' ? 'W' : 'C'" :theme="theme" @theme="theme = $event" @close="closeApplication(restoringApp)">
+        <ApplicationFrame v-if="!authenticated && application !== 'console'" :data-workspace-panel="application" :model-value="restoringAppTab" :tabs="restoringAppTabs" :name="restoringApp === 'world' ? 'Elysium World' : 'Elysium Chat'" :app-id="restoringApp" :theme="theme" @theme="theme = $event" @close="closeApplication(restoringApp)">
           <template v-for="item in restoringAppTabs" :key="item.value" #[item.value]><WorkspacePlaceholder :title="item.label" description="" :checking="authenticating" :error="authError" @retry="initialize" /></template>
         </ApplicationFrame>
       </template>

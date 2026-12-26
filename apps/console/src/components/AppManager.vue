@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InstalledIcon from "./InstalledIcon.vue";
 import { nextTick, onActivated, onDeactivated, onUnmounted, ref, shallowRef } from "vue";
 import OsGlass from "./OsGlass.vue";
 import ActionButton from "./ActionButton.vue";
@@ -6,7 +7,8 @@ import { applicationPlatform as platform, type Application, type RunningApp, typ
 import { GatewayHttpError } from "../services/authGateway";
 import { t } from "../services/locale";
 
-const emit = defineEmits<{ sessionExpired: []; installed: []; close: [] }>();
+defineProps<{ theme:"light"|"dark" }>();
+const emit = defineEmits<{ catalog:[entries:RunningApp[]]; sessionExpired: []; installed: []; close: [] }>();
 const fileInput = ref<HTMLInputElement>(), review = ref<HTMLElement>(), frame = ref<HTMLIFrameElement>();
 const apps = ref<RunningApp[]>([]);
 const staged = shallowRef<{ file: File; app: Application }>();
@@ -38,7 +40,8 @@ async function refresh() {
   try {
     const result = await platform.list();
     if (attempt !== ticket) return;
-    apps.value = result;
+    emit("catalog",result);
+    apps.value = result.filter(item => !item.native);
     if (!result.some(a => a.id === opened.value?.id && a.sha256 === opened.value.sha && a.running)) opened.value = undefined;
   } catch (e) {
     if (attempt !== ticket || (e instanceof GatewayHttpError && e.status === 404)) return;
@@ -162,9 +165,12 @@ onUnmounted(leave);
     <h2 id="other-apps">{{ t("已安装的应用", "Installed apps") }}</h2>
     <article v-for="app in apps" :key="app.id">
       <div class="line">
-        <div>
+        <div class="installed-title">
+          <InstalledIcon class="installed-logo" :id="app.id" :entry="app" :theme="theme" />
+          <div>
           <h3>{{ app.name }} <span class="badge" :class="{good:app.running}">{{ app.running ? t("运行中", "Running") : app.enabled ? t("未就绪", "Not ready") : t("已停止", "Stopped") }}</span></h3>
           <p>{{ app.version }} · {{ app.repository }}</p>
+          </div>
         </div>
         <div v-if="removing !== app.id" class="actions">
           <button class="text-action" type="button" :disabled="busy" @click="removing = app.id">{{ t("卸载", "Uninstall") }}</button>
@@ -187,6 +193,10 @@ onUnmounted(leave);
 </template>
 
 <style scoped>
+.installed-title { display:flex; align-items:center; gap:1rem; min-inline-size:0; }
+.installed-title > div { min-inline-size:0; }
+.installed-logo { flex:none; inline-size:4.25rem; block-size:2.875rem; }
+@media (max-width:680px) { .installed-logo { inline-size:3.125rem; block-size:2.375rem; } .installed-title {gap:0.75rem;} }
 .installed-app { margin-block-start: 1.25rem; overflow-wrap: anywhere; }
 article { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--os-divider); }
 .line, .actions, h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; }

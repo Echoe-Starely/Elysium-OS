@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nativeLogo } from "../services/nativeLogo";
 import { computed, nextTick, ref, toRef, useId, watch } from "vue";
 import type { ChatContact, ChatModel } from "@elysium/os-contracts";
 import PageHeading from "../components/PageHeading.vue";
@@ -21,6 +22,7 @@ import { chatFishTabs, chatQqTabs, chatWorkspaceTab, chatWorkspaceTabs, readAppl
 import { createChatGateway } from "../services/chatGateway";
 import { interfaceLocale, interfaceTimeZone } from "../services/interfacePreferences";
 import { contactKey, useChatSession } from "../services/useChatSession";
+const chatLogo = nativeLogo("chat");
 
 const props = defineProps<{ theme: "light" | "dark"; visible: boolean; csrfToken?: string | null }>();
 const emit = defineEmits<{ theme: [value: "light" | "dark"]; close: [] }>();
@@ -138,7 +140,7 @@ const lastActivity = computed(() => {
 </script>
 
 <template>
-  <ApplicationFrame class="chat-view" v-model="frameTab" name="Elysium Chat" mark="C" :theme="theme" :tabs="chatWorkspaceTabs" @theme="emit('theme', $event)" @close="emit('close')">
+  <ApplicationFrame class="chat-view" v-model="frameTab" name="Elysium Chat" :logo="chatLogo" :theme="theme" :tabs="chatWorkspaceTabs" @theme="emit('theme', $event)" @close="emit('close')">
     <template v-for="tab in chatWorkspaceTabs" :key="tab.value" #[tab.value]>
       <template v-if="frameTab === tab.value">
         <PageHeading v-if="frameTab !== 'fish'" :class="{ 'chat-overview-heading': active === 'overview', 'chat-account-heading': active === 'account', 'chat-messages-heading': active === 'messages', 'chat-settings-heading': frameTab === 'qq' || active === 'persona' }">

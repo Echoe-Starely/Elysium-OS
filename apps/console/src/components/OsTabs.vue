@@ -3,9 +3,10 @@ import { onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { bindSelectionIndicator, bindTabs, type ElysiumChangeDetail } from "@elysium/ui";
 import { timing } from "../integrations/elysium-ui/appearance";
 import OsGlass from "./OsGlass.vue";
+import InstalledIcon from "./InstalledIcon.vue";
 import BrandLogo from "./BrandLogo.vue";
 
-const props = defineProps<{ items: {value: string; label: string; mark?: string}[]; modelValue: string; presentedValue?: string; label: string; dock?: boolean; header?: boolean; placeOnFirstLayout?: boolean }>();
+const props = defineProps<{ items: {value: string; label: string; mark?: string}[]; modelValue: string; presentedValue?: string; label: string; dock?: boolean; theme?:"light"|"dark"; header?: boolean; placeOnFirstLayout?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const id = useId(), root = ref<HTMLElement>(), tablist = ref<HTMLElement>(), indicator = ref<HTMLElement>();
 let tabs: ReturnType<typeof bindTabs> | undefined, selection: ReturnType<typeof bindSelectionIndicator> | undefined;
@@ -67,7 +68,7 @@ onBeforeUnmount(() => {
           <OsGlass v-if="(dock || header) && items.length > 1" as="span" class="os-tabs__selection-glass"
             tint="var(--os-tab-selection-tint,var(--os-control-tint))" />
         </span>
-        <button v-for="item in items" :id="buttonId(item.value)" :key="item.value" type="button"><BrandLogo v-if="dock && item.value === 'console'" /><span v-else-if="item.mark" class="app-letter" aria-hidden="true">{{ item.mark }}</span>{{ item.label }}</button>
+        <button v-for="item in items" :id="buttonId(item.value)" :key="item.value" type="button"><BrandLogo v-if="dock && item.value === 'console'" /><InstalledIcon v-else-if="dock && theme" :id="item.value" :theme="theme" restore class="dock-logo" /><span v-else-if="item.mark" class="app-letter" aria-hidden="true">{{ item.mark }}</span>{{ item.label }}</button>
       </div>
       <slot name="rail-end" />
     </component>
@@ -78,3 +79,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.dock-logo { flex:none; width:38px; height:26px; margin-inline:-6px; }
+</style>
