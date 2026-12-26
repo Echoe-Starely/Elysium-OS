@@ -59,7 +59,8 @@ export interface SystemUpdateTask {
   downloadedBytes?: number;
   totalBytes?: number;
   state: "accepted" | "running" | "succeeded" | "failed";
-  error: "submission_not_delivered" | "system_update_action_refused" | null;
+  error: "submission_not_delivered" | "system_update_action_refused" | "update_storage_full"
+    | "invalid_update_bundle" | "application_state_invalid" | "update_upload_interrupted" | null;
 }
 export interface AvailableSystemUpdate extends StagedSystemUpdate {
   canPrepare: boolean;
@@ -107,7 +108,8 @@ export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
       || value.totalBytes <= 0 || value.downloadedBytes < 0 || value.downloadedBytes > value.totalBytes) return false;
   }
   return value.state === "failed"
-    ? value.error === "submission_not_delivered" || value.error === "system_update_action_refused"
+    ? typeof value.error === "string" && ["submission_not_delivered", "system_update_action_refused",
+      "update_storage_full", "invalid_update_bundle", "application_state_invalid", "update_upload_interrupted"].includes(value.error)
     : value.error === null;
 }
 export function isSystemReleaseSnapshot(value: unknown): value is SystemReleaseSnapshot {

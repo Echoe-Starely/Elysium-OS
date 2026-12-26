@@ -213,7 +213,10 @@ pub(super) fn stage_selected(
     } else {
         length.min(64 * 1024 * 1024)
     };
-    if storage.free_bytes().map_err(storage_error)? < required_bytes.saturating_add(RESERVED_BYTES)
+    // The single-slot installer stages a complete candidate on Data before
+    // reboot. Keep that space available even for sparse browser uploads.
+    let reserve = if storage.layout == SINGLE_LAYOUT { ROOT_BYTES } else { 0 };
+    if storage.free_bytes().map_err(storage_error)? < required_bytes.saturating_add(RESERVED_BYTES).saturating_add(reserve)
     {
         return Err(UploadError::InsufficientSpace);
     }
@@ -255,6 +258,9 @@ pub(super) fn stage_selected(
             || selected_manifest.is_some_and(|digest| digest != verified.manifest_sha256())
         {
             return Err(UploadError::InvalidBundle);
+        }
+        if storage.free_bytes().map_err(storage_error)? < reserve + RESERVED_BYTES {
+            return Err(UploadError::InsufficientSpace);
         }
         reauthorize().map_err(UploadError::Authorization)?;
         fs::rename(&partial, storage.path.join(READY)).map_err(storage_error)?;

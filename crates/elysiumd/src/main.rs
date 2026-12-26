@@ -32,6 +32,14 @@ fn boot_read<T>(read: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
 fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
+    if matches!(arguments.as_slice(), [mode] if mode == "--system-bootstrap-apps" || mode == "--repair-factory-apps") {
+        if let Err(e) = elysiumd::system_update_install::bootstrap_applications(arguments[0] == "--repair-factory-apps") {
+            eprintln!("Application bootstrap: {e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    #[cfg(target_os = "linux")]
     if arguments.as_slice() == ["--storage-maintenance-boot"] {
         if let Err(error) = elysiumd::maintenance_boot::boot() {
             eprintln!("storage maintenance: {error}");

@@ -82,9 +82,12 @@ pub fn validate_layout(layout: CanonicalLayout) -> io::Result<()> {
         }
         next = partition.end_sector()?;
     }
-    let roots = if layout.root_b.is_some() { 2 } else { 1 };
+    // Existing compact single-slot factory disks have a 512 MiB or larger
+    // root. Offline updates replace exactly one 512 MiB image. This check
+    // describes the source only, plan() still enforces the new layout minimum.
+    let minimum_slot = MIN_SYSTEM_BYTES / 2;
     if next > layout.disk_sectors.saturating_sub(GPT_RESERVED_SECTORS)
-        || layout.root_a.bytes()? < MIN_SYSTEM_BYTES / roots
+        || layout.root_a.bytes()? < minimum_slot
         || layout
             .root_b
             .is_some_and(|b| b.sectors != layout.root_a.sectors)
@@ -128,6 +131,19 @@ pub fn plan(
     target_applications_bytes: u64,
 ) -> io::Result<RepartitionPlan> {
     let current = current_regions(layout)?;
+    // GPT validation also calls plan() for a byte-for-byte, in-place
+    // single-slot update. Only an unchanged source can keep compact extents.
+    if layout.root_b.is_none()
+        && target_system_bytes == current.system_bytes
+        && target_applications_bytes == current.applications_bytes
+    {
+        return Ok(RepartitionPlan {
+            layout,
+            regions: current,
+            target_system_bytes,
+            target_applications_bytes,
+        });
+    }
     if target_system_bytes < MIN_SYSTEM_BYTES
         || target_applications_bytes < MIN_APPLICATION_BYTES
         || !target_system_bytes.is_multiple_of(ALIGNMENT_SECTORS * SECTOR_BYTES)
@@ -217,6 +233,24 @@ mod tests {
             root_a,
             root_b: Some(root_b),
             data,
+        }
+    }
+
+    #[test]
+    fn compact_factory_is_a_valid_source_but_not_a_resize_target() {
+        for mib in [511, 512, 640, 1024] {
+            let mut source = fixture();
+            source.root_b = None;
+            source.root_a.sectors = mib * ALIGNMENT_SECTORS;
+            source.data.start_sector = source.root_a.end_sector().unwrap();
+            assert_eq!(current_regions(source).is_ok(), mib >= 512);
+            assert!(plan(source, MIN_SYSTEM_BYTES / 2, MIN_APPLICATION_BYTES).is_err());
+            if mib >= 512 {
+                let bytes = source.root_a.bytes().unwrap();
+                let data = source.data.bytes().unwrap();
+                assert_eq!(plan(source, bytes, data).unwrap().layout, source);
+                assert!(plan(source, bytes, data - 1).is_err());
+            }
         }
     }
 

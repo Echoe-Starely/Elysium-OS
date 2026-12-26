@@ -37,6 +37,10 @@ const idPath = (id: string) => {
   return "/" + id + "/";
 };
 export const applicationPlatform = {
+  async pendingBundles(): Promise<string[]> {
+    const { bundledApps } = await (await request("")).json();
+    return ["World", "Chat"].filter(name => bundledApps?.[name.toLowerCase()]?.ready === false);
+  },
   async list(): Promise<RunningApp[]> {
     const { applications, api } = await (await request("")).json();
     if (api !== 1 || !Array.isArray(applications)) throw new Error("unsupported application API");

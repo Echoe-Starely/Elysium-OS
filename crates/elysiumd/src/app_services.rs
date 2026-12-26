@@ -349,6 +349,21 @@ fn parse_state(unit: Unit, raw: &[u8]) -> Result<State> {
     Ok(State::Running(pid as i32))
 }
 
+// Inactive accounts and a disabled proxy have no running instance to probe.
+// For every active instance require the business socket, not just the UI worker.
+pub(crate) fn runtime_ready(app: &str) -> bool {
+    let units: &[Unit] = match app {
+        "world" => &[Unit::World],
+        "chat" => &[Unit::Bili, Unit::Qq],
+        _ => return false,
+    };
+    units.iter().all(|&unit| match Local.state(unit) {
+        Ok(State::Running(pid)) => Local.health(unit, pid).is_some(),
+        Ok(State::Absent | State::Stopped) => true,
+        Err(_) => false,
+    })
+}
+
 struct Local;
 impl Runtime for Local {
     fn state(&mut self, unit: Unit) -> Result<State> {

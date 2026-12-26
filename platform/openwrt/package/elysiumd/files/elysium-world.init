@@ -4,7 +4,137 @@ STOP=14
 USE_PROCD=1
 . /usr/share/elysium/world/network.sh
 
+# Clients such as Telegram dial bare official data-centre IPs without a DNS
+# lookup.  Add the known stable ranges to the MATCH outbound group and enable
+# destination sniffing for every other client that loses the host name while
+# transparent interception is active.
+world_apply_runtime_fix() {
+    [ -f /mnt/elysium-data/applications/elysium.world/native-v1/state.json ] || return 0
+    command -v ucode >/dev/null 2>&1 || return 0
+    umask 077
+    ucode - <<'UC' || logger -t elysium-world-fix 'Runtime configuration update failed'
+let fs = require("fs");
+let root = "/mnt/elysium-data/applications/elysium.world/native-v1";
+let stateText = fs.readfile(root + "/state.json");
+if (!stateText) exit(0);
+let state = json(stateText);
+if (type(state) != "object" || type(state.active) != "string") exit(0);
+let profile = null;
+if (type(state.profiles) == "array")
+    for (let i = 0; i < length(state.profiles); i++) {
+        let item = state.profiles[i];
+        if (type(item) == "object" && item.id == state.active) profile = item;
+    }
+if (!profile || !match(state.active, /^[A-Za-z0-9_-]+$/)) exit(0);
+if (fs.lstat(root + "/profiles")?.type != "directory") exit(0);
+
+let directory = root + "/profiles/" + state.active;
+if (fs.lstat(directory)?.type != "directory") exit(0);
+let skip = ["DIRECT", "REJECT", "REJECT-DROP", "PASS"];
+let templates = [
+    "IP-CIDR,91.105.192.0/23,%s,no-resolve",
+    "IP-CIDR,91.108.4.0/22,%s,no-resolve",
+    "IP-CIDR,91.108.8.0/22,%s,no-resolve",
+    "IP-CIDR,91.108.12.0/22,%s,no-resolve",
+    "IP-CIDR,91.108.16.0/22,%s,no-resolve",
+    "IP-CIDR,91.108.20.0/22,%s,no-resolve",
+    "IP-CIDR,91.108.56.0/22,%s,no-resolve",
+    "IP-CIDR,149.154.160.0/20,%s,no-resolve",
+    "IP-CIDR,185.76.151.0/24,%s,no-resolve",
+    "IP-CIDR6,2001:b28:f23d::/48,%s,no-resolve",
+    "IP-CIDR6,2001:b28:f23f::/48,%s,no-resolve",
+    "IP-CIDR6,2001:b28:f23c::/48,%s,no-resolve",
+    "IP-CIDR6,2001:67c:4e8::/48,%s,no-resolve",
+    "IP-CIDR6,2001:67c:4e9::/48,%s,no-resolve",
+    "IP-CIDR6,2a0a:f280::/32,%s,no-resolve"
+];
+
+function skipped(group) {
+    for (let i = 0; i < length(skip); i++)
+        if (group == skip[i]) return true;
+    return false;
+}
+
+function patch_config(path) {
+    if (fs.lstat(path)?.type != "file") return;
+    let raw = fs.readfile(path);
+    if (!raw) return;
+    let doc = json(raw);
+    if (type(doc) != "object") return;
+    let changed = false;
+    let rules = doc.rules;
+    if (type(rules) == "array") {
+        let match_index = -1;
+        let missing = [];
+        for (let t = 0; t < length(templates); t++) {
+            let cidr = split(templates[t], ",")[1];
+            let present = false;
+            for (let i = 0; i < length(rules); i++) {
+                let rule = rules[i];
+                if (type(rule) != "string") continue;
+                let parts = split(rule, ",");
+                if (length(parts) > 1 && parts[1] == cidr) present = true;
+            }
+            if (!present) push(missing, templates[t]);
+        }
+        for (let i = 0; i < length(rules); i++) {
+            let rule = rules[i];
+            if (type(rule) != "string") continue;
+            if (substr(rule, 0, 6) == "MATCH,") match_index = i;
+        }
+        if (length(missing) && match_index >= 0) {
+            let parts = split(rules[match_index], ",");
+            let group = length(parts) > 1 ? trim(parts[1]) : "";
+            if (length(group) && !skipped(group)) {
+                let next = [];
+                for (let i = 0; i < length(rules); i++) {
+                    if (i == match_index)
+                        for (let j = 0; j < length(missing); j++)
+                            push(next, sprintf(missing[j], group));
+                    push(next, rules[i]);
+                }
+                doc.rules = next;
+                changed = true;
+            }
+        }
+    }
+    if (doc["find-process-mode"] != "off") {
+        doc["find-process-mode"] = "off";
+        changed = true;
+    }
+    if (type(doc.sniffer) != "object") doc.sniffer = {};
+    let sniffer = doc.sniffer;
+    if (sniffer.enable !== true || sniffer["parse-pure-ip"] !== true
+        || sniffer["override-destination"] !== true) {
+        sniffer.enable = true;
+        sniffer["parse-pure-ip"] = true;
+        sniffer["override-destination"] = true;
+        if (type(sniffer.sniff) != "object")
+            sniffer.sniff = {
+                TLS: { ports: [443, 8443] },
+                HTTP: { ports: [80, "8080-8880"] },
+                QUIC: { ports: [443] }
+            };
+        changed = true;
+    }
+    if (type(doc.profile) != "object") doc.profile = {};
+    if (doc.profile["store-selected"] !== true) {
+        doc.profile["store-selected"] = true;
+        changed = true;
+    }
+    if (changed) {
+        fs.writefile(path, sprintf("%J\n", doc));
+        printf("[world] repaired %s\n", path);
+    }
+}
+
+patch_config(directory + "/native-runtime.json");
+patch_config(directory + "/native-runtime.next.json");
+UC
+}
+
 start_service() {
+    world_apply_runtime_fix
     local receipt status
     world_network guard || return 1
     receipt=$(/usr/sbin/elysiumd --world-runtime-configuration) || receipt=

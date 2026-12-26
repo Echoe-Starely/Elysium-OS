@@ -174,14 +174,14 @@ pub(super) fn route(
             if matches!(result, Ok(Ok(()))) {
                 set_state(&worker.id, State::Succeeded, None);
             } else {
+                let mut code = "system_update_action_refused";
                 if let Ok(Err(error)) = result {
                     eprintln!("system update action refused: {error}");
+                    if worker.recovery_point_id.is_none() {
+                        code = failure_code(&error);
+                    }
                 }
-                set_state(
-                    &worker.id,
-                    State::Failed,
-                    Some("system_update_action_refused"),
-                );
+                set_state(&worker.id, State::Failed, Some(code));
             }
         })
         .is_err()
@@ -254,6 +254,25 @@ fn set_state(id: &str, state: State, error: Option<&'static str>) {
     {
         task.state = state;
         task.error = error;
+    }
+}
+
+fn failure_code(error: &io::Error) -> &'static str {
+    let cause = error.to_string();
+    if error.raw_os_error() == Some(libc::ENOSPC)
+        || cause.contains("InsufficientSpace") || cause.contains("insufficient_space")
+    {
+        "update_storage_full"
+    } else if cause.contains("InvalidBundle") {
+        "invalid_update_bundle"
+    } else if cause.contains("application_receipt") || cause.contains("installed_application_changed")
+        || cause.contains("application_storage_changed")
+    {
+        "application_state_invalid"
+    } else if cause.contains("Interrupted") {
+        "update_upload_interrupted"
+    } else {
+        "system_update_action_refused"
     }
 }
 

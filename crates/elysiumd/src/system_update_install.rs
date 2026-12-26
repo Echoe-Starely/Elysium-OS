@@ -31,6 +31,10 @@ fn valid_root_slot_capacity(sectors: u64) -> bool {
 pub(crate) mod app_install;
 #[path = "app_platform.rs"]
 pub(crate) mod app_platform;
+
+pub fn bootstrap_applications(repair: bool) -> io::Result<()> {
+    app_platform::bootstrap::run(repair)
+}
 #[path = "app_release.rs"]
 pub(crate) mod app_release;
 #[path = "app_services.rs"]
