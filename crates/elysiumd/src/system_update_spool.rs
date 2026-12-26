@@ -61,6 +61,17 @@ impl Storage {
         })
     }
 
+    // Status polls hold the same lock briefly. Retry admission only.
+    fn lock_with_retry() -> Result<Self, UploadError> {
+        for _ in 0..10 {
+            match Self::lock() {
+                Err(UploadError::Busy) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                result => return result,
+            }
+        }
+        Self::lock()
+    }
+
     fn free_bytes(&self) -> io::Result<u64> {
         let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
         if unsafe { libc::fstatvfs(self.directory.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
@@ -266,20 +277,10 @@ pub(crate) fn prepare_staged(
     expected_manifest: &str,
     recovery_point: Option<&str>,
 ) -> io::Result<PreparedUpdate> {
-    // A status poll can briefly own the same spool lock just after the
-    // install receipt is sent. Only retry admission, never the installation.
-    let mut retries = 10;
-    let storage = loop {
-        match Storage::lock() {
-            Ok(storage) => break storage,
-            Err(UploadError::Busy) if retries > 0 => {
-                retries -= 1;
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            Err(UploadError::Busy) => return Err(refused("staged update storage is busy")),
-            Err(_) => return Err(refused("staged update storage is unavailable")),
-        }
-    };
+    let storage = Storage::lock_with_retry().map_err(|err| match err {
+        UploadError::Busy => refused("staged update storage is busy"),
+        _ => refused("staged update storage is unavailable"),
+    })?;
     if !storage
         .file_exists(READY)
         .map_err(|_| refused("staged update is unreadable"))?
@@ -293,8 +294,14 @@ pub(crate) fn prepare_staged(
     )
 }
 
-pub(crate) fn staged_status() -> Result<Option<serde_json::Value>, UploadError> {
-    let storage = Storage::lock()?;
+struct Staged {
+    manifest: bundle::UpdateManifest,
+    digest: String,
+    length: u64,
+    policy: InstalledPolicy,
+}
+
+fn inspect_staged(storage: &Storage) -> Result<Option<Staged>, UploadError> {
     if !storage.file_exists(READY)? {
         return Ok(None);
     }
@@ -319,7 +326,53 @@ pub(crate) fn staged_status() -> Result<Option<serde_json::Value>, UploadError> 
         },
     )
     .map_err(|_| UploadError::InvalidBundle)?;
-    if manifest.layout != storage.layout { return Ok(None); }
+    if manifest.layout != storage.layout {
+        return Ok(None);
+    }
+    Ok(Some(Staged {
+        manifest,
+        digest,
+        length,
+        policy,
+    }))
+}
+
+impl Staged {
+    fn matches_confirmation(&self, pending: &PreparedUpdate) -> bool {
+        pending.schema_version == 1
+            && pending.phase == "confirmed"
+            && pending.boot_selection_changed
+            && self.policy.schema_version == 1
+            && self.policy.release_counter == pending.release_counter
+            && self.manifest.release_counter == pending.release_counter
+            && self.manifest.version == pending.version
+            && self.digest == pending.manifest_sha256
+    }
+}
+
+pub(super) fn remove_confirmed(pending: &PreparedUpdate) -> Result<(), UploadError> {
+    // Keep the lock across both signature inspection and unlink. Never discard
+    // an incoming download or a different upload on a later boot.
+    let storage = Storage::lock_with_retry()?;
+    storage.ensure_mutable()?;
+    if inspect_staged(&storage)?.is_some_and(|staged| staged.matches_confirmation(pending)) {
+        fs::remove_file(storage.path.join(READY)).map_err(storage_error)?;
+        storage.directory.sync_all().map_err(storage_error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn staged_status() -> Result<Option<serde_json::Value>, UploadError> {
+    let storage = Storage::lock()?;
+    let Some(Staged {
+        manifest,
+        digest,
+        length,
+        policy,
+    }) = inspect_staged(&storage)?
+    else {
+        return Ok(None);
+    };
     Ok(Some(serde_json::json!({
         "schemaVersion": 1,
         "status": "staged",
@@ -336,8 +389,7 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
 
-    #[test]
-    fn a_signed_browser_upload_older_than_the_running_system_does_not_block_a_new_upload() {
+    fn signed_upload() -> (bundle::UpdateManifest, [u8; 32], Vec<u8>) {
         let signer = SigningKey::from_bytes(&[65; 32]);
         let key = signer.verifying_key().to_bytes();
         let manifest = bundle::UpdateManifest {
@@ -367,7 +419,63 @@ mod tests {
         header.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
         header.extend_from_slice(&signer.sign(&message).to_bytes());
         header.extend_from_slice(&encoded);
+        (manifest, key, header)
+    }
 
+    #[test]
+    fn cleanup_requires_a_confirmed_boot_and_the_exact_installed_manifest() {
+        let (manifest, _, _) = signed_upload();
+        let digest = bundle::hex_sha256(&serde_json::to_vec(&manifest).unwrap());
+        let mut pending = PreparedUpdate {
+            schema_version: 1,
+            phase: "confirmed".into(),
+            active_slot: "system".into(),
+            candidate_slot: "system".into(),
+            release_counter: manifest.release_counter,
+            version: manifest.version.clone(),
+            manifest_sha256: digest.clone(),
+            kernel_sha256: manifest.kernel.sha256.clone(),
+            kernel_bytes: manifest.kernel.bytes,
+            root_payload_sha256: manifest.rootfs.sha256.clone(),
+            filesystem_uuid: String::new(),
+            configuration_sha256: Default::default(),
+            configuration_restore: None,
+            boot_selection_changed: true,
+            wan_required: false,
+        };
+        let mut staged = Staged {
+            policy: InstalledPolicy {
+                schema_version: 1,
+                development: true,
+                release_counter: manifest.release_counter,
+            },
+            length: manifest.kernel.bytes + manifest.rootfs.bytes,
+            manifest,
+            digest,
+        };
+        assert!(staged.matches_confirmation(&pending));
+        for phase in ["preparing", "prepared", "failed", "cancelled"] {
+            pending.phase = phase.into();
+            assert!(!staged.matches_confirmation(&pending));
+        }
+        pending.phase = "confirmed".into();
+        pending.boot_selection_changed = false;
+        assert!(!staged.matches_confirmation(&pending));
+        pending.boot_selection_changed = true;
+        staged.policy.release_counter -= 1;
+        assert!(!staged.matches_confirmation(&pending));
+        staged.policy.release_counter += 1;
+        staged.manifest.release_counter += 1;
+        assert!(!staged.matches_confirmation(&pending));
+        staged.manifest.release_counter -= 1;
+        assert!(staged.matches_confirmation(&pending));
+        staged.digest = "0".repeat(64);
+        assert!(!staged.matches_confirmation(&pending));
+    }
+
+    #[test]
+    fn a_signed_browser_upload_older_than_the_running_system_does_not_block_a_new_upload() {
+        let (manifest, key, header) = signed_upload();
         let path = std::env::temp_dir().join(format!("elysium-old-upload-{}", std::process::id()));
         let mut file = OpenOptions::new()
             .create_new(true)
