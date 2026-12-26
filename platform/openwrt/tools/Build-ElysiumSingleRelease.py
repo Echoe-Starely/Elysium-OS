@@ -73,6 +73,17 @@ def install(root, a, key):
     daemon.chmod(0o755)
     info['package'] = dict(name='elysiumd', version=version, architecture='x86_64',
                            filename=daemon.name, bytes=daemon.stat().st_size, sha256=digest(daemon))
+    # The installed app can predate the World preparation protocol. Ship the
+    # matching adapter even when rebuilding on a much older factory root.
+    helper = root / 'usr/sbin/elysium-world-native'
+    require(helper.is_file() and not helper.is_symlink(), 'missing World adapter')
+    with a.world_native.open('rb') as inp:
+        header = inp.read(64)
+    require(header.startswith(b'\x7fELF\x02\x01\x01') and header[18:20] == b'\x3e\0',
+            'expected x86-64 World adapter')
+    shutil.copyfile(a.world_native, helper)
+    helper.chmod(0o755)
+    require(digest(helper) == digest(a.world_native), 'World adapter copy mismatch')
     files = ROOT / 'platform/openwrt/package/elysiumd/files'
     for unit in ('elysium-world', 'elysium-apps'):
         path = root / 'etc/init.d' / unit
@@ -114,7 +125,7 @@ def install(root, a, key):
 
 def main():
     ap = argparse.ArgumentParser()
-    for path in ('base', 'factory', 'daemon', 'world', 'chat', 'public-key', 'signing-key', 'output'):
+    for path in ('base', 'factory', 'daemon', 'world-native', 'world', 'chat', 'public-key', 'signing-key', 'output'):
         ap.add_argument('--' + path, type=Path, required=True)
     ap.add_argument('--factory-sha256', required=True)
     ap.add_argument('--counter', type=int, required=True)
