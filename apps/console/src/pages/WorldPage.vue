@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nativeLogo } from "../services/nativeLogo";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import type {
   AuthSession, WorldAction, WorldConfigSource, WorldDashboard, WorldLogs, WorldProfile,
@@ -27,6 +28,7 @@ import { formatBytes } from "../services/storageFormat";
 import { createVisiblePoller } from "../services/visiblePoller";
 import { createWorldProbeScheduler } from "../services/worldProbeBatches";
 import { readApplicationTab, readCollapsedWorldGroups, writeApplicationTab, writeCollapsedWorldGroups } from "../services/workspacePreferences";
+const worldLogo = nativeLogo("world");
 
 const props = defineProps<{ theme: "light" | "dark"; session?: AuthSession; preview: boolean; visible?: boolean }>();
 const emit = defineEmits<{ theme: [value: "light" | "dark"]; close: []; sessionExpired: [] }>();
@@ -764,7 +766,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="world-view world-view--native">
-    <ApplicationFrame name="Elysium World" mark="W" :theme="theme" v-model="active"
+    <ApplicationFrame name="Elysium World" :logo="worldLogo" :theme="theme" v-model="active"
       :tabs="tabs" @theme="emit('theme', $event)" @close="emit('close')">
       <template #home>
         <PageHeading><h1>World</h1></PageHeading>
@@ -772,7 +774,7 @@ onBeforeUnmount(() => {
         <div class="world-layout world-layout--standard">
           <OsGlass class="card world-home-card">
             <div class="world-run-state">
-              <div class="world-power-icon" :data-running="running">W</div>
+              <img class="world-power-logo" :src="worldLogo[theme]" alt="" draggable="false">
               <div><strong>{{ !status ? "状态待检测" : status.safeMode ? "恢复模式" : running ? "运行中" : status.enabled ? "已启用，内核未运行" : "已关闭" }}</strong>
                 <small>{{ status?.profile || (status ? "没有已启用的配置" : "—") }}</small></div>
               <ActionButton plain class="world-switch" role="switch" aria-label="启用 World"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import InstalledIcon from "../components/InstalledIcon.vue";
+import type { RunningApp } from "../services/applicationPlatform";
 import { computed, onActivated, onDeactivated, ref, watch } from "vue";
 import type { ChatState, NativeApplicationCatalogue, WorldStatus } from "@elysium/os-contracts";
 import AppUpdatePanel from "../components/AppUpdatePanel.vue";
@@ -13,8 +15,9 @@ import { GatewayHttpError } from "../services/authGateway";
 import { t } from "../services/locale";
 import { useAppUpdates } from "../services/useAppUpdates";
 
-const props = defineProps<{ preview:boolean }>();
+const props = defineProps<{ preview:boolean; theme:"light"|"dark" }>();
 const manager = ref<InstanceType<typeof AppManager>>();
+const inventory = ref<RunningApp[]>([]);
 const installer = ref<InstanceType<typeof ActionButton>>();
 const reloadApp = ref(false);
 function reloadPage() { window.location.reload(); }
@@ -105,7 +108,10 @@ const installingWorld = computed(() => cards.world.job?.phase === "installing" &
 const installingChat = computed(() => cards.chat.job?.phase === "installing" && ![401, 403].includes(chatError.value));
 for (const id of ["world", "chat"] as const) {
   watch(() => cards[id].update?.version, (version, previous) => {
-    if (previous && version && version !== previous) reloadApp.value = true;
+    if (previous && version && version !== previous) {
+      reloadApp.value = true;
+      void manager.value?.refresh();
+    }
   });
 }
 
@@ -158,7 +164,7 @@ onDeactivated(() => {
     <div class="native-apps">
       <OsGlass as="article" class="card native-app" aria-labelledby="world-title">
         <div class="app-info">
-          <span class="app-letter" aria-hidden="true">W</span>
+          <InstalledIcon class="app-card-logo" id="world" :entry="inventory.find(a => a.id === 'world')" :theme="theme" />
           <div class="app-name">
             <h2 id="world-title">Elysium World</h2>
             <span class="badge" :class="{good:world?.active && !installingWorld, warn:worldError && !missing && !installingWorld}">{{ worldLabel }}</span>
@@ -171,7 +177,7 @@ onDeactivated(() => {
       </OsGlass>
       <OsGlass as="article" class="card native-app" aria-labelledby="chat-title">
         <div class="app-info">
-          <span class="app-letter" aria-hidden="true">C</span>
+          <InstalledIcon class="app-card-logo" id="chat" :entry="inventory.find(a => a.id === 'chat')" :theme="theme" />
           <div class="app-name">
             <h2 id="chat-title">Elysium Chat</h2>
             <span class="badge" :class="{good:chat?.serviceStatus === 'ready' && !installingChat, warn:chatError && !installingChat}">{{ chatLabel }}</span>
@@ -184,7 +190,7 @@ onDeactivated(() => {
         </AppUpdatePanel>
       </OsGlass>
     </div>
-    <AppManager v-if="!preview" ref="manager" @installed="refreshPage" @session-expired="emit('sessionExpired')"
+    <AppManager v-if="!preview" :theme="theme" @catalog="inventory = $event" ref="manager" @installed="refreshPage" @session-expired="emit('sessionExpired')"
       @close="installer?.$el.focus()" />
     <p v-if="reloadApp" role="status">
       <button class="pill" type="button" @click="reloadPage">{{ t("刷新以加载新版应用界面", "Reload to load updated app interfaces") }}</button>
@@ -208,7 +214,10 @@ onDeactivated(() => {
 }
 .native-app { display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem; min-width: 0; }
 .app-info { display: grid; grid-template-columns:auto minmax(0, 1fr); gap: 0.375rem 1rem; align-items: start; }
-.app-letter { grid-row: 1 / 3; inline-size: 3rem; block-size: 3rem; font-size: 1.25rem; }
+.app-card-logo {
+  grid-row:1 / 3; align-self:center; inline-size:5.5rem; block-size:3.25rem;
+  margin-inline:-0.625rem; max-inline-size:none; object-fit:contain;
+}
 .app-name { display: flex; align-items: center; gap: 0.5rem 0.875rem; flex-wrap: wrap; }
 .ecosystem :deep(.badge.good) { color:color-mix(in srgb, var(--good) 82%, var(--os-text)); }
 .app-info p, .app-info small { grid-column: 2; margin: 0; color:var(--os-muted); font-size: 0.875rem; }
@@ -216,7 +225,7 @@ onDeactivated(() => {
   .native-app { gap: 1rem; }
   .native-apps { gap: 1rem; }
   .app-info { column-gap: 0.75rem; }
-  .app-letter { grid-row: 1; inline-size: 2.25rem; block-size: 2.25rem; }
+  .app-card-logo { grid-row:1; inline-size:4.125rem; block-size:2.375rem; margin-inline:-0.5rem; }
   .app-info p,.app-info small { grid-column: 1 / -1; }
 }
 </style>

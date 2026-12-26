@@ -1,6 +1,7 @@
 * { box-sizing:border-box; }
 html,body,#app { margin:0; min-width:320px; min-height:100%; }
-html { scrollbar-width:none; }
+html { scrollbar-width:none; -webkit-tap-highlight-color:transparent; }
+.console [data-touch-pressed] { opacity:.76; }
 body { font-family:"Microsoft YaHei UI","Microsoft YaHei", system-ui,sans-serif; font-size:14px; font-weight:500; line-height:1.5; }
 button,input,select { font:inherit; }
 button { color:inherit; }

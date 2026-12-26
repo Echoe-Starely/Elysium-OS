@@ -73,6 +73,8 @@
 
 首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
 
+从 r1291 起，「生态」和应用切换栏会显示应用随包提供的标志，随浅色、深色主题切换。以后应用更换标志时，单独更新应用即可。没有提供标志的旧应用仍可使用，系统为它们显示通用图标。
+
 <details>
 <summary>r1287 或 r1288 工厂安装后应用异常</summary>
 
@@ -104,6 +106,18 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 制作签名升级包还需要 OpenWrt 构建环境、对应的发行输入和授权签名环境。
 
 单系统发布工具 [Build-ElysiumSingleRelease.py](platform/openwrt/tools/Build-ElysiumSingleRelease.py) 使用上一个签名更新、校验过的工厂镜像、静态管理服务、已构建的控制台和两个独立签名应用生成发布文件。构建者须使用自己的签名环境和可信公钥。
+
+### 为应用提供图标
+
+将两张透明 PNG 放在应用自己的资源目录中，分别命名为 `icon-light.png` 和 `icon-dark.png`。每张图片的宽高均不得超过 512 像素，文件不得超过 64 KiB。两种主题使用相同图案时可以复用同一份图片。
+
+World 和 Chat 通过 `node apps/console/build-apps.mjs <world|chat> <应用资源目录>` 将图片写进独立的前端模块。签名覆盖整个模块。系统只读取已安装包的图标，展示图标时无需启动应用或访问外部网站。
+
+其他 ELYKIT1 应用可在签名前将下面的注释放到 HTML 界面的第一行。将两个占位符替换为 PNG 的标准 Base64 编码，不带数据网址前缀，行末保留换行符。
+
+```html
+<!--ElysiumIcons=["LIGHT_PNG_BASE64","DARK_PNG_BASE64"]-->
+```
 
 ## 许可证
 

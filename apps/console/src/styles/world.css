@@ -72,11 +72,9 @@
 .world-run-state { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 18px; margin-top: 29px; }
 .world-run-state strong { display: block; font-size: 28px; line-height: 1.25; }
 .world-run-state small { display: block; margin-top: 4px; }
-.world-power-icon {
-  width: 58px; height: 58px; display: grid; place-items: center; font: 29px/1 system-ui;
-  border: 1px solid var(--os-divider); border-radius: 18px; color: var(--os-muted); background: var(--soft-ink);
+.world-power-logo {
+  display: block; width: 76px; height: 58px; margin-inline: -9px; max-width: none; object-fit: contain;
 }
-.world-power-icon[data-running=true] { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 .world-switch {
   width: 64px; height: 36px; padding: 4px; display: flex; align-items: center;
   border: 0; border-radius: 100px; background: var(--control-fill);
@@ -385,7 +383,7 @@
   .world-view .world-appbar .theme-tools { padding: 2px 0; }
   .world-view .world-appbar .theme-tools button { min-width: 41px; padding-inline: 7px; }
   .world-run-state { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; }
-  .world-power-icon { width: 44px; height: 44px; font-size: 24px; }
+  .world-power-logo { width: 58px; height: 44px; margin-inline: -7px; }
   .world-run-state strong { font-size: 23px; }
   .world-switch { width: 52px; height: 32px; }
   .world-switch span { width: 24px; height: 24px; }
