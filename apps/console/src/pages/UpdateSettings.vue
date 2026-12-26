@@ -6,10 +6,14 @@ import ActionButton from "../components/ActionButton.vue";
 import OsGlass from "../components/OsGlass.vue";
 import { pickLocalUpload } from "../services/localUploadPicker";
 import { applicationPlatform } from "../services/applicationPlatform";
-import { type DownloadControl, downloadEta, systemTaskError, canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
+import { type DownloadControl, downloadEta, installSubmissionError, systemTaskError, canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
 const props = defineProps<{ session?:AuthSession }>();
 const state = ref<SystemUpdateSnapshot>(), release = ref<SystemReleaseSnapshot>(), staged = ref<AvailableSystemUpdate | null>(), task = ref<SystemUpdateTask | null>();
 const filePicker = ref<HTMLInputElement>();
+const packageRow = ref<HTMLElement>();
+const submitting = ref<SystemUpdateAction>();
+const installError = ref("");
+const source = ref<{ digest: string; online: boolean }>();
 const uploadBusy = ref(false);
 const message = ref("");
 const onlineMessage = ref("");
@@ -21,8 +25,15 @@ async function readBundles() {
     if (!closed) pendingBundles.value = pending;
   } catch { /* The OS update controls also work on older application APIs. */ }
 }
-const onlineReady = computed(() => !!release.value?.release && staged.value?.canPrepare
-  && staged.value.manifestSha256 === release.value.release.manifestSha256);
+// A matching release alone does not establish where a local file came from.
+const packageSource = computed(() => staged.value && source.value?.digest === staged.value.manifestSha256
+  ? source.value : undefined);
+const installedPackage = computed(() => !!staged.value && !staged.value.canPrepare
+  && staged.value.releaseCounter === state.value?.current?.releaseCounter);
+function viewPackage() {
+  packageRow.value?.focus({ preventScroll: true });
+  packageRow.value?.scrollIntoView({ block: "center" });
+}
 const download = computed(() => systemUpdateDownloadProgress(task.value));
 const transfer = computed(() => task.value?.transfer);
 const controlling = ref(false);
@@ -47,7 +58,7 @@ const downloadText = computed(() => download.value
 const currentPhase = computed(() => state.value?.phase);
 const writable = computed(() => canManageSystemUpdate(props.session, state.value));
 const pendingManifest = ref<string>();
-const busy = computed(() => !!pendingManifest.value || uploadBusy.value || !!state.value?.busy || task.value?.state === "running" || task.value?.state === "accepted");
+const busy = computed(() => !!submitting.value || !!pendingManifest.value || uploadBusy.value || !!state.value?.busy || task.value?.state === "running" || task.value?.state === "accepted");
 const canChangeUpload = computed(() => writable.value && !busy.value && ["idle", "confirmed"].includes(currentPhase.value ?? ""));
 const showStaging = computed(() => !pendingManifest.value && ["idle", "confirmed"].includes(currentPhase.value ?? ""));
 const phaseLabel = computed(() => ({unsupported:t('当前设备环境不支持系统升级', 'Updates are unavailable on this device'),idle:t('可检查更新或上传系统镜像', 'Check for updates or upload a system image'),preparing:t('正在安装新系统', 'Installing the new system'),interrupted:t('上次安装中断', 'Installation interrupted'),prepared:t('新系统已准备，等待重启', 'Ready to restart'),awaitingBoot:t('等待重启', 'Waiting for restart'),trial:t('正在检查新版本', 'Checking the new version'),confirmed:t('系统已启动并确认', 'System boot confirmed'),inconsistent:t('升级状态需要检查', 'Check update status')}));
@@ -66,6 +77,7 @@ function isRestartPending(job: SystemUpdateTask) {
     && ["prepared", "awaitingBoot", "trial"].includes(currentPhase.value ?? "");
 }
 function followRestart(job: SystemUpdateTask) {
+  installError.value = "";
   pendingId = job.id;
   pendingManifest.value = job.manifestSha256;
   pendingUntil = Date.now() + 10 * 60_000;
@@ -73,11 +85,14 @@ function followRestart(job: SystemUpdateTask) {
   message.value = t('正在升级，设备会自动重启。请等待网络恢复。', 'Updating. The router will restart automatically. Wait for it to reconnect.');
 }
 async function refresh() {
-  if (refreshing || controlling.value) return;
+  if (refreshing || controlling.value || submitting.value) return;
   const request = taskRevision;
   refreshing = true;
   const revision = stagingRevision;
-  const [current, file, execution] = await Promise.allSettled([gateway.readStatus(),gateway.readStagedUpload(),gateway.readTask()]);
+  // Installation holds the spool lock. Do not race it by probing the file.
+  const [current, file, execution] = await Promise.allSettled([
+    gateway.readStatus(), pendingManifest.value ? undefined : gateway.readStagedUpload(), gateway.readTask(),
+  ]);
   refreshing = false;
   if (closed || request !== taskRevision) return;
   if (current.status === "fulfilled") {
@@ -86,11 +101,17 @@ async function refresh() {
     if (!previous || previous !== current.value.current?.releaseCounter || !busy.value) void readBundles();
     if (previous && previous !== current.value.current?.releaseCounter) {
       release.value = undefined;
+      source.value = undefined;
+      staged.value = null;
+      installError.value = "";
       onlineMessage.value = "";
     }
   }
   else if (!state.value) message.value = t('暂时无法读取系统版本。', 'Could not read the system version.');
-  if (file.status === "fulfilled" && revision === stagingRevision) staged.value = file.value;
+  if (file.status === "fulfilled" && file.value !== undefined && revision === stagingRevision) {
+    staged.value = file.value;
+    if (source.value?.digest !== staged.value?.manifestSha256) source.value = undefined;
+  }
   if (execution.status === "fulfilled") {
     const job = execution.value;
     if (job && pendingId && job.id !== pendingId && !pendingManifest.value) {
@@ -98,6 +119,14 @@ async function refresh() {
       onlineMessage.value = "";
     }
     if (job && !pendingId && job.id !== task.value?.id && isRestartPending(job)) followRestart(job);
+    if (job && !pendingId && job.id !== task.value?.id && job.action === "install" && job.state === "failed"
+      && (staged.value?.manifestSha256 === job.manifestSha256 || state.value?.operation?.manifestSha256 === job.manifestSha256)) {
+      pendingId = job.id;
+    }
+    if (job?.action === "download" && job.state === "succeeded" && job.id !== task.value?.id
+      && staged.value?.manifestSha256 === job.manifestSha256 && !source.value) {
+      source.value = { digest: job.manifestSha256, online: true };
+    }
     if (job && !pendingId && job.id !== task.value?.id && job.action === "download"
       && ["accepted", "running", "failed"].includes(job.state)) pendingId = job.id;
     task.value = job;
@@ -107,11 +136,18 @@ async function refresh() {
     message.value = t('系统升级完成。', 'System update complete.');
     pendingId = undefined;
     pendingManifest.value = undefined;
+    // The router can retain the installed package. Read it again now that
+    // it is safe to access the spool, so reopening the page looks the same.
+    void refresh();
   } else if (task.value?.id === pendingId && task.value?.state === "cancelled") {
     pendingId = undefined;
     onlineMessage.value = t('下载已取消，可以上传本地镜像或重新下载。', 'Download cancelled. Upload a local image or download again.');
   } else if (task.value?.id === pendingId && task.value?.state === "failed") {
     if (task.value.action === "download") onlineMessage.value = systemTaskError(task.value);
+    else if (task.value.action === "install") {
+      message.value = "";
+      installError.value = t('安装失败。', 'Installation failed. ') + systemTaskError(task.value);
+    }
     else message.value = systemTaskError(task.value);
     pendingId = undefined;
     pendingManifest.value = undefined;
@@ -125,11 +161,15 @@ async function refresh() {
           staged.value = ready;
         } catch { return; }
       }
-      onlineMessage.value = staged.value ? t('更新包已下载并通过签名校验。', 'Download complete. Signature verified.') : "";
+      if (staged.value?.manifestSha256 === task.value.manifestSha256) {
+        source.value = { digest: task.value.manifestSha256, online: true };
+      }
+      onlineMessage.value = "";
     } else message.value = t('操作已完成。', 'Done.');
     pendingId = undefined;
   } else if (pendingManifest.value && Date.now() >= pendingUntil) {
-    message.value = t('尚未确认新版本。请重新连接设备后检查当前版本。', 'New version unconfirmed. Reconnect and check the current version.');
+    message.value = "";
+    installError.value = t('尚未确认新版本。请重新连接设备后检查当前版本。', 'New version unconfirmed. Reconnect and check the current version.');
     pendingId = undefined;
     pendingManifest.value = undefined;
   }
@@ -191,12 +231,14 @@ async function uploadFile(file: File) {
   const token = props.session?.csrfToken;
   if (closed || !token || !canChangeUpload.value) return;
   onlineMessage.value = "";
+  installError.value = "";
   uploadBusy.value = true; message.value = t('正在上传并校验系统镜像…', 'Uploading and verifying the image…');
   try {
     const result = await gateway.upload(file, token);
     stagingRevision += 1;
     staged.value = { ...result, canPrepare: true };
-    message.value = t('系统镜像已校验，可以安装。', 'Image verified and ready to install.');
+    source.value = { digest: result.manifestSha256, online: false };
+    message.value = "";
     await refresh();
   }
   catch (error) { message.value = systemUpdateErrorMessage(error); await refresh(); }
@@ -207,12 +249,14 @@ async function discardUpload() {
   const token = props.session?.csrfToken;
   if (!token || !staged.value || !canChangeUpload.value) return;
   uploadBusy.value = true;
+  installError.value = "";
   message.value = "";
   try {
     await gateway.discardUpload(token);
     stagingRevision += 1;
     staged.value = null;
-    message.value = t('已移除上传的镜像，可以重新上传。', 'Image removed. You can upload a new one.');
+    source.value = undefined;
+    message.value = t('已移除更新包。', 'Update package removed.');
     await refresh();
   }
   catch (error) { message.value = systemUpdateErrorMessage(error); }
@@ -220,21 +264,31 @@ async function discardUpload() {
 }
 async function submit(action: SystemUpdateAction, digest?: string) {
   const token = props.session?.csrfToken;
-  if (!digest || !token || !writable.value || busy.value) return;
+  if (busy.value) return;
+  if (!digest || !token || !writable.value) {
+    if (action === "install") installError.value = t('无法提交安装。请刷新页面，检查登录状态和更新包。', 'Cannot submit installation. Reload and check the session and package.');
+    return;
+  }
+  submitting.value = action;
+  taskRevision++;
+  installError.value = "";
   message.value = "";
+  onlineMessage.value = "";
   try {
     const accepted = await gateway.submitAction(action, digest, token);
-    taskRevision++;
+    if (closed) return;
     task.value = accepted;
     if (isRestartPending(accepted)) followRestart(accepted);
     else pendingId = accepted.id;
-    if (action === "download") onlineMessage.value = "";
-    await refresh();
   }
-  catch {
+  catch (error) {
     if (action === "download") onlineMessage.value = t('无法开始下载，请检查设备状态后重试。', 'Check the router and retry the download.');
-    else message.value = t('操作未完成，请检查设备状态后重试。', 'Operation incomplete. Check the device and try again.');
+    else if (action === "install") installError.value = installSubmissionError(error);
+    else message.value = systemUpdateErrorMessage(error);
+  } finally {
+    submitting.value = undefined;
   }
+  if (!closed) await refresh();
 }
 onMounted(() => { void refresh(); timer = window.setInterval(() => { if (busy.value || pendingId) void refresh(); }, 1000); });
 onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (timer !== undefined) window.clearInterval(timer); });
@@ -254,17 +308,29 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
     <div v-if="state?.current" class="service-line"><span>{{ t('当前版本', 'Current version') }}</span><strong>r{{ state.current.releaseCounter }}</strong></div>
     <p v-if="pendingBundles.length" role="status">{{ pendingBundles.join('、') }} {{ t('尚未就绪。请在「生态」检查应用状态和可用空间，再重启设备重试。', 'not ready. Check app status and free space in Ecosystem, then restart to retry.') }}</p>
     <p v-if="currentPhase === 'interrupted'" role="status">{{ t('请先取消中断的升级，再重试或移除更新包。', 'Cancel the interrupted update before retrying or removing the package.') }}</p>
-    <p v-if="!pendingManifest" class="local-hint">{{ t('选择系统镜像（.img）或签名更新包（.elyupd）。升级后设备会重启，保留配置和用户数据。', 'Choose a system image (.img) or signed update (.elyupd). The router will restart and keep your settings and data.') }}</p>
-    <div v-if="staged && showStaging && !onlineReady" class="service-line">
-      <span v-if="staged.canPrepare">{{ t('待安装版本 r', 'Ready to install r') }}{{ staged.releaseCounter }}</span>
-      <span v-else>{{ t('已暂存 r', 'Staged r') }}{{ staged.releaseCounter }}{{ t('，版本已过期', ' is outdated') }}</span>
+    <div v-if="staged && showStaging" ref="packageRow" tabindex="-1" class="service-line staged-update">
+      <div>
+        <strong v-if="staged.canPrepare">{{ t('待安装版本 r', 'Ready to install r') }}{{ staged.releaseCounter }}</strong>
+        <strong v-else-if="installedPackage">{{ t(`r${staged.releaseCounter} 已安装`, `r${staged.releaseCounter} installed`) }}</strong>
+        <strong v-else>{{ t('已暂存 r', 'Staged r') }}{{ staged.releaseCounter }}{{ t('，版本已过期', ' is outdated') }}</strong>
+        <p v-if="!staged.canPrepare">{{ t(`移除更新包可释放 ${downloadSize(staged.bytes)}，不影响当前系统。`, `Remove the package to free ${downloadSize(staged.bytes)} without affecting the running system.`) }}</p>
+        <p v-else-if="!installError">
+          <template v-if="packageSource">{{ packageSource.online ? t('GitHub 在线下载', 'GitHub download') : t('本地上传', 'Local upload') }} · </template>
+          {{ t('签名已校验', 'Signature verified') }}
+        </p>
+      </div>
       <div class="maintenance-actions">
-        <ActionButton v-if="staged.canPrepare" :action="() => submit('install',staged?.manifestSha256)" :disabled="!writable || busy">{{ t('安装并重启', 'Install and restart') }}</ActionButton>
-        <ActionButton :action="discardUpload" :disabled="!canChangeUpload">{{ t('移除已上传镜像', 'Remove image') }}</ActionButton>
+        <ActionButton v-if="staged.canPrepare" class="primary" :action="() => submit('install',staged?.manifestSha256)" :disabled="!writable || busy">{{ submitting === 'install' ? t('正在提交安装…', 'Submitting…') : t('安装并重启', 'Install and restart') }}</ActionButton>
+        <ActionButton :action="discardUpload" :disabled="!canChangeUpload">{{ t('移除更新包', 'Remove update') }}</ActionButton>
       </div>
     </div>
+    <p v-if="installError" class="install-error" role="alert">{{ installError }}</p>
+    <p v-if="showStaging && (!staged || staged.canPrepare)" class="local-hint">
+      <template v-if="!staged">{{ t('可上传系统镜像（.img）或签名更新包（.elyupd）。', 'Upload a system image (.img) or signed update (.elyupd). ') }}</template>
+      {{ t('安装后设备会自动重启，保留配置和用户数据。', 'The router will restart after installation and keep your settings and data.') }}
+    </p>
     <div v-if="!pendingManifest && !state?.busy" class="maintenance-actions">
-      <button class="pill" type="button" :disabled="!canChangeUpload" @click="chooseUpdate">{{ t('上传系统镜像', 'Upload system image') }}</button>
+      <button v-if="showStaging && !staged" class="pill" type="button" :disabled="!canChangeUpload" @click="chooseUpdate">{{ t('上传系统镜像', 'Upload system image') }}</button>
       <ActionButton v-if="currentPhase === 'prepared'" :action="() => submit('schedule',state?.operation?.manifestSha256)" :disabled="!writable || busy">{{ t('安排启动', 'Schedule boot') }}</ActionButton>
       <ActionButton v-if="currentPhase === 'awaitingBoot'" class="primary" :action="() => submit('restart',state?.operation?.manifestSha256)" :disabled="!writable || busy">{{ t('重启设备', 'Restart') }}</ActionButton>
       <ActionButton v-if="currentPhase === 'interrupted' || currentPhase === 'prepared' || currentPhase === 'awaitingBoot'" :action="() => submit('cancel',state?.operation?.manifestSha256)" :disabled="!writable || busy">{{ t('取消升级', 'Cancel update') }}</ActionButton>
@@ -296,8 +362,15 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
       <p v-else-if="download">{{ t('路由器正在下载系统更新，关闭页面后会继续。', 'The router will continue downloading if you close this page.') }}</p>
       <p v-else-if="release?.state === 'unavailable'">{{ t('无法获取系统更新。请检查网络和 GitHub 发布文件。', 'Check your network and GitHub release files, then try again.') }}</p>
       <p v-else-if="release?.state === 'upToDate'">{{ t('系统已是最新版本。', 'The system is up to date.') }}</p>
-      <p v-else-if="staged && showStaging && !onlineReady">{{ t('请先安装或移除上方的更新包。', 'Install or remove the staged update above first.') }}</p>
+      <p v-else-if="staged && showStaging && !staged.canPrepare" role="status">{{ t('下载其他版本前，请先移除上方的更新包。', 'Remove the package above before downloading another version.') }}</p>
+      <p v-else-if="staged && showStaging" role="status">
+        <template v-if="packageSource?.online && staged.canPrepare && !installError && (!release?.release || release.release.manifestSha256 === staged.manifestSha256)">
+          {{ t(`r${staged.releaseCounter} 已下载并通过签名校验。`, `r${staged.releaseCounter} downloaded. Signature verified.`) }}
+        </template>
+        <template v-else>{{ t(`请在上方「系统升级」中处理 r${staged.releaseCounter} 更新包。`, `Manage the r${staged.releaseCounter} package under System update above.`) }}</template>
+      </p>
       <p v-else>{{ t('系统仅在随附的 Chat 或 World 版本更高时更新该应用。已单独更新的同版或新版会保留。', 'Chat and World update only when the bundled version is newer.') }}</p>
+      <button v-if="staged && showStaging" type="button" class="text-action view-package" @click="viewPackage">{{ staged.canPrepare ? t('查看待安装更新', 'View staged update') : t('查看更新包', 'View package') }}</button>
       <template v-if="download">
         <span class="download-size" aria-hidden="true">{{ downloadText }}</span>
         <progress :max="download.total" :value="download.received" :aria-valuetext="downloadText"
@@ -314,12 +387,8 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
         :disabled="!writable || controlling">{{ transfer?.phase === 'paused' ? t('继续下载', 'Resume download') : t('暂停下载', 'Pause download') }}</ActionButton>
       <ActionButton :action="() => controlDownload('cancelDownload')" :disabled="!writable || controlling">{{ t('取消下载', 'Cancel download') }}</ActionButton>
     </div>
-    <div v-else-if="!transfer && release?.release && showStaging" class="maintenance-actions">
-      <template v-if="onlineReady">
-        <ActionButton :action="() => submit('install',staged?.manifestSha256)" :disabled="!writable || busy">{{ t('安装并重启', 'Install and restart') }}</ActionButton>
-        <ActionButton :action="discardUpload" :disabled="!canChangeUpload">{{ t('移除更新包', 'Remove update') }}</ActionButton>
-      </template>
-      <ActionButton v-else :action="() => submit('download',release?.release?.manifestSha256)" :disabled="!canChangeUpload || !!staged">{{ t('下载更新', 'Download update') }}</ActionButton>
+    <div v-else-if="!transfer && release?.release && showStaging && !staged" class="maintenance-actions">
+      <ActionButton :action="() => submit('download',release?.release?.manifestSha256)" :disabled="!canChangeUpload">{{ t('下载更新', 'Download update') }}</ActionButton>
     </div>
   </OsGlass>
   </div>
@@ -331,6 +400,11 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
 .update-settings .card-head div { overflow-wrap:anywhere; min-width:0; }
 .update-settings .local-hint, .update-settings .update-feedback { margin-top:16px; }
 .update-settings .maintenance-actions:last-of-type { margin-bottom:0; }
+.staged-update { padding-block:16px; }
+.staged-update p { font-size:0.875rem; margin:4px 0 0; }
+.staged-update .maintenance-actions, .local-update > .maintenance-actions:empty { margin:0; }
+.local-update .install-error { margin:12px 0 0; font-weight:600; color:var(--warn); overflow-wrap:anywhere; }
+.view-package { color:var(--os-text); text-decoration:underline; text-underline-offset:0.25em; min-height:40px; }
 .online-update .card-head { margin-bottom:0; }
 .online-update .service-line { margin-top:12px; }
 .online-update .update-repository { gap:0.25rem; }
