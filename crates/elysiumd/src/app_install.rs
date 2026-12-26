@@ -24,7 +24,7 @@ const CHAT: &str = "usr/lib/elysium-chat";
 const ATTRIBUTE: &std::ffi::CStr = c"user.elysium.app";
 const SLOT: &str = "slot";
 
-// The runtime, boot/login adapters, credential handling and browser belong to the OS.
+// Legacy patch packages and their persisted generations use this exact list.
 pub(crate) const CHAT_MODULES: &[&str] = &[
     "chat_archive.py",
     "chat_behavior.py",
@@ -136,6 +136,44 @@ pub(super) fn world_elf(data: &[u8]) -> bool {
 // queue requires neither copying the module bodies nor reparsing the archive.
 type ModuleIndex = BTreeMap<String, std::ops::Range<usize>>;
 
+// Full Chat generations own flat Python modules only. Never allow archive
+// paths, interpreter hooks, privileged launchers, the vault or native tools.
+const CHAT_RUNTIME: &str = "chat_app_runtime.py";
+const CHAT_ENTRYPOINTS: [&str; 3] = [CHAT_RUNTIME, "worker.py", "chat_bili_daemon.py"];
+
+fn chat_source(name: &str) -> bool {
+    name == "worker.py"
+        || (name != "chat_credential_vault.py"
+            && name
+                .strip_prefix("chat_")
+                .and_then(|s| s.strip_suffix(".py"))
+                .is_some_and(|s| {
+                    (1..=80).contains(&s.len())
+                        && s.bytes()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+                }))
+}
+
+fn complete_chat<T>(files: &BTreeMap<String, T>) -> bool {
+    CHAT_ENTRYPOINTS
+        .iter()
+        .all(|name| files.contains_key(*name))
+}
+
+fn chat_sources(path: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path).map_err(failure)? {
+        let entry = entry.map_err(failure)?;
+        let name = entry.file_name().into_string().map_err(|_| FAILED)?;
+        if chat_source(&name) {
+            open_code(&entry.path(), false)?;
+            names.push(name);
+        }
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
 // Examine physical USTAR records, not a high-level unpacker's normalized names.
 // This also refuses PAX extensions, GNU long paths, links and a second archive.
 fn modules(mut tar: &[u8]) -> Result<ModuleIndex> {
@@ -147,7 +185,11 @@ fn modules(mut tar: &[u8]) -> Result<ModuleIndex> {
     while tar.len() >= 1024 {
         let block = &tar[..512];
         if block == [0; 512] {
-            return if !files.is_empty() && tar.iter().all(|&v| v == 0) {
+            return if !files.is_empty()
+                && tar.iter().all(|&v| v == 0)
+                && (complete_chat(&files)
+                    || files.keys().all(|n| CHAT_MODULES.contains(&n.as_str())))
+            {
                 Ok(files)
             } else {
                 Err(INVALID)
@@ -171,7 +213,8 @@ fn modules(mut tar: &[u8]) -> Result<ModuleIndex> {
         let name = std::str::from_utf8(&raw.name[..end]).map_err(|_| INVALID)?;
         let size = header.entry_size().map_err(|_| INVALID)?;
         if raw.name[end..].iter().any(|&c| c != 0)
-            || !CHAT_MODULES.contains(&name)
+            || !chat_source(name)
+            || files.len() >= 512
             || !(1..=MIB as u64).contains(&size)
         {
             return Err(INVALID);
@@ -383,6 +426,9 @@ fn unchanged(path: &Path, active: &File, payload: &[u8], files: &ModuleIndex) ->
         }
         return matches_code(active, payload);
     }
+    if complete_chat(files) && !chat_sources(path)?.iter().eq(files.keys()) {
+        return Ok(false);
+    }
     for (name, range) in files {
         let file = open_code(&path.join(name), false)?;
         if !matches_code(&file, &payload[range.clone()])? {
@@ -432,6 +478,7 @@ fn confirm_unchanged(file: &File, mut receipt: Receipt) -> Result<()> {
 
 fn stage_chat(old: &Path, new: &Path, payload: &[u8], mut files: ModuleIndex) -> Result<()> {
     let old_dir = open_code(old, true)?;
+    let full = complete_chat(&files);
     DirBuilder::new().mode(0o700).create(new).map_err(failure)?;
     for entry in fs::read_dir(old).map_err(failure)? {
         let entry = entry.map_err(failure)?;
@@ -451,6 +498,9 @@ fn stage_chat(old: &Path, new: &Path, payload: &[u8], mut files: ModuleIndex) ->
                 return Err(FAILED);
             }
             write_code(&dest, &payload[range], meta.mode())?;
+        } else if full && chat_source(name) {
+            // Omitted modules are retired in this generation only.
+            open_code(&src, false)?;
         } else if meta.is_symlink() {
             // Preserve the link text. Never open its target or apply metadata to it.
             std::os::unix::fs::symlink(fs::read_link(&src).map_err(failure)?, &dest)
@@ -462,8 +512,11 @@ fn stage_chat(old: &Path, new: &Path, payload: &[u8], mut files: ModuleIndex) ->
             return Err(FAILED);
         }
     }
-    if !files.is_empty() {
+    if !full && !files.is_empty() {
         return Err(INVALID);
+    }
+    for (name, range) in files {
+        write_code(&new.join(name), &payload[range], 0o644)?;
     }
     fs::set_permissions(new, old_dir.metadata().map_err(failure)?.permissions()).map_err(failure)
 }
@@ -548,6 +601,9 @@ pub(crate) fn verify(release: &Release, payload: Vec<u8>) -> Result<Verified> {
         "world" if world_elf(&payload) => BTreeMap::new(),
         _ => return Err(INVALID),
     };
+    if complete_chat(&files) && release.min_os < 1295 {
+        return Err(INVALID);
+    }
     Ok(Verified {
         release: release.clone(),
         payload,
@@ -569,6 +625,9 @@ fn install_at(
     } = verified;
     let chat = release.app == "chat";
     let path = target(root, &release.app)?;
+    if chat && !complete_chat(&files) && path.join(CHAT_RUNTIME).try_exists().map_err(failure)? {
+        return Err(INVALID);
+    }
     let installed = current(&path, &release.app, os, &boot)?;
     if !app_update::selectable(&installed, &release, None)? {
         return Err("release_changed");
@@ -586,9 +645,7 @@ fn install_at(
     if root == Path::new("/") {
         // Persist first. A failed activation leaves the previous inode, receipt
         // and generation paired. No mutable "latest" pointer can race rollback.
-        receipt.generation = Some(store::stage_install(
-            &path, &receipt, &payload, &files,
-        )?);
+        receipt.generation = Some(store::stage_install(&path, &receipt, &payload, &files)?);
     }
     let active = open_code(&path, chat)?;
     if unchanged(&path, &active, &payload, &files)? {
