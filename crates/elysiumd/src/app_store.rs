@@ -167,7 +167,8 @@ impl Image {
         for entry in fs::read_dir(&path).map_err(failure)? {
             let entry = entry.map_err(failure)?;
             let name = entry.file_name();
-            if let Some(id) = name.to_str()
+            if keep.is_some()
+                && let Some(id) = name.to_str()
                 && id.len() == 64
                 && id.bytes().all(|b| b.is_ascii_hexdigit())
                 && id != self.digest
@@ -214,6 +215,36 @@ impl Image {
     }
 }
 
+// Missing xattrs, interrupted activation and a receipt for the wrong OS must
+// never be mistaken for an empty factory slot.
+fn pristine(path: &Path, app: &str) -> Result<bool> {
+    let code = open_code(path, app == "chat")?;
+    if read_receipt(&code)?.is_some() {
+        return Ok(false);
+    }
+    let empty = |file: File| {
+        let meta = file.metadata().map_err(failure)?;
+        Ok(meta.len() == 0 && meta.nlink() == 1)
+    };
+    if app == "world" {
+        return empty(code);
+    }
+    for name in CHAT_MODULES {
+        if !empty(open_code(&path.join(name), false)?)? {
+            return Ok(false);
+        }
+    }
+    Ok(app == "chat")
+}
+
+pub(in super::super) fn empty_slot(app: &str) -> Result<bool> {
+    pristine(&target(Path::new("/"), app)?, app)
+}
+
+pub(in super::super) fn ready(app: &str, os: u64) -> Result<()> {
+    Image::active(Path::new("/"), app, os)?.verify(Path::new(data::DATA_ROOT))
+}
+
 pub(super) fn stage_install(
     path: &Path,
     receipt: &Receipt,
@@ -228,7 +259,12 @@ pub(super) fn stage_install(
         // A new installation has no sealed system receipt yet. The first
         // complete bundle creates both the persistent generation and the
         // system receipt; later installations still verify the active image.
-        Err("application_receipt_missing_or_incomplete") => None,
+        Err("application_receipt_missing_or_incomplete")
+            if pristine(path, &receipt.app)?
+                && super::super::app_platform::factory_selected(&receipt.app)? =>
+        {
+            None
+        }
         Err(error) => return Err(error),
     };
     let new = Image::new(
@@ -276,6 +312,21 @@ pub(in super::super) fn proof(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_empty_unsealed_slots_are_pristine() {
+        let base = std::env::temp_dir().join(format!("elysium-factory-{}", std::process::id()));
+        DirBuilder::new().mode(0o700).create(&base).unwrap();
+        for name in CHAT_MODULES {
+            write_code(&base.join(name), b"", 0o644).unwrap();
+        }
+        assert_eq!(pristine(&base, "chat"), Ok(true));
+        let file = base.join(CHAT_MODULES[0]);
+        assert_eq!(pristine(&file, "world"), Ok(true));
+        fs::write(&file, b"keep").unwrap();
+        assert_eq!(pristine(&file, "world"), Ok(false));
+        assert_eq!(pristine(&base, "chat"), Ok(false));
+        fs::remove_dir_all(base).unwrap();
+    }
     #[test]
     fn app_generation_survives_multiple_os_updates_and_excludes_runtime() {
         let temp = std::env::temp_dir().join(format!("elysium-store-{}", std::process::id()));

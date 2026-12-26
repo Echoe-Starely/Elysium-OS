@@ -461,6 +461,7 @@ fn confirm(pending: &mut PreparedUpdate) -> io::Result<()> {
     if active=="system" {
         if pending.release_counter >= 1282 {
             data::open_root()?;
+            app_platform::bootstrap::check(pending.release_counter)?;
             app_install::store::proof(Path::new("/"), Path::new(data::DATA_ROOT), pending.release_counter)?;
         }
         single::verify_kernel(&layout,pending)?;

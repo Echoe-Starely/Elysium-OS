@@ -60,7 +60,7 @@ fn canonical_entries(layout: &Layout) -> io::Result<[u8; TABLE]> {
             "A" => valid_root_slot_capacity(part.sectors),
             "B" => part.sectors == root_sectors,
             "system" => {
-                (1024 * MIB_SECTORS..=32 * 1024 * MIB_SECTORS).contains(&part.sectors)
+                (ROOT_BYTES / SECTOR..=32 * 1024 * MIB_SECTORS).contains(&part.sectors)
                     && part.sectors.is_multiple_of(MIB_SECTORS)
             }
             _ => {
@@ -183,7 +183,7 @@ fn recognized_backup(
         let valid_size = match (index, sectors) {
             (0, Some(n)) => n == 64 * MIB_SECTORS,
             (1, Some(n)) if count == 3 => {
-                (1024 * MIB_SECTORS..=32 * 1024 * MIB_SECTORS).contains(&n)
+                (ROOT_BYTES / SECTOR..=32 * 1024 * MIB_SECTORS).contains(&n)
                     && n.is_multiple_of(MIB_SECTORS)
             }
             (1, Some(n)) => {
@@ -1012,6 +1012,20 @@ mod tests {
         serde_json::from_value(serde_json::json!({"schemaVersion":1,"layout":"elysium-ab-v1-development","diskGuid":ids[0],
             "partitions":partitions,"rootImageSha256":"0".repeat(64),"development":true,"bootMetadata":"split-env-v1","dataGrowth":true})).unwrap()
     }
+    #[test]
+    fn compact_single_root_can_expand_only_the_final_data_partition() {
+        for size in [511, 512, 640, 1024] {
+            let mut value = layout_with_data(size, 7, 128);
+            value.layout = SINGLE_LAYOUT.into();
+            value.boot_metadata = "single-root-v1".into();
+            let root = value.partitions.remove("A").unwrap();
+            value.partitions.remove("B");
+            value.partitions.get_mut("data").unwrap().start_sector -= root.sectors;
+            value.partitions.insert("system".into(), root);
+            assert_eq!(canonical_entries(&value).is_ok(), size >= 512);
+        }
+    }
+
     fn layout(root_mib: u64, identity: u8) -> Layout {
         layout_with_data(root_mib, identity, 768)
     }

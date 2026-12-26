@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Rebuild a signed single-slot update and factory from a verified base release.
+
+Run as root in a private mount namespace. The output directory must be new
+and under the checkout's .tmp. No signing material enters the root or output.
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+ROOT = Path(__file__).resolve().parents[3]
+DOMAIN = b'Elysium OS system update v1\0'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(file):
+    with file.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def pack(source, dest):
+    with source.open('rb') as src, dest.open('wb') as dst:
+        with gzip.GzipFile('', 'wb', compresslevel=6, fileobj=dst, mtime=0) as writer:
+            shutil.copyfileobj(src, writer, 1024**2)
+
+
+def header(stream, key, magic, domain):
+    fixed = stream.read(76)
+    require(len(fixed) == 76 and fixed[:8] == magic, 'invalid header')
+    size, = struct.unpack_from('<I', fixed, 8)
+    require(0 < size <= 4096, 'invalid metadata length')
+    meta = stream.read(size)
+    key.verify(fixed[12:], domain + meta)
+    return json.loads(meta)
+
+
+def application(file, key, app, counter, seed):
+    with file.open('rb') as f:
+        meta = header(f, key, b'ELYKIT1\n', b'ELYKIT1\n')
+        require(meta['id'] == app and meta['repository'] == 'echoe-starely/elysium-' + app
+                and meta['api'] == 1 and meta['minOs'] <= counter
+                and meta['permissions'] == ['native'] and (meta['legacy'] == 0) == seed
+                and f.tell() + sum(meta[k] for k in ('ui', 'service', 'legacy')) == file.stat().st_size
+                and hashlib.file_digest(f, 'sha256').hexdigest() == meta['sha256'],
+                'incompatible application')
+    return dict(version=meta['version'], counter=meta['counter'], sha256=digest(file))
+
+
+def install(root, a, key):
+    image = root / 'etc/elysium/image.json'
+    info = json.loads(image.read_bytes())
+    version = '0.1.0-r' + str(a.counter)
+    daemon = root / 'usr/sbin/elysiumd'
+    shutil.copyfile(a.daemon, daemon)
+    daemon.chmod(0o755)
+    info['package'] = dict(name='elysiumd', version=version, architecture='x86_64',
+                           filename=daemon.name, bytes=daemon.stat().st_size, sha256=digest(daemon))
+    files = ROOT / 'platform/openwrt/package/elysiumd/files'
+    for unit in ('elysium-world', 'elysium-apps'):
+        path = root / 'etc/init.d' / unit
+        path.write_bytes((files / (unit + '.init')).read_bytes().replace(b'\r\n', b'\n'))
+        path.chmod(0o755)
+    start = root / 'etc/rc.d/S79elysium-apps'
+    if not start.is_symlink():
+        start.symlink_to('../init.d/elysium-apps')
+    require(os.readlink(start) == '../init.d/elysium-apps', 'unexpected init link')
+    console = root / 'usr/share/elysium/console'
+    assets = console / 'assets'
+    dist = ROOT / 'apps/console/dist'
+    shutil.copyfile(dist / 'index.html', console / 'index.html')
+    for ext in ('js', 'css'):
+        pattern = 'index-*.' + ext
+        for old in assets.glob(pattern):
+            old.unlink()
+        new, = (dist / 'assets').glob(pattern)
+        shutil.copyfile(new, assets / new.name)
+        (assets / new.name).chmod(0o644)
+    info['bundledApps'] = {}
+    for app in ('world', 'chat'):
+        seed = assets / f'seed-{app}.elypkg'
+        if seed.exists():
+            application(seed, key, app, a.counter, True)
+            pack(seed, seed.with_suffix('.elypkg.gz'))
+            seed.unlink()
+        require(seed.with_suffix('.elypkg.gz').is_file(), 'missing seed')
+        old = assets / f'bundle-{app}.elypkg'
+        old.unlink(missing_ok=True)
+        kit = getattr(a, app)
+        info['bundledApps'][app] = application(kit, key, app, a.counter, False)
+        packed = old.with_suffix('.elypkg.gz')
+        pack(kit, packed)
+        shutil.copyfile(packed, a.output / packed.name)
+    image.write_text(json.dumps(info, indent=2) + '\n')
+    return info['package']
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for path in ('base', 'factory', 'daemon', 'world', 'chat', 'public-key', 'signing-key', 'output'):
+        ap.add_argument('--' + path, type=Path, required=True)
+    ap.add_argument('--factory-sha256', required=True)
+    ap.add_argument('--counter', type=int, required=True)
+    a = ap.parse_args()
+    out = a.output = a.output.resolve()
+    require(out.is_relative_to(ROOT / '.tmp') and not out.exists(), 'unsafe output')
+    require(digest(a.factory) == a.factory_sha256, 'factory input mismatch')
+    key = Ed25519PublicKey.from_public_bytes(a.public_key.read_bytes())
+    out.mkdir()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / 'mounted'
+        root.mkdir()
+        ext = Path(tmp) / 'system.ext4'
+        with a.base.open('rb') as f:
+            meta = header(f, key, b'ELYUPD1\0', DOMAIN)
+            require(meta['releaseCounter'] < a.counter and meta['layout'] == 'elysium-single-v1-development'
+                    and meta['keyId'] == digest(a.public_key) and meta['kernel']['bytes'] <= 64 << 20,
+                    'wrong base release')
+            kernel = f.read(meta['kernel']['bytes'])
+            with ext.open('wb') as dest:
+                shutil.copyfileobj(f, dest, 1024**2)
+        require(hashlib.sha256(kernel).hexdigest() == meta['kernel']['sha256']
+                and ext.stat().st_size == meta['rootfs']['bytes'] == 512 << 20
+                and digest(ext) == meta['rootfs']['sha256'], 'base payload mismatch')
+        run('mount', '-o', 'loop,nodev,nosuid,noexec', ext, root)
+        try:
+            package = install(root, a, key)
+            subprocess.run(['fstrim', root], check=False)
+        finally:
+            run('umount', root)
+        run('e2fsck', '-fn', ext)
+        meta.update(releaseCounter=a.counter, version=package['version'])
+        meta['rootfs']['sha256'] = digest(ext)
+        msg = json.dumps(meta, sort_keys=True, separators=(',', ':')).encode()
+        signing = serialization.load_pem_private_key(a.signing_key.read_bytes(), password=None)
+        signature = signing.sign(DOMAIN + msg)
+        key.verify(signature, DOMAIN + msg)
+        record = b'ELYUPD1\0' + struct.pack('<I', len(msg)) + signature + msg
+        (out / 'current.elyrel').write_bytes(record)
+        with (out / f'Elysium-OS-x86-64-r{a.counter}-Single-Update.elyupd').open('wb') as dest:
+            dest.write(record + kernel)
+            with ext.open('rb') as f:
+                shutil.copyfileobj(f, dest, 1024**2)
+        source = out / 'base.img'
+        with a.factory.open('rb') as f, source.open('wb') as dest:
+            dest.write(f.read(65 << 20))
+            with ext.open('rb') as fs:
+                shutil.copyfileobj(fs, dest, 1024**2)
+    manifest = out / 'base.json'
+    manifest.write_text(json.dumps(dict(configurationSchema=2, status='BUILT', development=True,
+                                        package=package, image=dict(filename=source.name, sha256=digest(source)))))
+    factory = out / ('factory-' + out.name)
+    run('python3', '-B', Path(__file__).with_name('Build-ElysiumAbImage.py'),
+        '--manifest', manifest, '--output', factory, '--single-root', '--root-slot-mib', '640',
+        '--data-mib', '1312', '--data-growth', '--configurable-install',
+        '--release-counter', str(a.counter), '--update-public-key', a.public_key)
+    receipt = factory / 'image.json'
+    info = json.loads(receipt.read_bytes())
+    info.pop('workDirectory', None)
+    img = factory / info['image']['filename']
+    packed = img.with_suffix('.img.gz')
+    pack(img, packed)
+    info['compressedImage'] = dict(filename=packed.name, format='gzip',
+                                   bytes=packed.stat().st_size, sha256=digest(packed))
+    receipt.write_text(json.dumps(info, indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    main()

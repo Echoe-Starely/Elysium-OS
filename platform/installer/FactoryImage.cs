@@ -79,11 +79,15 @@ namespace Elysium.Installation
 
         static bool Zero(byte[] bytes, int start, int count)
         {
+#if NET8_0_OR_GREATER
+            return bytes.AsSpan(start, count).IndexOfAnyExcept((byte)0) < 0;
+#else
             int end = start + count;
             for (; start <= end - 8; start += 8)
                 if (BitConverter.ToInt64(bytes, start) != 0) return false;
             for (; start < end; start++) if (bytes[start] != 0) return false;
             return true;
+#endif
         }
 
         static Guid GuidAt(byte[] bytes, int offset)
@@ -95,19 +99,35 @@ namespace Elysium.Installation
 
         static uint[] MakeCrcTable()
         {
-            uint[] table = new uint[256];
-            for (uint i = 0; i < table.Length; i++)
+            uint[] table = new uint[8 * 256];
+            for (uint i = 0; i < 256; i++)
             {
                 uint crc = i;
                 for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0U : 0xedb88320U);
                 table[i] = crc;
+            }
+            for (int i = 256; i < table.Length; i++) {
+                uint previous = table[i - 256];
+                table[i] = (previous >> 8) ^ table[previous & 255];
             }
             return table;
         }
 
         static uint UpdateCrc(uint crc, byte[] bytes, int count)
         {
-            for (int i = 0; i < count; i++) crc = (crc >> 8) ^ CrcTable[(crc ^ bytes[i]) & 255];
+            // Reflected IEEE CRC-32, slicing by eight. Both the gzip trailer and
+            // the two GPT tables are still checked independently of SHA-256.
+            int i = 0;
+            if (BitConverter.IsLittleEndian) {
+                for (; i <= count - 8; i += 8) {
+                    uint first = crc ^ BitConverter.ToUInt32(bytes, i);
+                    crc = CrcTable[1792 + (first & 255)] ^ CrcTable[1536 + ((first >> 8) & 255)]
+                        ^ CrcTable[1280 + ((first >> 16) & 255)] ^ CrcTable[1024 + (first >> 24)]
+                        ^ CrcTable[768 + bytes[i + 4]] ^ CrcTable[512 + bytes[i + 5]]
+                        ^ CrcTable[256 + bytes[i + 6]] ^ CrcTable[bytes[i + 7]];
+                }
+            }
+            for (; i < count; i++) crc = (crc >> 8) ^ CrcTable[(crc ^ bytes[i]) & 255];
             return crc;
         }
 
@@ -465,6 +485,30 @@ namespace Elysium.Installation
             }
         }
 
+        // DEVICE_MANAGE_DATA_SET_ATTRIBUTES followed by one aligned range.
+        // Limit the optional discard hint to the exact unused growth extent.
+        // TRIM never counts as verification, even when the driver accepts it.
+        static bool TryTrim(FileStream disk, long start, long count)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT
+                || start <= 0 || count <= 0 || start % 4096 != 0 || count % 4096 != 0)
+                return false;
+            byte[] request = new byte[48];
+            Put32(request, 0, 28);
+            Put32(request, 4, 1); // DeviceDsmAction_Trim
+            Put32(request, 8, 0x80000000); // DEVICE_DSM_FLAG_TRIM_NOT_FS_ALLOCATED
+            Put32(request, 20, 32);
+            Put32(request, 24, 16);
+            Put(request, 32, (ulong)start);
+            Put(request, 40, (ulong)count);
+            GCHandle pinned = GCHandle.Alloc(request, GCHandleType.Pinned);
+            try {
+                uint returned;
+                return DeviceIoControl(disk.SafeFileHandle, 0x002d9404, pinned.AddrOfPinnedObject(),
+                    (uint)request.Length, IntPtr.Zero, 0, out returned, IntPtr.Zero);
+            } finally { pinned.Free(); }
+        }
+
         // The initial ext4 filesystems grow into these areas on first boot.
         // Old contents can make even logically free blocks occupy recovery
         // scratch space when the maintenance service creates its sparse copy.
@@ -473,17 +517,34 @@ namespace Elysium.Installation
             // A larger batch amortizes raw-device writes and forced flushes.
             // Every changed block is still read back after the batch is durable.
             const int chunksPerFlush = 256;
+            bool trim = true;
             var changedOffsets = new List<long>(chunksPerFlush);
             long batchBytes = (long)buffer.Length * chunksPerFlush;
             for (long batch = start; batch < end; batch += batchBytes) {
                 changedOffsets.Clear();
                 long batchEnd = Math.Min(end, batch + batchBytes);
+                if (trim) trim = TryTrim(target, batch, batchEnd - batch);
                 for (long offset = batch; offset < batchEnd; offset += buffer.Length) {
                     int count = (int)Math.Min(end - offset, buffer.Length);
                     ReadInto(target, offset, buffer, count);
                     if (Zero(buffer, 0, count)) continue;
-                    target.Position = offset;
-                    target.Write(zeros, 0, count);
+                    // On partly used disks avoid turning a few dirty sectors into
+                    // a full 4 MiB write. Coalesce adjacent 64 KiB spans.
+                    const int span = 64 * 1024;
+                    int dirty = -1;
+                    for (int p = 0; p <= count; p += span) {
+                        if (p < count && !Zero(buffer, p, Math.Min(span, count - p))) {
+                            if (dirty < 0) dirty = p;
+                        } else if (dirty >= 0) {
+                            target.Position = offset + dirty;
+                            target.Write(zeros, 0, p - dirty);
+                            dirty = -1;
+                        }
+                    }
+                    if (dirty >= 0) {
+                        target.Position = offset + dirty;
+                        target.Write(zeros, 0, count - dirty);
+                    }
                     changedOffsets.Add(offset);
                 }
                 if (changedOffsets.Count == 0) continue;

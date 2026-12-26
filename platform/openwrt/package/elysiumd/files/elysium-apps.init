@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+# Finish volume setup and activate signed applications before S80 and S96.
+START=79
+
+start() {
+    [ -f /etc/elysium/ab-layout.json ] || return 0
+    local cmd=/usr/sbin/elysiumd attempt result
+    "$cmd" --system-grow-root || logger -t elysium-apps 'Early root growth unavailable'
+    "$cmd" --system-grow-data || logger -t elysium-apps 'Early data growth unavailable'
+    [ ! -L /var/run/elysium-chat-state ] && mkdir -p -m 0700 /var/run/elysium-chat-state || return 1
+    for attempt in 1 2 3; do
+        result=$("$cmd" --system-bootstrap-apps 2>&1) && return 0
+        logger -t elysium-apps "$result"
+        case "$result" in
+            *app_busy*|*system_mutation_busy*|*"Resource temporarily unavailable"*) sleep 2 ;;
+            *) break ;;
+        esac
+    done
+    return 1
+}

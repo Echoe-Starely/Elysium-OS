@@ -196,6 +196,7 @@ endef
 define Install/ElysiumWorld
 	$(INSTALL_DATA) ./files/elysium-world.application.json $(1)/usr/share/elysium/applications/elysium.world.json
 	$(INSTALL_BIN) ./files/elysium-world-guard.init $(1)/etc/init.d/elysium-world-guard
+	$(INSTALL_BIN) ./files/elysium-apps.init $(1)/etc/init.d/elysium-apps
 	$(INSTALL_BIN) ./files/elysium-world.init $(1)/etc/init.d/elysium-world
 	$(LN) ../init.d/elysium-world-guard $(1)/etc/rc.d/S19elysium-world-guard
 	$(LN) ../init.d/elysium-world $(1)/etc/rc.d/S96elysium-world

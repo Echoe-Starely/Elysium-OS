@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { isSystemUpdateTask } from "@elysium/os-contracts";
-import { systemUpdateDownloadProgress } from "./systemUpdateGateway";
+import { systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
 
 const task = {
   id: "a".repeat(64),
@@ -35,4 +35,16 @@ it("formats measured system download progress without rounding incomplete transf
   expect(systemUpdateDownloadProgress({ ...task, downloadedBytes: 2048, totalBytes: 2048 })?.percent).toBe(100);
   expect(systemUpdateDownloadProgress(task)).toBeUndefined();
   expect(systemUpdateDownloadProgress({ ...task, state: "accepted", downloadedBytes: 0, totalBytes: 2048 })).toBeUndefined();
+});
+
+it("keeps actionable failures after reattaching to a router download", () => {
+  for (const error of ["update_storage_full", "invalid_update_bundle", "application_state_invalid",
+    "update_upload_interrupted", "system_update_action_refused", "submission_not_delivered"] as const) {
+    const failed = { ...task, state: "failed", error } as const;
+    expect(isSystemUpdateTask(failed)).toBe(true);
+    expect(systemUpdateDownloadProgress(failed)).toBeUndefined();
+    expect(systemTaskError(failed)).not.toContain("仓库授权");
+    expect(isSystemUpdateTask({ ...failed, state: "running" })).toBe(false);
+  }
+  expect(isSystemUpdateTask({ ...task, state: "failed", error: "arbitrary" })).toBe(false);
 });

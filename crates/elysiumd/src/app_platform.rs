@@ -199,12 +199,40 @@ fn load(dir: &Path, s: &Selection, firmware: u64) -> Result<Kit> {
     }
     Ok(kit)
 }
+const ASSETS: &str = "/usr/share/elysium/console/assets";
+
+fn unpack(bytes: &[u8], firmware: u64) -> Result<Kit> {
+    let mut decoded = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut decoded)
+        .map_err(|_| BAD)?;
+    Kit::decode(decoded, firmware)
+}
+
+fn seed_kit(id: &str, firmware: u64) -> Result<Kit> {
+    let file = Path::new(ASSETS).join(format!("seed-{id}.elypkg.gz"));
+    if file.try_exists().map_err(storage)? {
+        return unpack(
+            &trusted_file(&file, LIMIT as u64).map_err(storage)?,
+            firmware,
+        );
+    }
+    let old = Path::new(ASSETS).join(format!("seed-{id}.elypkg"));
+    Kit::decode(trusted_file(&old, LIMIT as u64).map_err(storage)?, firmware)
+}
+
+pub(super) fn factory_selected(id: &str) -> Result<bool> {
+    let selected: Selection = json_file(&app_dir(id)?.join("current.json")).map_err(storage)?;
+    let seed = seed_kit(id, os()?)?;
+    Ok(selected.hash == seed.hash
+        && seed.meta.id == id
+        && seed.meta.legacy == 0
+        && selected.uid == 0)
+}
+
 fn factory(id: &str, dir: &Path, firmware: u64) -> Result<Selection> {
-    let seed = Path::new("/usr/share/elysium/console/assets").join(format!("seed-{id}.elypkg"));
-    let kit = Kit::decode(
-        trusted_file(&seed, LIMIT as u64).map_err(storage)?,
-        firmware,
-    )?;
+    let kit = seed_kit(id, firmware)?;
     if kit.meta.id != id || kit.meta.legacy != 0 || kit.meta.version != "1.0.0" {
         return Err(BAD);
     }
@@ -217,7 +245,7 @@ fn factory(id: &str, dir: &Path, firmware: u64) -> Result<Selection> {
     selection.save(dir)?;
     Ok(selection)
 }
-fn restore(id: &str, firmware: u64) -> Result<()> {
+fn restore(id: &str, firmware: u64, launch: bool) -> Result<()> {
     let dir = app_dir(id)?;
     let file = dir.join("current.json");
     let mut s = if native(id) && !file.try_exists().map_err(storage)? {
@@ -246,7 +274,10 @@ fn restore(id: &str, firmware: u64) -> Result<()> {
     {
         return Err(BAD);
     }
-    let worker = if s.enabled {
+    let worker = if launch
+        && s.enabled
+        && (!native(id) || app_install::store::ready(id, firmware).is_ok())
+    {
         // A service that fails its readiness probe is still installed. Reserve
         // its uid and retain the entry so it can be retried or updated.
         process::launch(&kit, s.uid)
@@ -288,44 +319,21 @@ pub(crate) fn boot() -> Result<()> {
             .into_iter()
             .chain(others.iter().map(String::as_str))
         {
-            if let Err(e) = restore(id, firmware) {
+            if let Err(e) = restore(id, firmware, true) {
                 eprintln!("App {id} could not be restored: {e}")
             }
-        }
-    }
-    for id in ["world", "chat"] {
-        let seed = Path::new("/usr/share/elysium/console/assets")
-            .join(format!("bundle-{id}.elypkg"));
-        if !seed.try_exists().map_err(storage)? {
-            continue;
-        }
-        let bundled = Kit::decode(trusted_file(&seed, LIMIT as u64).map_err(storage)?, firmware)?;
-        if bundled.meta.id != id
-            || bundled.meta.legacy == 0
-            || !replace_with_bundle(
-                APPS.lock()
-                    .map_err(storage)?
-                    .get(id)
-                    .map(|active| active.kit.as_ref()),
-                &bundled,
-            )
-        {
-            continue;
-        }
-        if let Err(error) = install(bundled, firmware) {
-            eprintln!("Bundled app {id} could not be installed: {error}");
         }
     }
     Ok(())
 }
 
-fn replace_with_bundle(installed: Option<&Kit>, bundled: &Kit) -> bool {
-    bundled.meta.legacy > 0 && installed.is_none_or(|old| same_owner(old, bundled).is_ok())
-}
+#[path = "app_bootstrap.rs"]
+pub(super) mod bootstrap;
+
 pub(crate) fn list() -> Result<Value> {
     let firmware = os()?;
     let apps = APPS.lock().map_err(storage)?;
-    let values = apps
+    let mut values = apps
         .values()
         .map(|a| {
             let mut v = a.kit.description();
@@ -344,7 +352,19 @@ pub(crate) fn list() -> Result<Value> {
             Ok(v)
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(json!({"api":1,"applications":values}))
+    drop(apps);
+    let mut bundled = bootstrap::status(firmware);
+    for item in &mut values {
+        let id = item["id"].as_str().ok_or(BAD)?.to_owned();
+        if native(&id) && item["enabled"] == true {
+            let running = item["running"] == true && app_services::runtime_ready(&id);
+            item["running"] = json!(running);
+            if !running {
+                bundled[&id]["ready"] = json!(false);
+            }
+        }
+    }
+    Ok(json!({"api":1,"applications":values,"bundledApps":bundled}))
 }
 pub(crate) fn frontend(id: &str) -> Result<Vec<u8>> {
     let apps = APPS.lock().map_err(storage)?;
@@ -443,6 +463,9 @@ fn eligible(kit: &Kit, firmware: u64) -> Result<()> {
     Ok(())
 }
 fn install(kit: Kit, firmware: u64) -> Result<Value> {
+    install_mode(kit, firmware, true)
+}
+fn install_mode(kit: Kit, firmware: u64, launch: bool) -> Result<Value> {
     let _write = WRITER.try_lock().map_err(|_| BUSY)?;
     eligible(&kit, firmware)?;
     let id = kit.meta.id.clone();
@@ -480,6 +503,29 @@ fn install(kit: Kit, firmware: u64) -> Result<Value> {
     // WRITER serializes modifications. Keep unrelated applications readable
     // during file I/O, readiness probes and native service restarts.
     drop(apps);
+    if native(&id) && app_install::completion(&id, firmware)?.is_none() {
+        if !factory_selected(&id)? || !app_install::store::empty_slot(&id)? {
+            return Err("application_receipt_missing_or_incomplete");
+        }
+        // A pin from a different activation is not a virgin installation.
+        for entry in fs::read_dir(&dir).map_err(storage)? {
+            let file = entry.map_err(storage)?;
+            if file
+                .file_name()
+                .to_string_lossy()
+                .starts_with("generation-")
+            {
+                let pin: Selection = json_file(&file.path()).map_err(storage)?;
+                if pin.hash != selection.hash
+                    || pin.uid != selection.uid
+                    || pin.enabled != selection.enabled
+                    || file.file_name() != format!("generation-{}.json", m.counter).as_str()
+                {
+                    return Err("install_interrupted");
+                }
+            }
+        }
+    }
     kit.save(&dir)?;
     let previous = APPS
         .lock()
@@ -488,7 +534,7 @@ fn install(kit: Kit, firmware: u64) -> Result<Value> {
         .and_then(|a| a.worker.take());
     drop(previous);
     let result = (|| {
-        let worker = if selection.enabled {
+        let worker = if launch && selection.enabled {
             Some(process::launch(&kit, uid)?)
         } else {
             None
@@ -516,7 +562,8 @@ fn install(kit: Kit, firmware: u64) -> Result<Value> {
     let worker = match result {
         Ok(w) => w,
         Err(e) => {
-            if let Some(old) = apps.get_mut(&id)
+            if launch
+                && let Some(old) = apps.get_mut(&id)
                 && old.selection.enabled
             {
                 old.worker = Some(
@@ -747,17 +794,18 @@ mod tests {
     }
     #[test]
     fn bundled_native_app_replaces_only_older_installs() {
-        let legacy = example();
         let current = native("1.1.2", 5, 1024);
-        let mut bundled = native("1.1.3", 6, 1024);
-        assert!(replace_with_bundle(Some(&current), &bundled));
-        assert!(replace_with_bundle(None, &bundled));
-        assert!(!replace_with_bundle(Some(&bundled), &bundled));
-        bundled = native("1.1.2", 5, 1024);
-        assert!(!replace_with_bundle(Some(&current), &bundled));
-        bundled = native("1.1.4", 7, 1024);
-        assert!(!replace_with_bundle(Some(&bundled), &current));
-        assert!(!replace_with_bundle(Some(&legacy), &bundled));
+        for (version, counter, replace) in [
+            ("1.1.3", 6, true),
+            ("1.1.2", 5, false),
+            ("1.1.1", 4, false),
+            ("1.1.2", 6, false),
+            ("1.1.3", 4, false),
+            ("1.1.1", 8, false),
+        ] {
+            let candidate = native(version, counter, 1024);
+            assert_eq!(same_owner(&current, &candidate).is_ok(), replace);
+        }
     }
     #[test]
     fn malformed_headers_cannot_select_an_executable() {

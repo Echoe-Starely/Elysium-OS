@@ -31,10 +31,23 @@ export function systemUpdateDownloadProgress(task?: SystemUpdateTask | null) {
   };
 }
 
+export function systemTaskError(task: SystemUpdateTask): string {
+  switch (task.error) {
+    case "update_storage_full": return t('空间不足。请检查系统和应用分区，并为更新包和安装副本留出空间。', 'Check system and app space. Allow room for the download and the installation copy.');
+    case "application_state_invalid": return t('应用安装记录不完整。请先修复内置应用，再重试升级。', 'Repair incomplete built-in apps before retrying the update.');
+    case "invalid_update_bundle": return t('更新包校验失败，请重新检查更新。', 'Verification failed. Check for updates again.');
+    case "update_upload_interrupted": return t('下载中断，请检查网络后重试。', 'Download interrupted. Check your connection and retry.');
+    case "submission_not_delivered": return t('设备没有收到完整请求，请重试。', 'The request did not reach the device. Try again.');
+    default: return task.action === "download"
+      ? t('下载未完成，请检查网络和 GitHub 发布文件后重试。', 'Check your network and the GitHub release, then retry the download.')
+      : t('升级操作未完成，请刷新状态后重试。', 'Update incomplete. Refresh the status and try again.');
+  }
+}
+
 export function systemUpdateErrorMessage(error: unknown): string {
   if (error instanceof GatewayHttpError) {
     const messages: Record<string, string> = {
-      update_storage_full: t('设备的数据分区空间不足，无法暂存系统镜像。', 'Not enough free space to stage the image.'),
+      update_storage_full: t('应用分区空间不足，请为更新包和安装副本留出空间。', 'Not enough free space to stage the image.'),
       update_storage_unavailable: t('系统升级的数据分区暂不可用。', 'The update partition is unavailable.'),
       invalid_update_bundle: t('镜像校验被拒绝，请核对签名、平台及更新编号；更新编号必须高于当前版本。', 'Verification failed. Check the signature, platform and version. The update must be newer than the installed version.'),
       update_upload_busy: t('设备正在处理另一项镜像操作，请稍后重试。', 'Another image operation is in progress. Try again later.'),

@@ -25,18 +25,18 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 制作签名升级包还需要 OpenWrt 构建环境、对应的发行输入和授权签名环境。
 
-系统在线更新从 [Elysium-OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 读取公开的签名文件，不需要 GitHub 令牌。应用在控制台的「生态」页面单独更新。
+单系统发布工具 [Build-ElysiumSingleRelease.py](platform/openwrt/tools/Build-ElysiumSingleRelease.py) 使用上一个签名更新、校验过的工厂镜像、静态管理服务、已构建的控制台和两个独立签名应用生成发布文件。构建者须使用自己的签名环境和可信公钥。
 
-系统包同时携带当前完整的 World 与 Chat 应用包。升级或首次启动时，相同发布来源的已装应用只有在内置版本和发布计数都更新时才会升级；用户已安装同版或更高版本时保持不动。应用的账户、配置和聊天等用户数据始终保存在独立数据卷，不随系统或应用更新覆盖。
+## 安装、升级与恢复
 
-r1284 及更早版本的更新器仍带有旧的私有仓库令牌检查。请先从 Release 下载 r1285 或更新的更新包，在「系统 → 系统升级」中手动安装并重启一次；确认运行带匿名更新修复的版本后，后续正式版可以直接在线更新。
+从 [Elysium OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 下载匹配的 x86-64 UEFI 单系统文件，并核对同名 `.sha256` 文件。当前镜像使用开发签名，需要关闭 Secure Boot。
 
-## 安装介质
+| 场景 | 操作 |
+| --- | --- |
+| 已有系统 | 备份重要数据，在「系统 → 系统升级」检查公开更新，或上传 `Single-Update.elyupd`。r1284 及更早的兼容设备需先手动上传一次。以后可直接在线更新，无需 GitHub 令牌。建议应用分区至少留出 1.2 GiB 空间。 |
+| 全新安装 | **工厂安装会清空目标磁盘。** 解压 `PE.zip` 并运行 `Elysium-OS-Setup.exe` 可自定义分区。也可直写 `Factory.img` 或先解压 `Factory.img.gz`。参见[安装与首次启动](platform/installer/FIRST_START.md)。 |
+| r1287 或 r1288 工厂安装异常 | 若应用模块为空、缺少安装记录，先查看 [r1289](https://github.com/Echoe-Starely/Elysium-OS/releases/tag/r1289) 的 `Factory-Repair.zip` 内的 `RECOVERY.txt`。已有代码与安装记录不符时修复工具会停止。旧直写镜像的 512 MiB 系统区需要使用修复包里的升级工具，128 MiB 应用区需先确认扩容条件。 |
 
-正式 Release 同时提供：
-
-- `Elysium-OS-x86-64-r<编号>-Single-Update.elyupd`：给现有系统上传的签名增量更新。
-- `Elysium-OS-x86-64-r<编号>-Factory.img` 及其 `.gz` 压缩文件：可直接写入独立磁盘或用于虚拟机的完整工厂镜像。
-- `Elysium-OS-x86-64-r<编号>-PE.zip`：Windows PE 安装包，内含原生 `Elysium-OS-Setup.exe` 与压缩工厂镜像。安装器可在支持的磁盘上选择系统与应用分区容量，写入后校验镜像与 GPT，并在首次启动时扩展文件系统。
+首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
 
 [第三方声明](THIRD_PARTY_NOTICES.md)
