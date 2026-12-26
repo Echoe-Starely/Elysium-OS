@@ -77,6 +77,8 @@
 
 首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
 
+r1295 内置 [Chat 1.0.4](https://github.com/Echoe-Starely/Elysium-Chat/releases/tag/v1.0.4) 和 [World 1.1.9](https://github.com/Echoe-Starely/Elysium-World/releases/tag/v1.1.9)。Chat 的消息处理、模型调用和哔哩哔哩任务，以及 World 的预设解析、配置生成和路由核心，都能在「生态」中随应用更新。系统负责开机启动、权限隔离、凭据保护、存储和网络接管。新增系统权限或底层能力时仍需对应的系统支持。
+
 从 r1291 起，「生态」和应用切换栏会显示应用随包提供的标志，随浅色、深色主题切换。以后应用更换标志时，单独更新应用即可。没有提供标志的旧应用仍可使用，系统为它们显示通用图标。
 
 <details>
@@ -115,7 +117,7 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 将两张透明 PNG 放在应用自己的资源目录中，分别命名为 `icon-light.png` 和 `icon-dark.png`。每张图片的宽高均不得超过 512 像素，文件不得超过 64 KiB。两种主题使用相同图案时可以复用同一份图片。
 
-World 和 Chat 通过 `node apps/console/build-apps.mjs <world|chat> <应用资源目录>` 将图片写进独立的前端模块。签名覆盖整个模块。系统只读取已安装包的图标，展示图标时无需启动应用或访问外部网站。
+World 和 Chat 各自通过 `console/build-app.mjs` 将图片写进独立的前端模块。签名覆盖整个模块。系统只读取已安装包的图标，展示图标时无需启动应用或访问外部网站。
 
 其他 ELYKIT1 应用可在签名前将下面的注释放到 HTML 界面的第一行。将两个占位符替换为 PNG 的标准 Base64 编码，不带数据网址前缀，行末保留换行符。
 
