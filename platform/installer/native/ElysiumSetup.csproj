@@ -12,6 +12,8 @@
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Keep the builder's user profile and temporary path out of the PE debug directory. -->
+    <LinkerArg Include="/PDBALTPATH:$(AssemblyName).pdb" />
     <Compile Include="../FactoryImage.cs" Link="FactoryImage.cs" />
     <Compile Include="$(InstallerBuildInfo)" Link="InstallerBuild.g.cs" Condition="'$(InstallerBuildInfo)' != ''" />
   </ItemGroup>
