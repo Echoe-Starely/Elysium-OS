@@ -300,7 +300,26 @@ fn set_state(id: &str, state: State, error: Option<&'static str>) {
 }
 
 fn failure_code(error: &io::Error) -> &'static str {
+    if let Some(crate::system_update_bundle::Error::Refused(_)) =
+        error.get_ref().and_then(|inner| inner.downcast_ref())
+    {
+        return "invalid_update_bundle";
+    }
     let cause = error.to_string();
+    match cause.as_str() {
+        "another system update is active" | "staged update storage is busy" => {
+            return "system_update_task_busy";
+        }
+        "staged update storage is unavailable" | "staged update is unreadable" => {
+            return "update_storage_unavailable";
+        }
+        "no verified update is staged" | "staged update differs from the selected manifest" => {
+            return "staged_update_changed";
+        }
+        "finish the pending network transaction first"
+        | "finish network recovery before a system update" => return "network_update_pending",
+        _ => {}
+    }
     if error.raw_os_error() == Some(libc::ENOSPC)
         || cause.contains("InsufficientSpace")
         || cause.contains("insufficient_space")
@@ -364,6 +383,23 @@ fn install_and_restart(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reports_install_failures_without_exposing_internal_details() {
+        use crate::system_update_bundle::Error;
+        for (reason, code) in [
+            ("staged update storage is busy", "system_update_task_busy"),
+            ("staged update is unreadable", "update_storage_unavailable"),
+            ("no verified update is staged", "staged_update_changed"),
+            ("finish the pending network transaction first", "network_update_pending"),
+            ("unexpected private detail", "system_update_action_refused"),
+        ] {
+            assert_eq!(failure_code(&io::Error::other(reason)), code);
+        }
+        assert_eq!(
+            failure_code(&io::Error::other(Error::Refused("payload checksum"))),
+            "invalid_update_bundle"
+        );
+    }
     #[test]
     fn download_commands_bind_the_live_task_and_cannot_cancel_an_install() {
         let task = Task {

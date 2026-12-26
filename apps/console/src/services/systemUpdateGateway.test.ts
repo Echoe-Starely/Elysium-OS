@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { isSystemUpdateTask } from "@elysium/os-contracts";
-import { HttpSystemUpdateGateway, downloadEta, systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
+import { HttpSystemUpdateGateway, downloadEta, installSubmissionError, systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
 
 const task = {
   id: "a".repeat(64),
@@ -47,6 +47,38 @@ it("keeps actionable failures after reattaching to a router download", () => {
     expect(isSystemUpdateTask({ ...failed, state: "running" })).toBe(false);
   }
   expect(isSystemUpdateTask({ ...task, state: "failed", error: "arbitrary" })).toBe(false);
+});
+
+it("distinguishes rejected installation from a missing receipt", async () => {
+  for (const [error, advice] of [
+    ["system_update_task_busy", "另一项更新"],
+    ["system_update_task_unavailable", "升级服务"],
+    ["authentication_required", "重新登录"],
+    ["capability_required", "权限"],
+  ]) {
+    const gateway = new HttpSystemUpdateGateway(async () => Response.json({ error }, { status: 409 }));
+    const message = await gateway.submitAction("install", task.manifestSha256, "test-token").catch(installSubmissionError);
+    expect(message).toContain(advice);
+    expect(message).toContain("安装请求被拒绝");
+  }
+  expect(installSubmissionError(new Error("timeout"))).toContain("未收到安装回执");
+});
+
+it("accepts known install failures with specific recovery instructions", () => {
+  for (const [error, advice] of [
+    ["system_update_task_busy", "刷新状态"],
+    ["update_storage_unavailable", "数据分区"],
+    ["staged_update_changed", "核对版本"],
+    ["network_update_pending", "撤销更改"],
+    ["invalid_update_bundle", "移除"],
+    ["update_storage_full", "空间不足"],
+    ["application_state_invalid", "修复内置应用"],
+  ] as const) {
+    const failed = { ...task, action: "install", state: "failed", error } as const;
+    expect(isSystemUpdateTask(failed)).toBe(true);
+    expect(systemTaskError(failed)).toContain(advice);
+    expect(isSystemUpdateTask({ ...failed, state: "succeeded" })).toBe(false);
+  }
 });
 
 it("validates live transfer statistics and cancellation separately from installation", () => {

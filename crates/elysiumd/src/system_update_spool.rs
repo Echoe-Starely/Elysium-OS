@@ -266,8 +266,20 @@ pub(crate) fn prepare_staged(
     expected_manifest: &str,
     recovery_point: Option<&str>,
 ) -> io::Result<PreparedUpdate> {
-    let storage =
-        Storage::lock().map_err(|_| refused("staged update storage is busy or unavailable"))?;
+    // A status poll can briefly own the same spool lock just after the
+    // install receipt is sent. Only retry admission, never the installation.
+    let mut retries = 10;
+    let storage = loop {
+        match Storage::lock() {
+            Ok(storage) => break storage,
+            Err(UploadError::Busy) if retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(UploadError::Busy) => return Err(refused("staged update storage is busy")),
+            Err(_) => return Err(refused("staged update storage is unavailable")),
+        }
+    };
     if !storage
         .file_exists(READY)
         .map_err(|_| refused("staged update is unreadable"))?

@@ -31,28 +31,53 @@ export function systemUpdateDownloadProgress(task?: SystemUpdateTask | null) {
   };
 }
 
+function updateBlocker(code: string | null) {
+  switch (code) {
+    case "system_update_task_busy": return t('另一项更新操作正在进行。请稍后刷新状态。', 'Another update operation is in progress. Refresh the status shortly.');
+    case "update_storage_unavailable": return t('暂时无法读取更新包。请检查数据分区是否可用，再刷新状态。', 'Cannot read the package. Check the data partition and refresh the status.');
+    case "staged_update_changed": return t('待安装的更新包已变更或被移除。请刷新状态并核对版本。', 'The staged package changed or was removed. Refresh the status and check the version.');
+    case "network_update_pending": return t('网络配置尚未确认。请先在「网络」完成或撤销更改。', 'Confirm or undo the pending changes in Network first.');
+  }
+}
+
 export function systemTaskError(task: SystemUpdateTask): string {
+  const blocker = updateBlocker(task.error);
+  if (blocker) return blocker;
   switch (task.error) {
     case "update_storage_full": return t('空间不足。请检查系统和应用分区，并为更新包和安装副本留出空间。', 'Check system and app space. Allow room for the download and the installation copy.');
     case "application_state_invalid": return t('应用安装记录不完整。请先修复内置应用，再重试升级。', 'Repair incomplete built-in apps before retrying the update.');
-    case "invalid_update_bundle": return t('更新包校验失败，请重新检查更新。', 'Verification failed. Check for updates again.');
+    case "invalid_update_bundle": return task.action === "install"
+      ? t('更新包校验失败。请移除后重新下载或上传。', 'Package verification failed. Remove the package, then download or upload it again.')
+      : t('更新包校验失败，请重新检查更新。', 'Verification failed. Check for updates again.');
     case "update_upload_interrupted": return t('下载中断，请检查网络后重试。', 'Download interrupted. Check your connection and retry.');
     case "submission_not_delivered": return t('设备没有收到完整请求，请重试。', 'The request did not reach the device. Try again.');
-    default: return task.action === "download"
+    default: return task.action === "install"
+      ? t('设备拒绝了安装请求。请刷新状态，核对待安装版本和设备状态后重试。', 'The router refused installation. Refresh the status and check the staged version before trying again.')
+      : task.action === "download"
       ? t('下载未完成，请检查网络和 GitHub 发布文件后重试。', 'Check your network and the GitHub release, then retry the download.')
       : t('升级操作未完成，请刷新状态后重试。', 'Update incomplete. Refresh the status and try again.');
   }
 }
 
+export function installSubmissionError(error: unknown): string {
+  if (error instanceof GatewayHttpError) {
+    return t('安装请求被拒绝。', 'Installation request rejected. ') + systemUpdateErrorMessage(error);
+  }
+  return t('未收到安装回执。请先刷新状态，确认设备是否已开始升级，避免重复安装。', 'No installation receipt. Refresh the status and check whether the update has started before retrying.');
+}
+
 export function systemUpdateErrorMessage(error: unknown): string {
   if (error instanceof GatewayHttpError) {
+    const blocker = updateBlocker(error.code);
+    if (blocker) return blocker;
     const messages: Record<string, string> = {
       update_storage_full: t('应用分区空间不足，请为更新包和安装副本留出空间。', 'Not enough free space to stage the image.'),
-      update_storage_unavailable: t('系统升级的数据分区暂不可用。', 'The update partition is unavailable.'),
+      system_update_task_unavailable: t('升级服务暂时不可用。请稍后刷新状态并重试。', 'The update service is unavailable. Refresh the status and retry shortly.'),
+      invalid_system_update_action: t('升级请求无效。请重新加载页面并核对版本。', 'Invalid update request. Reload the page and check the version.'),
       invalid_update_bundle: t('镜像校验被拒绝，请核对签名、平台及更新编号；更新编号必须高于当前版本。', 'Verification failed. Check the signature, platform and version. The update must be newer than the installed version.'),
       download_state_changed: t('下载状态已改变，请确认当前进度。', 'Download status changed. Check the current progress.'),
       update_upload_busy: t('设备正在处理另一项镜像操作，请稍后重试。', 'Another image operation is in progress. Try again later.'),
-      update_upload_exists: t('设备已暂存一个升级包。请先安装或移除已上传的镜像。', 'Install or remove the staged package first.'),
+      update_upload_exists: t('设备已暂存一个更新包。请先安装或移除更新包。', 'Install or remove the staged package first.'),
       update_upload_interrupted: t('镜像传输中断，请保持局域网连接后重试。', 'Transfer interrupted. Check your LAN connection and retry.'),
       authentication_required: t('登录状态已失效，请重新登录。', 'Session expired. Sign in again.'),
       capability_required: t('当前账号没有系统升级权限。', 'This account cannot update the system.'),
