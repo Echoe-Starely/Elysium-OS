@@ -58,6 +58,7 @@ apps/console/previews/
 .cache/
 *.elyapp
 *.elypkg
+*.elypkg.gz
 *.elyrel
 *.vhd
 *.vmdk
@@ -104,6 +105,8 @@ DESIGN.md
 PRODUCT.md
 Maintenance/
 Documentation/Evidence/
+testimage/
+codex-clipboard-*.png
 *.tgz
 *.tar.gz
 !platform/openwrt/odhcpd/odhcpd-5d7be43f.tar.gz
