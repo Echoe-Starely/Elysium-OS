@@ -387,12 +387,35 @@ pub(super) fn curl_command(
     offset: usize,
     progress: bool,
 ) -> Command {
-    transfer_command(url,limit,remaining,offset,progress,true)
+    transfer_command(url, limit, remaining, offset, progress, true)
 }
 
-pub(super) fn transfer_command(url:&str,limit:usize,remaining:Duration,offset:usize,progress:bool,application:bool)->Command{
-    // Application traffic uses the configured World policy. OS maintenance
-    // can fetch signed recovery releases even when no app service is running.
+pub(super) fn transfer_command(
+    url: &str,
+    limit: usize,
+    remaining: Duration,
+    offset: usize,
+    progress: bool,
+    via_world: bool,
+) -> Command {
+    let mut command = stream_command(url, limit, remaining, offset, progress, via_world);
+    command.args(["--write-out", if offset == 0 {
+        "\\n%{redirect_url}\\n%{http_code}\\n%{size_download}"
+    } else {
+        "\\n%header{content-range}\\n%{http_code}\\n%{size_download}"
+    }]);
+    command
+}
+
+pub(super) fn stream_command(
+    url: &str,
+    limit: usize,
+    remaining: Duration,
+    offset: usize,
+    progress: bool,
+    via_world: bool,
+) -> Command {
+    // App downloads use World. OS maintenance can also retry directly.
     let mut command = Command::new("/usr/bin/curl");
     command.args([
         "--disable",
@@ -400,9 +423,9 @@ pub(super) fn transfer_command(url:&str,limit:usize,remaining:Duration,offset:us
         "--fail",
         "--globoff",
         "--proxy",
-        if application { WORLD_PROXY } else { "" },
+        if via_world { WORLD_PROXY } else { "" },
         "--noproxy",
-        if application { "" } else { "*" },
+        if via_world { "" } else { "*" },
         "--proto",
         "=https",
         "--disallow-username-in-url",
@@ -422,18 +445,8 @@ pub(super) fn transfer_command(url:&str,limit:usize,remaining:Duration,offset:us
     if progress {
         command.args(["--dump-header", "-"]);
     }
-    if offset == 0 {
-        command.args([
-            "--write-out",
-            "\\n%{redirect_url}\\n%{http_code}\\n%{size_download}",
-        ]);
-    } else {
-        command.args([
-            "--range",
-            &format!("{offset}-"),
-            "--write-out",
-            "\\n%header{content-range}\\n%{http_code}\\n%{size_download}",
-        ]);
+    if offset > 0 {
+        command.args(["--range", &format!("{offset}-")]);
     }
     command.args([
         "--speed-limit",

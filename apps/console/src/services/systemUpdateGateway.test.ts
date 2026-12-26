@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { isSystemUpdateTask } from "@elysium/os-contracts";
-import { systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
+import { HttpSystemUpdateGateway, downloadEta, systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
 
 const task = {
   id: "a".repeat(64),
@@ -47,4 +47,37 @@ it("keeps actionable failures after reattaching to a router download", () => {
     expect(isSystemUpdateTask({ ...failed, state: "running" })).toBe(false);
   }
   expect(isSystemUpdateTask({ ...task, state: "failed", error: "arbitrary" })).toBe(false);
+});
+
+it("validates live transfer statistics and cancellation separately from installation", () => {
+  const transfer = { phase: "downloading", route: "world", bytesPerSecond: 256, etaSeconds: 3 };
+  const live = { ...task, downloadedBytes: 256, totalBytes: 1024, transfer };
+  expect(isSystemUpdateTask(live)).toBe(true);
+  expect(isSystemUpdateTask({ ...task, state: "cancelled" })).toBe(true);
+  expect(isSystemUpdateTask({ ...task, state: "cancelled", action: "install" })).toBe(false);
+  expect(isSystemUpdateTask({ ...task, transfer })).toBe(false);
+  expect(isSystemUpdateTask({ ...live, state: "cancelled" })).toBe(false);
+  for (const patch of [{ phase: "paused" }, { route: "other" }, { bytesPerSecond: -1 },
+    { etaSeconds: 2.5 }, { etaSeconds: null }, { bytesPerSecond: 0 }, { secret: "" }]) {
+    expect(isSystemUpdateTask({ ...live, transfer: { ...transfer, ...patch } })).toBe(false);
+  }
+  expect(isSystemUpdateTask({ ...live, transfer: { ...transfer, route: "direct", bytesPerSecond: 0, etaSeconds: null } })).toBe(true);
+  expect(downloadEta(null)).toBe("—");
+  expect(downloadEta(65)).toBe("1 分 5 秒");
+  expect(downloadEta(3660)).toBe("1 小时 1 分");
+});
+
+it("authenticates controls and rejects a reply from a different download", async () => {
+  const paused = { ...task, transfer: { phase: "paused", route: "world", bytesPerSecond: null, etaSeconds: null } };
+  let id = task.id;
+  const gateway = new HttpSystemUpdateGateway(async (url, request) => {
+    expect(url).toBe("/api/v1/system/update/task");
+    expect(request?.method).toBe("POST");
+    expect(new Headers(request?.headers).get("X-Elysium-CSRF")).toBe("test-token");
+    expect(JSON.parse(String(request?.body))).toEqual({ action: "pauseDownload", taskId: task.id, manifestSha256: task.manifestSha256 });
+    return Response.json({ schemaVersion: 1, task: { ...paused, id } });
+  });
+  expect(await gateway.controlDownload("pauseDownload", task, "test-token")).toEqual(paused);
+  id = "c".repeat(64);
+  await expect(gateway.controlDownload("pauseDownload", task, "test-token")).rejects.toThrow();
 });

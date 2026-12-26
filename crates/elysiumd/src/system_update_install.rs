@@ -147,14 +147,18 @@ pub(crate) use access_policy::{ssh_settings, update_ssh};
 pub use access_policy::apply_access_policy;
 #[path = "system_update_remote.rs"]
 mod remote;
+#[path = "system_download.rs"]
+mod download;
+pub(crate) use download::{Control as DownloadControl, Download};
 #[path = "system_github.rs"]
 mod system_github;
 pub(crate) use remote::{download_release, release_snapshot};
 #[path = "system_update_spool.rs"]
 mod spool;
 pub(crate) use spool::{
-    UploadError, discard_upload, download_progress, prepare_staged, stage_upload, staged_status,
+    UploadError, discard_upload, prepare_staged, stage_upload, staged_status,
 };
+
 fn refused(message: &str) -> io::Error {
     io::Error::other(message)
 }

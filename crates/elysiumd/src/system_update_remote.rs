@@ -111,7 +111,7 @@ fn github_required() -> io::Result<bool> {
     Ok(layout.layout == SINGLE_LAYOUT || !Path::new(CHANNEL).exists())
 }
 
-fn offered() -> io::Result<(Source, InstalledPolicy, bundle::ReleaseHeader)> {
+fn offered(download: &Download) -> io::Result<(Source, InstalledPolicy, bundle::ReleaseHeader)> {
     let _check = CHECK
         .try_lock()
         .map_err(|_| refused("another release check is active"))?;
@@ -123,7 +123,7 @@ fn offered() -> io::Result<(Source, InstalledPolicy, bundle::ReleaseHeader)> {
         .try_into()
         .map_err(|_| refused("invalid installed update key"))?;
     let (encoded, channel, listing) = if github_required()? {
-        let (header, listing) = system_github::discover()?;
+        let (header, listing) = system_github::discover(download)?;
         (header, None, Some(listing))
     } else {
         let channel: Channel = json_file(Path::new(CHANNEL))?;
@@ -153,7 +153,7 @@ fn offered() -> io::Result<(Source, InstalledPolicy, bundle::ReleaseHeader)> {
 }
 
 pub(crate) fn release_snapshot() -> serde_json::Value {
-    match offered() {
+    match offered(&Download::new()) {
         Ok((_, policy, release)) if release.manifest.release_counter > policy.release_counter => {
             serde_json::json!({"schemaVersion":1,"state":"available","release":{
                 "version":release.manifest.version,"releaseCounter":release.manifest.release_counter.to_string(),
@@ -169,28 +169,31 @@ pub(crate) fn release_snapshot() -> serde_json::Value {
     }
 }
 
-pub(crate) fn download_release(selected_manifest: &str) -> io::Result<()> {
-    let (channel, policy, release) = offered()?;
+pub(crate) fn download_release(selected_manifest: &str, download: &Download) -> io::Result<()> {
+    let (channel, policy, release) = offered(download)?;
     if release.manifest.release_counter <= policy.release_counter
         || release.manifest_sha256 != selected_manifest
     {
         return Err(refused("remote release differs from the selected update"));
     }
     let target = format!("{}/system-update/.incoming.elyupd", data::DATA_ROOT);
-    let _progress = spool::track_download(release.bundle_bytes);
+    download.begin(release.bundle_bytes, matches!(&channel, Source::Channel(_)));
     spool::stage_selected(
         release.bundle_bytes,
         Some(selected_manifest),
-        |_| {
+        |output| {
             match channel {
-                Source::GitHub(id) => system_github::download(id,&target,release.bundle_bytes)
-                    .map_err(|_| UploadError::Interrupted)?,
+                Source::GitHub(id) => system_github::download(id, output, release.bundle_bytes, download)
+                    .map_err(|e| match e.raw_os_error() {
+                        Some(libc::ENOSPC) => UploadError::InsufficientSpace,
+                        _ => UploadError::Interrupted,
+                    })?,
                 Source::Channel(channel) => {
                     let url = format!("{}/{}.elyupd", channel.base_url, release.manifest_sha256);
                     fetch(&url,&target,Some(release.bundle_bytes)).map_err(|_| UploadError::Interrupted)?;
                 }
             }
-            Ok(())
+            download.verifying().map_err(|_| UploadError::Interrupted)
         },
         || Ok(()),
     )

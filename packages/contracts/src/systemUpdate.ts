@@ -58,7 +58,13 @@ export interface SystemUpdateTask {
   manifestSha256: string;
   downloadedBytes?: number;
   totalBytes?: number;
-  state: "accepted" | "running" | "succeeded" | "failed";
+  transfer?: {
+    phase: "connecting" | "downloading" | "paused" | "cancelling" | "verifying";
+    route: "world" | "direct";
+    bytesPerSecond: number | null;
+    etaSeconds: number | null;
+  };
+  state: "accepted" | "running" | "succeeded" | "failed" | "cancelled";
   error: "submission_not_delivered" | "system_update_action_refused" | "update_storage_full"
     | "invalid_update_bundle" | "application_state_invalid" | "update_upload_interrupted" | null;
 }
@@ -96,11 +102,27 @@ export function isAvailableSystemUpdate(value: unknown): value is AvailableSyste
 }
 export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
   const base = ["id", "action", "manifestSha256", "state", "error"];
-  if (!record(value) || (!keys(value, base) && !keys(value, [...base, "downloadedBytes", "totalBytes"]))
+  if (!record(value)) return false;
+  if ("transfer" in value) {
+    const transfer = value.transfer;
+    if (value.action !== "download" || value.state !== "running" || !record(transfer)
+      || !keys(transfer, ["phase", "route", "bytesPerSecond", "etaSeconds"])
+      || !["connecting", "downloading", "paused", "cancelling", "verifying"].includes(transfer.phase as string)
+      || (transfer.route !== "world" && transfer.route !== "direct")) return false;
+    const { bytesPerSecond, etaSeconds } = transfer;
+    const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+    if (transfer.phase === "downloading") {
+      if (!("totalBytes" in value) || (bytesPerSecond !== null && !count(bytesPerSecond))
+        || (bytesPerSecond ? !count(etaSeconds) : etaSeconds !== null)) return false;
+    } else if (bytesPerSecond !== null || etaSeconds !== null) return false;
+    base.push("transfer");
+  }
+  if ((!keys(value, base) && !keys(value, [...base, "downloadedBytes", "totalBytes"]))
     || typeof value.id !== "string" || !/^[a-f0-9]{64}$/.test(value.id)
     || typeof value.manifestSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.manifestSha256)
     || !["download", "install", "prepare", "schedule", "cancel", "restart"].includes(value.action as string)
-    || !["accepted", "running", "succeeded", "failed"].includes(value.state as string)) return false;
+    || !["accepted", "running", "succeeded", "failed", "cancelled"].includes(value.state as string)
+    || (value.state === "cancelled" && value.action !== "download")) return false;
   if ("downloadedBytes" in value || "totalBytes" in value) {
     if (value.action !== "download" || value.state !== "running"
       || typeof value.downloadedBytes !== "number" || typeof value.totalBytes !== "number"
