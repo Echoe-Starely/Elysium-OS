@@ -7,12 +7,14 @@ and under the checkout's .tmp. No signing material enters the root or output.
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 
 from cryptography.hazmat.primitives import serialization
@@ -62,6 +64,29 @@ def application(file, key, app, counter, seed):
                 and hashlib.file_digest(f, 'sha256').hexdigest() == meta['sha256'],
                 'incompatible application')
     return dict(version=meta['version'], counter=meta['counter'], sha256=digest(file))
+
+
+def retire_chat_adapters(root, kit, key):
+    """Remove only the old OS copies when boot will install a full Chat generation."""
+    with kit.open('rb') as f:
+        meta = header(f, key, b'ELYKIT1\n', b'ELYKIT1\n')
+        if meta['minOs'] < 1295:
+            return
+        payload = f.read()
+    require(meta['id'] == 'chat' and meta['legacy'] > 0
+            and hashlib.sha256(payload).hexdigest() == meta['sha256'], 'invalid Chat payload')
+    with tarfile.open(fileobj=io.BytesIO(payload[-meta['legacy']:]), mode='r:') as tar:
+        names = {m.name for m in tar if m.isfile() and m.size > 0}
+    if 'chat_app_runtime.py' not in names:
+        return
+    require({'worker.py', 'chat_bili_daemon.py'} <= names, 'missing Chat worker')
+    directory = root / 'usr/lib/elysium-chat'
+    require(directory.is_dir() and directory.resolve() == directory, 'invalid Chat directory')
+    # Keep the legacy generation slots, host launchers and credential vault.
+    for name in ('worker', 'chat_bili_daemon', 'chat_bili_account', 'chat_bili_auth',
+                 'chat_browser', 'chat_browser_login', 'chat_browser_network',
+                 'chat_browser_payload', 'chat_browser_sidecar', 'chat_qq_account_reads'):
+        (directory / (name + '.py')).unlink(missing_ok=True)
 
 
 def install(root, a, key):
@@ -116,6 +141,8 @@ def install(root, a, key):
         old.unlink(missing_ok=True)
         kit = getattr(a, app)
         info['bundledApps'][app] = application(kit, key, app, a.counter, False)
+        if app == 'chat':
+            retire_chat_adapters(root, kit, key)
         packed = old.with_suffix('.elypkg.gz')
         pack(kit, packed)
         shutil.copyfile(packed, a.output / packed.name)
