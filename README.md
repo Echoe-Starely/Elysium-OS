@@ -1,8 +1,86 @@
-# Elysium OS
+<p align="center">
+  <img src="apps/console/public/assets/elysium-logo-translucent.svg" width="158" alt="">
+</p>
 
-面向 x86-64 软路由的 OpenWrt 发行版。通过浏览器管理系统与网络，在同一控制台打开 [Elysium World](https://github.com/Echoe-Starely/Elysium-World) 和 [Elysium Chat](https://github.com/Echoe-Starely/Elysium-Chat)。
+<h1 align="center">Elysium OS</h1>
 
-## 功能模块
+<p align="center">
+  <strong>内置原生应用平台的开源软路由系统</strong>
+</p>
+
+<p align="center">
+  <code>x86-64</code> &nbsp; <code>UEFI</code> &nbsp; <code>GPL-3.0-or-later</code>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Echoe-Starely/Elysium-OS/releases/latest">下载最新版</a> &nbsp;·&nbsp;
+  <a href="platform/installer/FIRST_START.md">安装指南</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Echoe-Starely/Elysium-World">World</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Echoe-Starely/Elysium-Chat">Chat</a>
+</p>
+
+## 项目简介
+
+**Elysium OS** 是面向 x86-64 设备的 OpenWrt 发行版。我们基于 [Elysium UI System](https://github.com/Echoe-Starely/Elysium-UI-System) 开发了独立的 Web 控制台。你可以在同一处配置宽带和局域网、查看每个网口的连接状态、为系统和应用分配磁盘空间。
+
+系统自带两款可以独立更新的原生应用。
+
+- **Elysium World** 将多个订阅分组管理。你可以给 YouTube 单独选择线路，让其他流量继续走默认线路。
+- **Elysium Chat** 接入 AI 服务商的 API 后，可以按你设定的规则和人设回复 QQ 消息。你还可以创建一个独立的 AI 角色，让它按兴趣浏览 B 站视频，用自己的口吻写日记。
+
+升级系统时，应用配置和用户数据会保留。已单独升级到更高版本的应用也不会被降级。
+
+## 功能特性
+
+| 模块 | 主要功能 |
+| --- | --- |
+| 首页 | 查看网络是否在线、设备连接情况、物理端口状态和系统资源。 |
+| 网络 | 设置宽带拨号或自动获取地址，配置局域网、DHCP、DNS 和 IPv6。 |
+| 生态 | 安装、启动和更新原生应用。World 和 Chat 随系统提供，也能单独更新。 |
+| 存储 | 查看磁盘占用，为系统和应用分配可用空间。 |
+| 状态 | 查看最近 5 分钟的性能变化、服务运行情况，按类别筛选警告和错误。 |
+| 系统 | 管理登录、外观和时间，检查 GitHub 更新或上传本地签名包。 |
+
+## 下载哪个文件
+
+在 [GitHub Releases](https://github.com/Echoe-Starely/Elysium-OS/releases/latest) 中按用途选择文件。下载后可用同名 `.sha256` 核对完整性。当前镜像适用于 **x86-64 UEFI** 设备，采用开发签名，需要关闭 Secure Boot。
+
+| 你的设备 | 选择 | 怎么用 |
+| --- | --- | --- |
+| 已运行 Elysium OS | `Single-Update.elyupd` | 进入「系统 → 系统升级」在线更新，或上传此文件。升级前先备份重要数据。 |
+| 新设备，想自己分配磁盘容量 | `PE.zip` | 解压到 U 盘，在 x64 WinPE 中运行 `Elysium-OS-Setup.exe`，选择目标盘和分区大小。 |
+| 新设备，准备直接写盘 | `Factory.img.gz` 或 `Factory.img` | 压缩版先解压。两种文件对应同一份工厂镜像。 |
+
+**工厂安装会清空目标磁盘。** 已有系统请使用升级包。首次安装请先阅读[安装与首次启动](platform/installer/FIRST_START.md)，从 LAN 口连接控制台并设置管理员密码，再接入外网。
+
+## 两款随系统提供的应用
+
+### [Elysium World](https://github.com/Echoe-Starely/Elysium-World)
+
+在「订阅」中选择 `Elysium.yaml`，填写订阅链接，保存后每个订阅都会在控制面板中单独成组。还可以设置前置节点与独立出口，让特定应用使用链式代理。[查看 World 的配置方法](https://github.com/Echoe-Starely/Elysium-World#第一次配置)
+
+### [Elysium Chat](https://github.com/Echoe-Starely/Elysium-Chat)
+
+在「模型账户」连接 AI 服务后，可以分别设置「QQ 人设」和「养鱼人设」。例如，让 QQ 角色只在指定群聊里被 @ 时回复，再给「养鱼」角色选好兴趣和阅读时段。打开「养鱼 → 日记」，就能按日期翻看它选了哪些视频、看完后有什么想法。[查看 Chat 的配置方法](https://github.com/Echoe-Starely/Elysium-Chat#第一次使用)
+
+## 系统升级与恢复
+
+推荐给应用分区预留至少 1.2 GiB 可用空间。运行 r1284 或更早版本的兼容设备，需要先手动上传一次签名更新包，之后即可在线更新。
+
+从 r1290 开始，系统检查 GitHub 更新和下载更新包时优先使用本机 World 代理。如果代理连接失败或传输中断，系统会尝试直连。页面显示当前线路、近期平均下载速度和预计剩余时间。「World 代理」表示请求已交给 World，出口由 World 的规则决定。
+
+下载时可以关闭管理页面。重新打开「系统升级」可查看进度、暂停或继续下载。继续下载时会尝试从断点接收，服务器只提供完整文件时会从头下载。要改用本地镜像，请点「取消下载」，等临时文件清理完成后再上传。暂停状态和未完成的下载仅在本次运行期间保留。下载完成后还需校验签名和内容，安装和重启需要另行确认。
+
+首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
+
+<details>
+<summary>r1287 或 r1288 工厂安装后应用异常</summary>
+
+如果应用模块为空或缺少安装记录，先阅读 [r1289 发布页](https://github.com/Echoe-Starely/Elysium-OS/releases/tag/r1289) 中 `Factory-Repair.zip` 内的 `RECOVERY.txt`。已有代码与安装记录不一致时，修复工具会停止。旧直写镜像的 512 MiB 系统区需要使用修复包中的升级工具，128 MiB 应用区需先确认扩容条件。
+
+</details>
+
+## 开发与构建
 
 | 模块 | 目录 |
 | --- | --- |
@@ -11,7 +89,7 @@
 | 网络应用 | [World 路由核心](crates/world-core) · [订阅与配置](crates/elysium-world) |
 | 构建与测试 | [基础设施](Infrastructure) · [测试](tests) |
 
-## 本地构建与测试
+### 本地构建与测试
 
 在仓库根目录使用 Node.js 22.12 或更高版本和 Rust 工具链。
 
@@ -27,20 +105,6 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 单系统发布工具 [Build-ElysiumSingleRelease.py](platform/openwrt/tools/Build-ElysiumSingleRelease.py) 使用上一个签名更新、校验过的工厂镜像、静态管理服务、已构建的控制台和两个独立签名应用生成发布文件。构建者须使用自己的签名环境和可信公钥。
 
-## 安装、升级与恢复
+## 许可证
 
-从 [Elysium OS Releases](https://github.com/Echoe-Starely/Elysium-OS/releases) 下载匹配的 x86-64 UEFI 单系统文件，并核对同名 `.sha256` 文件。当前镜像使用开发签名，需要关闭 Secure Boot。
-
-| 场景 | 操作 |
-| --- | --- |
-| 已有系统 | 备份重要数据，在「系统 → 系统升级」检查公开更新，或上传 `Single-Update.elyupd`。r1284 及更早的兼容设备需先手动上传一次。以后可直接在线更新，无需 GitHub 令牌。建议应用分区至少留出 1.2 GiB 空间。 |
-| 全新安装 | **工厂安装会清空目标磁盘。** 解压 `PE.zip` 并运行 `Elysium-OS-Setup.exe` 可自定义分区。也可直写 `Factory.img` 或先解压 `Factory.img.gz`。参见[安装与首次启动](platform/installer/FIRST_START.md)。 |
-| r1287 或 r1288 工厂安装异常 | 若应用模块为空、缺少安装记录，先查看 [r1289](https://github.com/Echoe-Starely/Elysium-OS/releases/tag/r1289) 的 `Factory-Repair.zip` 内的 `RECOVERY.txt`。已有代码与安装记录不符时修复工具会停止。旧直写镜像的 512 MiB 系统区需要使用修复包里的升级工具，128 MiB 应用区需先确认扩容条件。 |
-
-从 r1290 开始，系统检查 GitHub 更新和下载更新包时优先使用本机 World 代理。如果代理连接失败或传输中断，系统会尝试直连。页面显示当前线路、近期平均下载速度和预计剩余时间。「World 代理」表示请求已交给 World，出口由 World 的规则决定。
-
-下载时可以关闭管理页面。重新打开「系统升级」可查看进度、暂停或继续下载。继续下载时会尝试从断点接收，服务器只提供完整文件时会从头下载。要改用本地镜像，请点「取消下载」，等临时文件清理完成后再上传。暂停状态和未完成的下载仅在本次运行期间保留。下载完成后还需校验签名和内容，安装和重启需要另行确认。
-
-首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
-
-[第三方声明](THIRD_PARTY_NOTICES.md)
+Elysium OS 自有代码采用 [GPL-3.0-or-later](LICENSE)。第三方组件的来源与许可见[第三方声明](THIRD_PARTY_NOTICES.md)。
