@@ -159,8 +159,19 @@ def main():
             with ext.open('rb') as f:
                 shutil.copyfileobj(f, dest, 1024**2)
         source = out / 'base.img'
-        with a.factory.open('rb') as f, source.open('wb') as dest:
-            dest.write(f.read(65 << 20))
+        # A factory slot can be larger than the signed filesystem. Build a
+        # matching staging GPT instead of copying the factory's slot and Data
+        # entries onto a shorter file. The final disk gets its own GPT below.
+        with source.open('xb') as dest:
+            dest.truncate((65 << 20) + ext.stat().st_size + (1 << 20))
+        run('sgdisk', '-o', '-n1:2048:+64M', '-t1:ef00', '-n2:133120:+512M', '-t2:8300', source)
+        with a.factory.open('rb') as f, source.open('r+b') as dest:
+            f.seek(1 << 20)
+            dest.seek(1 << 20)
+            for _ in range(64):
+                block = f.read(1 << 20)
+                require(len(block) == 1 << 20, 'incomplete factory ESP')
+                dest.write(block)
             with ext.open('rb') as fs:
                 shutil.copyfileobj(fs, dest, 1024**2)
     manifest = out / 'base.json'

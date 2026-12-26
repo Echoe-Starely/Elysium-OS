@@ -3,8 +3,10 @@
 //! Release metadata and update bundles remain trusted only after the existing
 //! signed bundle checks. GitHub is a transport source and no credential is
 //! stored or accepted by the system updater.
+use super::download::{Attempt, Route};
 use super::*;
-use std::process::{Command, Stdio};
+use std::io::BufRead;
+use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -29,69 +31,118 @@ fn config(url: &str) -> Result<String, &'static str> {
     Ok(format!("url = \"{url}\"\n"))
 }
 
-fn transfer(
+fn network() -> io::Error {
+    io::Error::new(io::ErrorKind::ConnectionAborted, ERR)
+}
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, ERR)
+}
+
+// Drain stdout while supervising this particular curl process. A pause or
+// cancellation must interrupt DNS, SOCKS negotiation and a stalled body too.
+fn transfer<T: Send>(
+    attempt: &Attempt<'_>,
     url: &str,
     limit: usize,
     remaining: Duration,
-    output: Option<&str>,
-) -> Result<Vec<u8>, &'static str> {
-    let input = config(url)?;
-    let mut cmd: Command = app_release::transfer_command(url, limit, remaining, 0, false, false);
-    if let Some(dest) = output {
-        cmd.args(["--output", dest]);
+    offset: Option<u64>,
+    consume: impl FnOnce(std::process::ChildStdout) -> io::Result<T> + Send,
+) -> io::Result<T> {
+    let input = config(url).map_err(|_| invalid())?;
+    let world = attempt.route == Route::World;
+    let mut cmd = match offset {
+        Some(n) => app_release::stream_command(url, limit, remaining, n as usize, true, world),
+        None => app_release::transfer_command(url, limit, remaining, 0, false, world),
+    };
+    if world {
+        cmd.args(["--connect-timeout", "6", "--speed-time", "15"]);
     }
     let mut child = cmd
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| ERR)?;
-    let max = if output.is_some() { 0 } else { limit } + 8192;
-    let mut body = Vec::new();
-    let result = (|| -> io::Result<()> {
-        child.stdin.take().unwrap().write_all(input.as_bytes())?;
-        child
-            .stdout
-            .take()
-            .unwrap()
-            .take(max as u64 + 1)
-            .read_to_end(&mut body)?;
-        Ok(())
-    })();
-    if result.is_err() || body.len() > max {
+        .spawn()?;
+    if child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .is_err()
+    {
         let _ = child.kill();
+        let _ = child.wait();
+        return Err(network());
     }
-    let status = child.wait().map_err(|_| ERR)?;
-    if !status.success() || result.is_err() || body.len() > max {
-        return Err(ERR);
-    }
-    Ok(body)
+    let stdout = child.stdout.take().unwrap();
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(move || consume(stdout));
+        while !reader.is_finished() {
+            if attempt.interrupted() {
+                let _ = child.kill();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let result = reader.join().unwrap_or_else(|_| Err(invalid()));
+        if result.is_err() {
+            let _ = child.kill();
+        }
+        let status = child.wait()?;
+        let value = result?;
+        if !status.success() {
+            return Err(network());
+        }
+        Ok(value)
+    })
 }
 
-fn get(url: String, limit: usize) -> io::Result<Vec<u8>> {
-    app_release::fetch(
-        url,
-        limit,
-        Duration::from_secs(20),
-        &AtomicBool::new(false),
-        |url, limit, time| transfer(url, limit, time, None),
-    )
-    .map_err(|_| refused(ERR))
+fn get(url: String, limit: usize, download: &Download) -> io::Result<Vec<u8>> {
+    download.transfer(|attempt| {
+        let budget = if attempt.route == Route::World { 7 } else { 12 };
+        app_release::fetch(
+            url.clone(),
+            limit,
+            Duration::from_secs(budget),
+            &AtomicBool::new(false),
+            |url, limit, time| {
+                if attempt.interrupted() {
+                    return Err(ERR);
+                }
+                transfer(attempt, url, limit, time, None, |out| {
+                    let mut bytes = Vec::new();
+                    let cap = limit + 8192;
+                    out.take(cap as u64 + 1).read_to_end(&mut bytes)?;
+                    if bytes.len() > cap {
+                        return Err(invalid());
+                    }
+                    Ok(bytes)
+                })
+                .map_err(|_| ERR)
+            },
+        )
+        .map_err(|e| {
+            if e == "source_redirect" {
+                invalid()
+            } else {
+                network()
+            }
+        })
+    })
 }
 
 fn asset(id: u64) -> String {
     format!("{REPO}assets/{id}")
 }
 
-pub(super) fn discover() -> io::Result<(Vec<u8>, app_release::Listing)> {
+pub(super) fn discover(download: &Download) -> io::Result<(Vec<u8>, app_release::Listing)> {
     let listing: app_release::Listing =
-        serde_json::from_slice(&get(format!("{REPO}latest"), 256 * 1024)?)
+        serde_json::from_slice(&get(format!("{REPO}latest"), 256 * 1024, download)?)
             .map_err(|_| refused(ERR))?;
     let (id, size) = listing
         .system_asset("current.elyrel", 16 * 1024 + 76)
         .map_err(|_| refused(ERR))?;
-    let header = get(asset(id), 16 * 1024 + 76)?;
+    let header = get(asset(id), 16 * 1024 + 76, download)?;
     if header.len() as u64 != size {
         return Err(refused(ERR));
     }
@@ -118,38 +169,155 @@ pub(super) fn select(
     Ok(id)
 }
 
-// curl writes the 500+ MiB asset into the spool's private partial file.
-// Only bounded transfer metadata comes back through the pipe.
-fn redirect(bytes: &[u8], expected: u64) -> io::Result<Option<String>> {
-    let meta = std::str::from_utf8(bytes).map_err(|_| refused(ERR))?;
-    let mut fields = meta
-        .strip_prefix('\n')
-        .ok_or_else(|| refused(ERR))?
-        .split('\n');
-    match (fields.next(), fields.next(), fields.next(), fields.next()) {
-        (Some(""), Some("200"), Some(n), None) if n.parse::<u64>().ok() == Some(expected) => {
-            Ok(None)
+// curl follows no redirects. Never append until the origin has confirmed
+// exactly which bytes it is serving, including the signed artifact's size.
+fn headers(reader: &mut impl BufRead, offset: u64, size: u64) -> io::Result<Reply> {
+    let mut input = reader.take(128 * 1024);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            return Err(network());
         }
-        (Some(next), Some("301" | "302" | "303" | "307" | "308"), Some(_), None)
-            if app_release::allowed_url(next) =>
+        let mut fields = line.split_ascii_whitespace();
+        if !matches!(fields.next(), Some("HTTP/1.0" | "HTTP/1.1")) {
+            return Err(invalid());
+        }
+        let status = fields
+            .next()
+            .and_then(|s| s.parse::<u16>().ok())
+            .ok_or_else(invalid)?;
+        let mut location = None;
+        let mut range = None;
+        let mut length = None;
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                return Err(network());
+            }
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+            let (key, value) = line.split_once(':').ok_or_else(invalid)?;
+            let slot = if key.eq_ignore_ascii_case("location") {
+                &mut location
+            } else if key.eq_ignore_ascii_case("content-range") {
+                &mut range
+            } else if key.eq_ignore_ascii_case("content-length") {
+                &mut length
+            } else {
+                continue;
+            };
+            if slot.replace(value.trim().to_string()).is_some() {
+                return Err(invalid());
+            }
+        }
+        if (100..200).contains(&status) {
+            continue;
+        }
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            return location
+                .filter(|url| app_release::allowed_url(url))
+                .map(Reply::Redirect)
+                .ok_or_else(invalid);
+        }
+        let start = match status {
+            200 if range.is_none() => 0,
+            206 if offset > 0 && range == Some(format!("bytes {offset}-{}/{size}", size - 1)) => {
+                offset
+            }
+            400..=599 => return Err(network()),
+            _ => return Err(invalid()),
+        };
+        if let Some(n) = length
+            && n.parse::<u64>().ok() != Some(size - start)
         {
-            Ok(Some(next.into()))
+            return Err(invalid());
         }
-        _ => Err(refused(ERR)),
+        return Ok(Reply::Body(start));
     }
 }
 
-pub(super) fn download(id: u64, dest: &str, size: u64) -> io::Result<()> {
-    let mut url = asset(id);
-    for _ in 0..=4 {
-        let body = transfer(&url, size as usize, Duration::from_secs(1800), Some(dest))
-            .map_err(|_| refused(ERR))?;
-        match redirect(&body, size)? {
-            None => return Ok(()),
-            Some(next) => url = next,
+enum Reply {
+    Redirect(String),
+    Body(u64),
+}
+
+fn receive(
+    out: impl Read,
+    file: &mut File,
+    size: u64,
+    offset: u64,
+    attempt: &Attempt<'_>,
+) -> io::Result<Option<String>> {
+    let mut input = io::BufReader::new(out);
+    let mut pos = match headers(&mut input, offset, size)? {
+        Reply::Redirect(url) => {
+            // Small HTML redirect bodies do not count towards progress.
+            if io::copy(&mut input.take(65537), &mut io::sink())? > 65536 {
+                return Err(invalid());
+            }
+            return Ok(Some(url));
         }
+        Reply::Body(n) => n,
+    };
+    if pos != offset {
+        file.set_len(pos)?;
     }
-    Err(refused(ERR))
+    file.seek(SeekFrom::Start(pos))?;
+    attempt.record(pos);
+    let mut buffer = vec![0u8; 128 * 1024];
+    loop {
+        if attempt.interrupted() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let n = input.read(&mut buffer).map_err(|_| network())?;
+        if n == 0 {
+            break;
+        }
+        if n as u64 > size - pos {
+            return Err(invalid());
+        }
+        file.write_all(&buffer[..n])?;
+        pos += n as u64;
+        attempt.record(pos);
+    }
+    if pos != size {
+        return Err(network());
+    }
+    Ok(None)
+}
+
+pub(super) fn download(id: u64, file: &mut File, size: u64, download: &Download) -> io::Result<()> {
+    download.transfer(|attempt| {
+        let offset = file.metadata()?.len();
+        if offset == size {
+            return Ok(());
+        }
+        if offset > size {
+            return Err(invalid());
+        }
+        // Obtain a fresh CDN location on every resume and after a route change.
+        let mut url = asset(id);
+        for _ in 0..=4 {
+            if attempt.interrupted() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let next = transfer(
+                attempt,
+                &url,
+                size as usize,
+                Duration::from_secs(3 * 3600),
+                Some(offset),
+                |out| receive(out, file, size, offset, attempt),
+            )?;
+            match next {
+                None => return Ok(()),
+                Some(target) => url = target,
+            }
+        }
+        Err(invalid())
+    })
 }
 
 #[cfg(test)]
@@ -176,12 +344,57 @@ mod tests {
         let cdn =
             "https://release-assets.githubusercontent.com/github-production-release-asset/a?s=1";
         assert!(config(cdn).is_ok());
-        assert_eq!(
-            redirect(format!("\n{cdn}\n302\n0").as_bytes(), 100).unwrap(),
-            Some(cdn.to_string())
+        let valid = format!("HTTP/1.1 302 Found\r\nLocation: {cdn}\r\n\r\n");
+        assert!(matches!(
+            headers(&mut valid.as_bytes(), 0, 100),
+            Ok(Reply::Redirect(_))
+        ));
+        assert!(
+            headers(
+                &mut b"HTTP/1.1 302 Found\r\nLocation: https://example.org/abc\r\n\r\n".as_slice(),
+                0,
+                100
+            )
+            .is_err()
         );
-        assert!(redirect(format!("\n{}\n302\n0", asset(7)).as_bytes(), 100).is_err());
-        assert!(redirect(b"\n\n200\n99", 100).is_err());
-        assert!(redirect(b"\n\n200\n100", 100).unwrap().is_none());
+    }
+    #[test]
+    fn resume_requires_exact_range_or_complete_restart() {
+        let d = Download::new();
+        d.begin(6, false);
+        let path = std::env::temp_dir().join(format!("elysium-range-{}", std::process::id()));
+        let mut file = File::create_new(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        file.write_all(b"abc").unwrap();
+        d.transfer(|a| {
+            for range in ["bytes 1-5/6", "bytes 3-6/7", "bytes 3-4/6", "bytes 4-5/6"] {
+                let msg = format!("HTTP/1.1 206 OK\r\nContent-Range: {range}\r\n\r\nbad");
+                assert!(receive(msg.as_bytes(), &mut file, 6, 3, a).is_err());
+                assert_eq!(file.metadata()?.len(), 3);
+            }
+            receive(
+                &b"HTTP/1.1 206 OK\r\nContent-Range: bytes 3-5/6\r\n\r\ndef"[..],
+                &mut file,
+                6,
+                3,
+                a,
+            )?;
+            let mut bytes = [0; 6];
+            file.rewind()?;
+            file.read_exact(&mut bytes)?;
+            assert_eq!(&bytes, b"abcdef");
+            receive(
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nghijkl"[..],
+                &mut file,
+                6,
+                3,
+                a,
+            )?;
+            file.rewind()?;
+            file.read_exact(&mut bytes)?;
+            assert_eq!(&bytes, b"ghijkl");
+            Ok(())
+        })
+        .unwrap();
     }
 }

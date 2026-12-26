@@ -3,8 +3,17 @@ use super::*;
 use crate::auth::{
     AuthRequest, AuthenticationService, Capability, SecureRandom, SystemSecureRandom,
 };
+use crate::system_update_install::{Download, DownloadControl};
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DownloadIntent {
+    action: DownloadControl,
+    task_id: String,
+    manifest_sha256: String,
+}
 
 pub(super) const PATH: &str = "/api/v1/system/update/task";
 pub(super) const RESTORE_PATH: &str = "/api/v1/system/configuration/restore-task";
@@ -42,6 +51,7 @@ enum State {
     Accepted,
     Running,
     Succeeded,
+    Cancelled,
     Failed,
 }
 
@@ -53,12 +63,34 @@ struct Task {
     manifest_sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_point_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    downloaded_bytes: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_bytes: Option<u64>,
+    #[serde(skip)]
+    download: Option<Arc<Download>>,
     state: State,
     error: Option<&'static str>,
+}
+
+impl Task {
+    fn snapshot(&self) -> serde_json::Value {
+        let mut value = json!(self);
+        if self.state == State::Running
+            && let Some(d) = &self.download
+        {
+            d.describe(&mut value);
+        }
+        value
+    }
+
+    fn control(&self, intent: DownloadIntent) -> bool {
+        self.state == State::Running
+            && self.id == intent.task_id
+            && self.manifest_sha256 == intent.manifest_sha256
+            && matches!(self.action, Action::Download)
+            && self.recovery_point_id.is_none()
+            && self
+                .download
+                .as_ref()
+                .is_some_and(|d| d.control(intent.action))
+    }
 }
 
 pub(super) fn route(
@@ -106,17 +138,10 @@ pub(super) fn route(
         let Ok(latest) = LATEST.lock() else {
             return fail(503, "system_update_task_unavailable");
         };
-        let mut task = latest
+        let task = latest
             .as_ref()
             .filter(|task| task.recovery_point_id.is_some() == restore)
-            .cloned();
-        if let Some(task) = task.as_mut().filter(|task| {
-            matches!(task.action, Action::Download) && task.state == State::Running
-        }) && let Some((downloaded, total)) = crate::system_update_install::download_progress()
-        {
-            task.downloaded_bytes = Some(downloaded);
-            task.total_bytes = Some(total);
-        }
+            .map(Task::snapshot);
         return (
             json_response(200, "OK", json!({"schemaVersion":1,"task":task})),
             None,
@@ -132,6 +157,18 @@ pub(super) fn route(
     }
     if request.body.len() > 256 {
         return fail(400, "invalid_system_update_action");
+    }
+    if !restore && let Ok(intent) = serde_json::from_slice::<DownloadIntent>(&request.body) {
+        let Ok(latest) = LATEST.lock() else {
+            return fail(503, "system_update_task_unavailable");
+        };
+        let Some(task) = latest.as_ref().filter(|t| t.control(intent)) else {
+            return fail(409, "download_state_changed");
+        };
+        return (
+            json_response(200, "OK", json!({"schemaVersion":1,"task":task.snapshot()})),
+            None,
+        );
     }
     let Some((action, manifest_sha256, recovery_point_id)) = parse_intent(&request.body, restore)
     else {
@@ -155,8 +192,7 @@ pub(super) fn route(
         action,
         manifest_sha256,
         recovery_point_id,
-        downloaded_bytes: None,
-        total_bytes: None,
+        download: matches!(action, Action::Download).then(|| Arc::new(Download::new())),
         state: State::Accepted,
         error: None,
     };
@@ -252,20 +288,28 @@ fn set_state(id: &str, state: State, error: Option<&'static str>) {
     if let Ok(mut latest) = LATEST.lock()
         && let Some(task) = latest.as_mut().filter(|task| task.id == id)
     {
-        task.state = state;
-        task.error = error;
+        // Publish cancellation only once the worker has released the spool lock.
+        if state == State::Failed && task.download.as_ref().is_some_and(|d| d.cancelled()) {
+            task.state = State::Cancelled;
+            task.error = None;
+        } else {
+            task.state = state;
+            task.error = error;
+        }
     }
 }
 
 fn failure_code(error: &io::Error) -> &'static str {
     let cause = error.to_string();
     if error.raw_os_error() == Some(libc::ENOSPC)
-        || cause.contains("InsufficientSpace") || cause.contains("insufficient_space")
+        || cause.contains("InsufficientSpace")
+        || cause.contains("insufficient_space")
     {
         "update_storage_full"
     } else if cause.contains("InvalidBundle") {
         "invalid_update_bundle"
-    } else if cause.contains("application_receipt") || cause.contains("installed_application_changed")
+    } else if cause.contains("application_receipt")
+        || cause.contains("installed_application_changed")
         || cause.contains("application_storage_changed")
     {
         "application_state_invalid"
@@ -281,7 +325,12 @@ fn execute(task: &Task) -> io::Result<()> {
         arm_matching, cancel_matching, download_release, prepare_staged, reboot_matching,
     };
     match task.action {
-        Action::Download => download_release(&task.manifest_sha256),
+        Action::Download => download_release(
+            &task.manifest_sha256,
+            task.download
+                .as_deref()
+                .ok_or_else(|| io::Error::other("missing download controller"))?,
+        ),
         Action::Install => install_and_restart(
             || prepare_staged(&task.manifest_sha256, None).map(|_| ()),
             || arm_matching(&task.manifest_sha256, None).map(|_| ()),
@@ -315,6 +364,40 @@ fn install_and_restart(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn download_commands_bind_the_live_task_and_cannot_cancel_an_install() {
+        let task = Task {
+            id: "a".repeat(64),
+            action: Action::Download,
+            manifest_sha256: "b".repeat(64),
+            recovery_point_id: None,
+            download: Some(Arc::new(Download::new())),
+            state: State::Running,
+            error: None,
+        };
+        let intent = || DownloadIntent {
+            action: DownloadControl::CancelDownload,
+            task_id: task.id.clone(),
+            manifest_sha256: task.manifest_sha256.clone(),
+        };
+        assert!(!task.control(DownloadIntent {
+            task_id: "c".repeat(64),
+            ..intent()
+        }));
+        assert!(!task.control(DownloadIntent {
+            manifest_sha256: "e".repeat(64),
+            ..intent()
+        }));
+        assert!(
+            !Task {
+                action: Action::Install,
+                ..task.clone()
+            }
+            .control(intent())
+        );
+        assert!(task.control(intent()));
+        assert_eq!(task.snapshot()["transfer"]["phase"], "cancelling");
+    }
     #[test]
     fn install_restarts_only_after_both_preparation_and_boot_scheduling_succeed() {
         use std::cell::RefCell;

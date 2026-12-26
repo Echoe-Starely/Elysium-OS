@@ -50,6 +50,7 @@ export function systemUpdateErrorMessage(error: unknown): string {
       update_storage_full: t('应用分区空间不足，请为更新包和安装副本留出空间。', 'Not enough free space to stage the image.'),
       update_storage_unavailable: t('系统升级的数据分区暂不可用。', 'The update partition is unavailable.'),
       invalid_update_bundle: t('镜像校验被拒绝，请核对签名、平台及更新编号；更新编号必须高于当前版本。', 'Verification failed. Check the signature, platform and version. The update must be newer than the installed version.'),
+      download_state_changed: t('下载状态已改变，请确认当前进度。', 'Download status changed. Check the current progress.'),
       update_upload_busy: t('设备正在处理另一项镜像操作，请稍后重试。', 'Another image operation is in progress. Try again later.'),
       update_upload_exists: t('设备已暂存一个升级包。请先安装或移除已上传的镜像。', 'Install or remove the staged package first.'),
       update_upload_interrupted: t('镜像传输中断，请保持局域网连接后重试。', 'Transfer interrupted. Check your LAN connection and retry.'),
@@ -63,6 +64,17 @@ export function systemUpdateErrorMessage(error: unknown): string {
   return t('镜像传输或响应读取失败，请检查局域网连接。', 'Image transfer failed. Check your LAN connection.');
 }
 
+export type DownloadControl = "pauseDownload" | "resumeDownload" | "cancelDownload";
+
+export function downloadEta(seconds: number | null): string {
+  if (seconds === null) return "—";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (hours) return t(`${hours} 小时 ${minutes} 分`, `${hours} h ${minutes} min`);
+  if (minutes) return t(`${minutes} 分 ${seconds % 60} 秒`, `${minutes} min ${seconds % 60} s`);
+  return t(`${seconds} 秒`, `${seconds} s`);
+}
+
 type UpdateFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 export interface SystemUpdateGateway {
   readStatus(): Promise<SystemUpdateSnapshot>;
@@ -71,6 +83,7 @@ export interface SystemUpdateGateway {
   discardUpload(csrfToken: string): Promise<void>;
   readStagedUpload(): Promise<AvailableSystemUpdate | null>;
   readTask(): Promise<SystemUpdateTask | null>;
+  controlDownload(action: DownloadControl, task: SystemUpdateTask, csrfToken: string): Promise<SystemUpdateTask>;
   submitAction(action: SystemUpdateAction, manifestSha256: string, csrfToken: string): Promise<SystemUpdateTask>;
 }
 export class HttpSystemUpdateGateway implements SystemUpdateGateway {
@@ -140,6 +153,22 @@ export class HttpSystemUpdateGateway implements SystemUpdateGateway {
     const payload = await this.readCollection(this.taskEndpoint);
     if (!("task" in payload) || (payload.task !== null && !isSystemUpdateTask(payload.task))) {
       throw new Error(t('系统更新任务状态格式不兼容', 'Invalid update task status'));
+    }
+    return payload.task;
+  }
+  async controlDownload(action: DownloadControl, task: SystemUpdateTask, csrfToken: string): Promise<SystemUpdateTask> {
+    const response = await this.fetcher(this.taskEndpoint, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Elysium-CSRF": csrfToken },
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(3_500),
+      body: JSON.stringify({ action, taskId: task.id, manifestSha256: task.manifestSha256 }),
+    });
+    const payload = await this.readJson(response);
+    if (response.status !== 200 || !this.isEnvelope(payload) || !isSystemUpdateTask(payload.task)
+      || payload.task.id !== task.id || payload.task.manifestSha256 !== task.manifestSha256
+      || payload.task.action !== "download" || payload.task.state !== "running" || !payload.task.transfer) {
+      throw new Error(t('无法确认下载状态，请刷新后重试。', 'Could not confirm download status. Refresh and try again.'));
     }
     return payload.task;
   }

@@ -37,6 +37,10 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 | 全新安装 | **工厂安装会清空目标磁盘。** 解压 `PE.zip` 并运行 `Elysium-OS-Setup.exe` 可自定义分区。也可直写 `Factory.img` 或先解压 `Factory.img.gz`。参见[安装与首次启动](platform/installer/FIRST_START.md)。 |
 | r1287 或 r1288 工厂安装异常 | 若应用模块为空、缺少安装记录，先查看 [r1289](https://github.com/Echoe-Starely/Elysium-OS/releases/tag/r1289) 的 `Factory-Repair.zip` 内的 `RECOVERY.txt`。已有代码与安装记录不符时修复工具会停止。旧直写镜像的 512 MiB 系统区需要使用修复包里的升级工具，128 MiB 应用区需先确认扩容条件。 |
 
+从 r1290 开始，系统检查 GitHub 更新和下载更新包时优先使用本机 World 代理。如果代理连接失败或传输中断，系统会尝试直连。页面显示当前线路、近期平均下载速度和预计剩余时间。「World 代理」表示请求已交给 World，出口由 World 的规则决定。
+
+下载时可以关闭管理页面。重新打开「系统升级」可查看进度、暂停或继续下载。继续下载时会尝试从断点接收，服务器只提供完整文件时会从头下载。要改用本地镜像，请点「取消下载」，等临时文件清理完成后再上传。暂停状态和未完成的下载仅在本次运行期间保留。下载完成后还需校验签名和内容，安装和重启需要另行确认。
+
 首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
 
 [第三方声明](THIRD_PARTY_NOTICES.md)

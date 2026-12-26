@@ -6,7 +6,7 @@ import ActionButton from "../components/ActionButton.vue";
 import OsGlass from "../components/OsGlass.vue";
 import { pickLocalUpload } from "../services/localUploadPicker";
 import { applicationPlatform } from "../services/applicationPlatform";
-import { systemTaskError, canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
+import { type DownloadControl, downloadEta, systemTaskError, canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
 const props = defineProps<{ session?:AuthSession }>();
 const state = ref<SystemUpdateSnapshot>(), release = ref<SystemReleaseSnapshot>(), staged = ref<AvailableSystemUpdate | null>(), task = ref<SystemUpdateTask | null>();
 const filePicker = ref<HTMLInputElement>();
@@ -24,6 +24,19 @@ async function readBundles() {
 const onlineReady = computed(() => !!release.value?.release && staged.value?.canPrepare
   && staged.value.manifestSha256 === release.value.release.manifestSha256);
 const download = computed(() => systemUpdateDownloadProgress(task.value));
+const transfer = computed(() => task.value?.transfer);
+const controlling = ref(false);
+const controllable = computed(() => ["connecting", "downloading", "paused"].includes(transfer.value?.phase ?? ""));
+const transferMessage = computed(() => {
+  switch (transfer.value?.phase) {
+    case "connecting": return t('正在连接更新源…', 'Connecting to the update server…');
+    case "downloading": return t('关闭页面后，路由器会继续下载。', 'The router keeps downloading if you close this page.');
+    case "paused": return t('下载已暂停。取消下载后可上传本地镜像。', 'Paused. Cancel the download to upload a local image.');
+    case "cancelling": return t('正在取消下载并清理临时文件…', 'Cancelling and removing the partial download…');
+    case "verifying": return t('正在校验更新包签名和内容…', 'Verifying the signature and package contents…');
+    default: return "";
+  }
+});
 function downloadSize(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MiB" : Math.ceil(bytes / 1024) + " KiB";
@@ -44,6 +57,7 @@ let pendingId: string | undefined;
 let pendingUntil = 0;
 let refreshing = false;
 let stagingRevision = 0;
+let taskRevision = 0;
 function isRestartPending(job: SystemUpdateTask) {
   if (job.action !== "install" && job.action !== "restart") return false;
   if (job.state === "accepted" || job.state === "running") return true;
@@ -59,12 +73,13 @@ function followRestart(job: SystemUpdateTask) {
   message.value = t('正在升级，设备会自动重启。请等待网络恢复。', 'Updating. The router will restart automatically. Wait for it to reconnect.');
 }
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || controlling.value) return;
+  const request = taskRevision;
   refreshing = true;
   const revision = stagingRevision;
   const [current, file, execution] = await Promise.allSettled([gateway.readStatus(),gateway.readStagedUpload(),gateway.readTask()]);
   refreshing = false;
-  if (closed) return;
+  if (closed || request !== taskRevision) return;
   if (current.status === "fulfilled") {
     const previous = state.value?.current?.releaseCounter;
     state.value = current.value;
@@ -78,6 +93,10 @@ async function refresh() {
   if (file.status === "fulfilled" && revision === stagingRevision) staged.value = file.value;
   if (execution.status === "fulfilled") {
     const job = execution.value;
+    if (job && pendingId && job.id !== pendingId && !pendingManifest.value) {
+      pendingId = undefined;
+      onlineMessage.value = "";
+    }
     if (job && !pendingId && job.id !== task.value?.id && isRestartPending(job)) followRestart(job);
     if (job && !pendingId && job.id !== task.value?.id && job.action === "download"
       && ["accepted", "running", "failed"].includes(job.state)) pendingId = job.id;
@@ -88,19 +107,50 @@ async function refresh() {
     message.value = t('系统升级完成。', 'System update complete.');
     pendingId = undefined;
     pendingManifest.value = undefined;
+  } else if (task.value?.id === pendingId && task.value?.state === "cancelled") {
+    pendingId = undefined;
+    onlineMessage.value = t('下载已取消，可以上传本地镜像或重新下载。', 'Download cancelled. Upload a local image or download again.');
   } else if (task.value?.id === pendingId && task.value?.state === "failed") {
     if (task.value.action === "download") onlineMessage.value = systemTaskError(task.value);
     else message.value = systemTaskError(task.value);
     pendingId = undefined;
     pendingManifest.value = undefined;
   } else if (task.value?.id === pendingId && task.value?.state === "succeeded" && !pendingManifest.value) {
-    if (task.value.action === "download") onlineMessage.value = t('更新包已下载并通过签名校验。', 'Download complete. Signature verified.');
-    else message.value = t('操作已完成。', 'Done.');
+    if (task.value.action === "download") {
+      // The concurrent upload read may have run just before the download committed.
+      if (staged.value?.manifestSha256 !== task.value.manifestSha256) {
+        try {
+          const ready = await gateway.readStagedUpload();
+          if (closed || request !== taskRevision || revision !== stagingRevision) return;
+          staged.value = ready;
+        } catch { return; }
+      }
+      onlineMessage.value = staged.value ? t('更新包已下载并通过签名校验。', 'Download complete. Signature verified.') : "";
+    } else message.value = t('操作已完成。', 'Done.');
     pendingId = undefined;
   } else if (pendingManifest.value && Date.now() >= pendingUntil) {
     message.value = t('尚未确认新版本。请重新连接设备后检查当前版本。', 'New version unconfirmed. Reconnect and check the current version.');
     pendingId = undefined;
     pendingManifest.value = undefined;
+  }
+}
+async function controlDownload(action: DownloadControl) {
+  const job = task.value;
+  const token = props.session?.csrfToken;
+  if (!job || !token || !writable.value || !controllable.value || controlling.value) return;
+  controlling.value = true;
+  onlineMessage.value = "";
+  taskRevision++;
+  try {
+    const updated = await gateway.controlDownload(action, job, token);
+    if (closed) return;
+    task.value = updated;
+    pendingId = updated.id;
+  } catch (error) {
+    if (!closed) onlineMessage.value = systemUpdateErrorMessage(error);
+  } finally {
+    controlling.value = false;
+    if (!closed) await refresh();
   }
 }
 async function checkRelease() {
@@ -140,6 +190,7 @@ function upload(event: Event) {
 async function uploadFile(file: File) {
   const token = props.session?.csrfToken;
   if (closed || !token || !canChangeUpload.value) return;
+  onlineMessage.value = "";
   uploadBusy.value = true; message.value = t('正在上传并校验系统镜像…', 'Uploading and verifying the image…');
   try {
     const result = await gateway.upload(file, token);
@@ -173,12 +224,11 @@ async function submit(action: SystemUpdateAction, digest?: string) {
   message.value = "";
   try {
     const accepted = await gateway.submitAction(action, digest, token);
+    taskRevision++;
     task.value = accepted;
     if (isRestartPending(accepted)) followRestart(accepted);
     else pendingId = accepted.id;
-    if (action === "download") {
-      onlineMessage.value = t('路由器正在下载系统更新，关闭页面后会继续。', 'The router will continue downloading if you close this page.');
-    }
+    if (action === "download") onlineMessage.value = "";
     await refresh();
   }
   catch {
@@ -186,7 +236,7 @@ async function submit(action: SystemUpdateAction, digest?: string) {
     else message.value = t('操作未完成，请检查设备状态后重试。', 'Operation incomplete. Check the device and try again.');
   }
 }
-onMounted(() => { void refresh(); timer = window.setInterval(() => { if (busy.value || pendingId) void refresh(); }, 2000); });
+onMounted(() => { void refresh(); timer = window.setInterval(() => { if (busy.value || pendingId) void refresh(); }, 1000); });
 onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (timer !== undefined) window.clearInterval(timer); });
 </script>
 
@@ -240,8 +290,9 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
     <div v-if="release?.release" class="service-line">
       <span>{{ t('可用版本', 'Available version') }}</span><strong>r{{ release.release.releaseCounter }}</strong>
     </div>
-    <div class="update-feedback" :class="{ downloading: download }" role="status">
-      <p v-if="onlineMessage">{{ onlineMessage }}</p>
+    <div class="update-feedback" :class="{ downloading: download }">
+      <p v-if="onlineMessage" role="status">{{ onlineMessage }}</p>
+      <p v-else-if="transfer" role="status">{{ transferMessage }}</p>
       <p v-else-if="download">{{ t('路由器正在下载系统更新，关闭页面后会继续。', 'The router will continue downloading if you close this page.') }}</p>
       <p v-else-if="release?.state === 'unavailable'">{{ t('无法获取系统更新。请检查网络和 GitHub 发布文件。', 'Check your network and GitHub release files, then try again.') }}</p>
       <p v-else-if="release?.state === 'upToDate'">{{ t('系统已是最新版本。', 'The system is up to date.') }}</p>
@@ -253,7 +304,17 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
           :aria-label="t('系统更新包下载进度', 'System update download progress')" />
       </template>
     </div>
-    <div v-if="release?.release && showStaging" class="maintenance-actions">
+    <dl v-if="transfer && controllable" class="transfer-details">
+      <div><dt>{{ t('当前线路', 'Route') }}</dt><dd>{{ transfer.route === "world" ? t('World 代理', 'World proxy') : t('直连', 'Direct') }}</dd></div>
+      <div><dt>{{ t('下载速度', 'Speed') }}</dt><dd>{{ transfer.bytesPerSecond === null ? '—' : downloadSize(transfer.bytesPerSecond) + '/s' }}</dd></div>
+      <div><dt>{{ t('预计剩余', 'Time left') }}</dt><dd>{{ downloadEta(transfer.etaSeconds) }}</dd></div>
+    </dl>
+    <div v-if="controllable" class="maintenance-actions">
+      <ActionButton :action="() => controlDownload(transfer?.phase === 'paused' ? 'resumeDownload' : 'pauseDownload')"
+        :disabled="!writable || controlling">{{ transfer?.phase === 'paused' ? t('继续下载', 'Resume download') : t('暂停下载', 'Pause download') }}</ActionButton>
+      <ActionButton :action="() => controlDownload('cancelDownload')" :disabled="!writable || controlling">{{ t('取消下载', 'Cancel download') }}</ActionButton>
+    </div>
+    <div v-else-if="!transfer && release?.release && showStaging" class="maintenance-actions">
       <template v-if="onlineReady">
         <ActionButton :action="() => submit('install',staged?.manifestSha256)" :disabled="!writable || busy">{{ t('安装并重启', 'Install and restart') }}</ActionButton>
         <ActionButton :action="discardUpload" :disabled="!canChangeUpload">{{ t('移除更新包', 'Remove update') }}</ActionButton>
@@ -279,4 +340,11 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
 .update-feedback.downloading p { flex-basis:auto; }
 .update-feedback .download-size { font-variant-numeric:tabular-nums; font-size:0.875rem; }
 .update-feedback progress { flex-basis:100%; margin:0; }
+.transfer-details { display:flex; flex-wrap:wrap; gap:0.5rem 2rem; margin:0.75rem 0 0; font-size:0.875rem; }
+.transfer-details div { display:flex; gap:0.5rem; align-items:baseline; }
+.transfer-details dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+@media (max-width:36rem) {
+  .transfer-details { display:grid; }
+  .transfer-details div { justify-content:space-between; }
+}
 </style>
