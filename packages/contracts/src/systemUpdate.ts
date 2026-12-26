@@ -66,6 +66,7 @@ export interface SystemUpdateTask {
   };
   state: "accepted" | "running" | "succeeded" | "failed" | "cancelled";
   error: "submission_not_delivered" | "system_update_action_refused" | "update_storage_full"
+    | "system_update_task_busy" | "update_storage_unavailable" | "staged_update_changed" | "network_update_pending"
     | "invalid_update_bundle" | "application_state_invalid" | "update_upload_interrupted" | null;
 }
 export interface AvailableSystemUpdate extends StagedSystemUpdate {
@@ -131,6 +132,7 @@ export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
   }
   return value.state === "failed"
     ? typeof value.error === "string" && ["submission_not_delivered", "system_update_action_refused",
+      "system_update_task_busy", "update_storage_unavailable", "staged_update_changed", "network_update_pending",
       "update_storage_full", "invalid_update_bundle", "application_state_invalid", "update_upload_interrupted"].includes(value.error)
     : value.error === null;
 }
