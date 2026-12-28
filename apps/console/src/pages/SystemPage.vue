@@ -30,6 +30,12 @@ const compactLabels = computed(() => [
   t("常规", "General"), t("外观", "Theme"), t("安全", "Security"), t("时间与语言", "Locale"), t("升级", "Update"),
 ]);
 const interfaceLanguage = computed(() => language.value === "en-US" ? "English" : "简体中文");
+const themeOptions = computed(() => [
+  { value: "light", label: t("浅色", "Light") }, { value: "dark", label: t("深色", "Dark") },
+]);
+const placementOptions = computed(() => [
+  { value: "left", label: t("左侧固定", "Fixed left") }, { value: "top", label: t("顶部固定", "Fixed top") },
+]);
 const deviceTimeZone = computed(() => zoneLabel(timeZone.value));
 const host = location.hostname;
 const username = ref(props.session?.username ?? "");
@@ -143,8 +149,8 @@ async function saveLogin() {
     <div v-else-if="props.tab === 'appearance'" class="system-grid">
       <OsGlass class="card form-stack" optical>
         <h2>{{ t('外观', 'Appearance') }}</h2>
-        <OsSelect :label="t('主题', 'Theme')" :model-value="theme" :options="[{value:'light',label:t('浅色', 'Light')},{value:'dark',label:t('深色', 'Dark')}]" @update:model-value="emit('theme',$event === 'dark' ? 'dark' : 'light')" />
-        <OsSelect :label="t('导航位置', 'Navigation position')" :model-value="placement" :options="[{value:'left',label:t('左侧固定', 'Fixed left')},{value:'top',label:t('顶部固定', 'Fixed top')}]" @update:model-value="selectPlacement" />
+        <OsSelect :label="t('主题', 'Theme')" :model-value="theme" :options="themeOptions" @update:model-value="emit('theme',$event === 'dark' ? 'dark' : 'light')" />
+        <OsSelect :label="t('导航位置', 'Navigation position')" :model-value="placement" :options="placementOptions" @update:model-value="selectPlacement" />
         <h3>{{ t('液态玻璃', 'Liquid glass') }}</h3>
         <GlassAdjusters :model-value="glass" :theme="theme" @update:model-value="emit('glass', $event)" />
         <a v-if="glassPreview" class="text-action" :href="glassPreview" target="_blank" rel="noopener">{{ t('预览沉浸光感 ↗', 'Preview lighting ↗') }}</a>

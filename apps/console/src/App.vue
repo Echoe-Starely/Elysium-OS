@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "./services/language";
 import { bindInteractionPolicy, bindTheme } from "@elysium/ui";
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from "vue";
 import type { AuthSession, SystemSnapshot, SystemStatusSnapshot } from "@elysium/os-contracts";
 import OsGlass from "./components/OsGlass.vue";
 import OsTabs from "./components/OsTabs.vue";
@@ -107,6 +107,7 @@ function changeBackground(value: string) {
 }
 
 const { application, requestedApplication, switchApplication, resetApplication } = useWorkspaceNavigation(root, workspace?.application ?? "console");
+const networkVisible = computed(() => application.value === "console" && section.value === "network");
 const opened = ref<string[]>(workspace?.opened ?? []);
 const worldLabels = computed(() => [t('主页', 'Home'), t('控制面板', 'Dashboard'), t('规则', 'Rules'), t('订阅', 'Subscriptions'), t('日志', 'Logs')]);
 const restoringApp = computed(() => application.value === "world" ? "world" : "chat");
@@ -165,9 +166,10 @@ function saveWorkspace() {
 }
 watch([application, opened, systemTab], saveWorkspace, {deep:true,flush:"sync"});
 const preview = computed(() => import.meta.env.DEV && session.value?.csrfToken === "development-csrf");
-const snapshot = ref<SystemSnapshot>();
-const status = ref<SystemStatusSnapshot>();
-const samples = ref<TrendSample[]>([]);
+// Gateway snapshots and trend windows are replaced as a whole on each read.
+const snapshot = shallowRef<SystemSnapshot>();
+const status = shallowRef<SystemStatusSnapshot>();
+const samples = shallowRef<TrendSample[]>([]);
 const observationGeneration = ref(0);
 const sampleError = ref("");
 let poll: number | undefined;
@@ -386,7 +388,7 @@ onBeforeUnmount(() => {
             <template v-else>
             <p v-if="authError" role="alert">{{ authError }}</p>
             <KeepAlive><HomePage v-if="section === 'home'" :snapshot="snapshot" :samples="samples" :error="sampleError" @navigate="navigate" /></KeepAlive>
-            <NetworkPage :key="'NetworkPage-' + observationGeneration" v-show="section === 'network'" :visible="application === 'console' && section === 'network'" :snapshot="snapshot" :writable="!!session?.capabilities.includes('network.write')" />
+            <NetworkPage :key="'NetworkPage-' + observationGeneration" v-show="section === 'network'" :visible="networkVisible" :snapshot="networkVisible ? snapshot : undefined" :writable="!!session?.capabilities.includes('network.write')" />
             <KeepAlive :key="'Ecosystem-' + observationGeneration"><EcosystemPage :theme="theme" v-if="section === 'ecosystem' && application === 'console'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
             <KeepAlive :key="'Storage-' + observationGeneration"><StoragePage v-if="section === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
             <KeepAlive :key="'Status-' + observationGeneration"><StatusPage :visible="application === 'console' && section === 'status'" @refresh="readSystem" v-if="section === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>

@@ -45,14 +45,22 @@ export function bindWallpaperInk(root:HTMLElement) {
       if(binding)binding.update(styles);else bindings.set(target,bindStyles(target,styles));
     }
   }
-  const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(render);};
+  const schedule=()=>{if(pixels&&!frame&&!disposed)frame=requestAnimationFrame(render);};
   const observer=new MutationObserver(schedule);
-  observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class","aria-checked"]});
-  window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule);
+  function stopSampling() {
+    observer.disconnect();
+    window.removeEventListener('scroll',schedule);
+    window.removeEventListener('resize',schedule);
+    if(frame)cancelAnimationFrame(frame);
+    frame=0;
+    pixels=undefined;
+    clear();
+  }
   return {
     async update(source:string) {
-      const current=++request;pixels=undefined;clear();
-      if(!source)return;
+      const current=++request;
+      stopSampling();
+      if(!source||disposed)return;
       const image=new Image();image.src=source;
       try {
         await image.decode();if(disposed||current!==request)return;
@@ -60,10 +68,15 @@ export function bindWallpaperInk(root:HTMLElement) {
         canvas.width=Math.min(192,image.naturalWidth);canvas.height=Math.max(1,Math.min(4096,Math.round(canvas.width/ratio)));
         ratio=canvas.width/canvas.height;
         const context=canvas.getContext('2d',{willReadFrequently:true});if(!context)return;
-        context.drawImage(image,0,0,canvas.width,canvas.height);pixels=context.getImageData(0,0,canvas.width,canvas.height);schedule();
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        pixels=context.getImageData(0,0,canvas.width,canvas.height);
+        observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class","aria-checked"]});
+        window.addEventListener('scroll',schedule,{passive:true});
+        window.addEventListener('resize',schedule);
+        schedule();
       } catch { /* Keep theme text if the optional sampler cannot decode. */ }
     },
     refresh:schedule,
-    dispose(){disposed=true;request++;observer.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);if(frame)cancelAnimationFrame(frame);clear();pixels=undefined;},
+    dispose(){disposed=true;request++;stopSampling();},
   };
 }

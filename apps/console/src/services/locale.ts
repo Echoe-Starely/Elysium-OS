@@ -27,14 +27,24 @@ export function observeDeviceZone(value?: string) {
     zone && /^(Etc\/)?(GMT|UTC)0?$/.test(zone) ? "UTC" : zone;
 }
 
+function dateTimeFormatter(locale: string, zone: string | null) {
+  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "medium" };
+  try {
+    if (zone) return { locale, zone, format: new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).format, suffix: "" };
+  } catch { /* Older firmware may report a POSIX rule instead of an IANA name. */ }
+  return { locale, zone, format: new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format, suffix: " UTC" };
+}
+
+// One entry covers an entire event list without retaining past device settings.
+let lastFormatter: ReturnType<typeof dateTimeFormatter> | undefined;
 export function formatDateTime(value: Date | number | string, zone = timeZone.value) {
   const at = new Date(value);
   if (!Number.isFinite(at.getTime())) return "—";
-  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "medium" };
-  try {
-    if (zone) return new Intl.DateTimeFormat(language.value, { ...options, timeZone: zone }).format(at);
-  } catch { /* Older firmware may report a POSIX rule instead of an IANA name. */ }
-  return new Intl.DateTimeFormat(language.value, { ...options, timeZone: "UTC" }).format(at) + " UTC";
+  const locale = language.value;
+  if (lastFormatter?.locale !== locale || lastFormatter.zone !== zone) {
+    lastFormatter = dateTimeFormatter(locale, zone);
+  }
+  return lastFormatter.format(at) + lastFormatter.suffix;
 }
 
 const cities: Record<typeof SYSTEM_TIME_ZONES[number], string> = {

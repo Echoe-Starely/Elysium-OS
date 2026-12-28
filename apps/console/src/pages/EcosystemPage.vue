@@ -115,9 +115,9 @@ for (const id of ["world", "chat"] as const) {
   });
 }
 
-function refreshPage() {
+function refreshAfterInstall() {
+  // AppManager already reloads its inventory after emitting installed.
   refreshNow();
-  void manager.value?.refresh();
   void sync();
 }
 
@@ -190,7 +190,7 @@ onDeactivated(() => {
         </AppUpdatePanel>
       </OsGlass>
     </div>
-    <AppManager v-if="!preview" :theme="theme" @catalog="inventory = $event" ref="manager" @installed="refreshPage" @session-expired="emit('sessionExpired')"
+    <AppManager v-if="!preview" :theme="theme" @catalog="inventory = $event" ref="manager" @installed="refreshAfterInstall" @session-expired="emit('sessionExpired')"
       @close="installer?.$el.focus()" />
     <p v-if="reloadApp" role="status">
       <button class="pill" type="button" @click="reloadPage">{{ t("刷新以加载新版应用界面", "Reload to load updated app interfaces") }}</button>

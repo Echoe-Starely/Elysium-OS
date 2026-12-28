@@ -42,7 +42,8 @@ let material: ElysiumGlassBinding | undefined;
 let refraction: ReturnType<typeof bindGlassRefraction> | undefined;
 let supportsRefraction = false;
 let observedBox: ReturnType<typeof observeGlassBox> | undefined;
-let applied = "";
+let appliedGeometry = "";
+let appliedScale: number | undefined;
 const media = ["(forced-colors: active)", "(prefers-reduced-transparency: reduce)", "(prefers-reduced-motion: reduce)"].map(query => matchMedia(query));
 
 const displacementFilter = () => !props.suspendRefraction && refraction?.enabled ? `url(#${filterId})` : "";
@@ -83,7 +84,8 @@ const configuration = () => ({
 function clearRefraction() {
   refraction?.dispose();
   refraction = undefined;
-  applied = "";
+  appliedGeometry = "";
+  appliedScale = undefined;
 }
 
 function updateRefraction(width: number, height: number, corner: string) {
@@ -91,8 +93,8 @@ function updateRefraction(width: number, height: number, corner: string) {
   if (!element || !graph || !image || !bend || !width || !height) return;
   const radius = Math.min(parseFloat(corner) * (corner.endsWith("%") ? Math.min(width, height) / 100 : 1), width / 2, height / 2);
   const scale = Math.min(48, strength.value);
-  const key = [width, height, radius, scale].join("/");
-  if (key === applied) return;
+  const geometry = [width, height, radius].join("/");
+  if (appliedGeometry === geometry && appliedScale === scale) return;
   const standard = new URLSearchParams(element.ownerDocument.location?.search).get("glass") === "standard";
   const url = standard ? standardGlassMapURL : edgeTexture(width, height, radius);
   if (!url) {
@@ -100,9 +102,11 @@ function updateRefraction(width: number, height: number, corner: string) {
     material?.update(configuration());
     return;
   }
-  for (const node of [graph, image]) {
-    node.setAttribute("width", String(width));
-    node.setAttribute("height", String(height));
+  if (appliedGeometry !== geometry) {
+    for (const node of [graph, image]) {
+      node.setAttribute("width", String(width));
+      node.setAttribute("height", String(height));
+    }
   }
   const next = {
     mapURL: url,
@@ -113,13 +117,20 @@ function updateRefraction(width: number, height: number, corner: string) {
   };
   if (refraction) refraction.update(next);
   else refraction = bindGlassRefraction({ root: element, filter: graph, map: image, displacement: bend }, next);
-  applied = key;
-  material?.update(configuration());
+  // A resize changes the displacement map, but the material only depends on
+  // the filter being enabled and the selected strength.
+  if (appliedScale !== scale) material?.update(configuration());
+  appliedGeometry = geometry;
+  appliedScale = scale;
 }
 
 function refreshObservation() {
   if (!props.suspendRefraction && supportsRefraction && root.value && filter.value &&
       map.value && displacement.value && strength.value > 0 && !media.some(query => query.matches)) {
+    // Apply the strength and edge lighting together in the pre-paint delivery.
+    // Hidden cards get their latest settings when they regain a measurable box.
+    // Invalidate even if a suspended filter resumes at its previous strength.
+    appliedScale = undefined;
     if (observedBox) observedBox.refresh();
     else observedBox = observeGlassBox(root.value, updateRefraction);
     return;
@@ -143,10 +154,7 @@ onMounted(() => {
   }
 });
 
-watch([() => props.optical, () => props.suspendRefraction, strength], () => {
-  material?.update(configuration());
-  refreshObservation();
-}, { flush: "post" });
+watch([() => props.optical, () => props.suspendRefraction, strength], refreshObservation, { flush: "post" });
 watch([blur, opacity, () => props.tint], () => material?.update(configuration()));
 
 onBeforeUnmount(() => {

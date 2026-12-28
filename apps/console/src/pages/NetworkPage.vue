@@ -70,6 +70,21 @@ const addressValid = computed(() => isAddress(address.value) && (dhcp.value === 
 const lineValid = computed(() => !lineChanged.value || connection() !== undefined);
 const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (wanPorts.value.length > 0 && lineValid.value && (wanPorts.value.length === 1 || (!lineChanged.value && rolesChanged.value.length === 0)))));
 const roleOptions = computed(() => Object.entries(roleLabel).map(([value,label]) => ({value,label})));
+const homeOptions = computed(() => ({
+  dhcp: [{ value: "automatic", label: t("已开启", "On") }, { value: "manual", label: t("已关闭", "Off") }],
+  prefix: [
+    { value: "24", label: t("常用（最多 253 台）", "Standard (up to 253 devices)") },
+    { value: "23", label: t("较大（最多 509 台）", "Large (up to 509 devices)") },
+    { value: "22", label: t("大型（最多 1021 台）", "Larger (up to 1,021 devices)") },
+    { value: "16", label: t("超大型", "Extended") },
+  ],
+  lease: [
+    { value: "2", label: t("2 小时", "2 hours") }, { value: "12", label: t("12 小时", "12 hours") },
+    { value: "24", label: t("1 天", "1 day") }, { value: "168", label: t("7 天", "7 days") },
+  ],
+  dns: [{ value: "router", label: t("自动", "Automatic") }, { value: "custom", label: t("自定义", "Custom") }],
+  ipv6: [{ value: "automatic", label: t("自动", "Automatic") }, { value: "disabled", label: t("关闭", "Off") }],
+}));
 const lineOptions = computed(() => [{value:"dhcp",label:t('自动获取', 'Automatic (DHCP)')},{value:"pppoe",label:t('宽带拨号', 'PPPoE')},{value:"staticIpv4",label:t('固定地址', 'Static IP')}]);
 const lineStatus = computed(() => line.value?.state === "online" ? t('已连接', 'Connected') : line.value?.state === "connecting" ? t('正在连接', 'Connecting') : line.value?.state === "degraded" ? t('连接受限', 'Limited') : line.value?.state === "offline" ? t('未连接', 'Disconnected') : t('待检测', 'Unknown'));
 const statusPort = computed(() => port.value ?? ports.value.find(item => roles.value[item.hardwareId] === "WAN") ?? ports.value.find(item => item.currentRole === "WAN"));
@@ -272,13 +287,17 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
         <h2>{{ t('家庭网络', 'Home network') }}</h2>
         <div v-if="home" class="form-stack">
           <label class="field">{{ t('路由器地址', 'Router address') }}<input v-model="address" inputmode="decimal" :disabled="houseLocked"></label>
-          <OsSelect :label="t('自动分配地址', 'DHCP server')" :model-value="dhcp" :options="[{value:'automatic',label:t('已开启', 'On')},{value:'manual',label:t('已关闭', 'Off')}]" :disabled="houseLocked" @update:model-value="dhcp = $event" />
+          <OsSelect :label="t('自动分配地址', 'DHCP server')" :model-value="dhcp" :options="homeOptions.dhcp" :disabled="houseLocked" @update:model-value="dhcp = $event" />
           <details class="form-link"><summary>{{ t('地址范围、DNS 与 IPv6 ›', 'Address range, DNS and IPv6 ›') }}</summary>
-            <OsSelect :label="t('网络大小', 'Network size')" :model-value="prefix" :options="[{value:'24',label:t('常用（最多 253 台）', 'Standard (up to 253 devices)')},{value:'23',label:t('较大（最多 509 台）', 'Large (up to 509 devices)')},{value:'22',label:t('大型（最多 1021 台）', 'Larger (up to 1,021 devices)')},{value:'16',label:t('超大型', 'Extended')}]" :disabled="houseLocked" @update:model-value="prefix = $event" />
-            <template v-if="dhcp === 'automatic'"><label class="field">{{ t('起始地址', 'Start address') }}<input v-model="rangeStart" :disabled="houseLocked"></label><label class="field">{{ t('结束地址', 'End address') }}<input v-model="rangeEnd" :disabled="houseLocked"></label><OsSelect :label="t('保留时间', 'Lease time')" :model-value="lease" :options="[{value:'2',label:t('2 小时', '2 hours')},{value:'12',label:t('12 小时', '12 hours')},{value:'24',label:t('1 天', '1 day')},{value:'168',label:t('7 天', '7 days')}]" :disabled="houseLocked" @update:model-value="lease = $event" /></template>
-            <OsSelect label="DNS" :model-value="dns" :options="[{value:'router',label:t('自动', 'Automatic')},{value:'custom',label:t('自定义', 'Custom')}]" :disabled="houseLocked" @update:model-value="dns = $event" />
+            <OsSelect :label="t('网络大小', 'Network size')" :model-value="prefix" :options="homeOptions.prefix" :disabled="houseLocked" @update:model-value="prefix = $event" />
+            <template v-if="dhcp === 'automatic'">
+              <label class="field">{{ t('起始地址', 'Start address') }}<input v-model="rangeStart" :disabled="houseLocked"></label>
+              <label class="field">{{ t('结束地址', 'End address') }}<input v-model="rangeEnd" :disabled="houseLocked"></label>
+              <OsSelect :label="t('保留时间', 'Lease time')" :model-value="lease" :options="homeOptions.lease" :disabled="houseLocked" @update:model-value="lease = $event" />
+            </template>
+            <OsSelect label="DNS" :model-value="dns" :options="homeOptions.dns" :disabled="houseLocked" @update:model-value="dns = $event" />
             <label v-if="dns === 'custom'" class="field">{{ t('DNS 地址', 'DNS servers') }}<input v-model="dnsServers" :disabled="houseLocked"></label>
-            <OsSelect label="IPv6" :model-value="ipv6" :options="[{value:'automatic',label:t('自动', 'Automatic')},{value:'disabled',label:t('关闭', 'Off')}]" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
+            <OsSelect label="IPv6" :model-value="ipv6" :options="homeOptions.ipv6" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
           </details>
         </div>
         <p v-else>{{ t('家庭网络设置暂不可用。', 'Home network settings are unavailable.') }}</p>
