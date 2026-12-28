@@ -102,7 +102,7 @@ fn fetch(url: &str, output: &str, bytes: Option<u64>) -> io::Result<Vec<u8>> {
 }
 
 enum Source {
-    GitHub(u64),
+    GitHub(system_github::Asset),
     Channel(Channel),
 }
 
@@ -185,8 +185,8 @@ pub(crate) fn download_release(selected_manifest: &str, download: &Download) -> 
         Some(selected_manifest),
         |output| {
             match channel {
-                Source::GitHub(id) => {
-                    system_github::download(id, output, release.bundle_bytes, download)
+                Source::GitHub(asset) => {
+                    system_github::download(asset, output, release.bundle_bytes, download)
                         .map_err(|error| {
                             if error.raw_os_error() == Some(libc::ENOSPC) {
                                 return UploadError::InsufficientSpace;
