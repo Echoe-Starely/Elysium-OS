@@ -18,6 +18,11 @@ LOGO = "assets/elysium-logo-translucent-a2345678.svg"
 WALL = "assets/login-nebula---vEBuV7.jpg"
 
 
+def rehash(name):
+    path = Path(name)
+    return path.with_name(path.stem[:-8] + "NEW12345" + path.suffix)
+
+
 class ConsoleAssets(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -91,6 +96,47 @@ class ConsoleAssets(unittest.TestCase):
                     install_console(self.dist, self.web)
                 self.assertEqual(self.receipt(), before)
                 path.write_bytes(data)
+
+    def test_in_flight_legacy_html_keeps_only_its_own_assets(self):
+        assets = self.web / "assets"
+        assets.mkdir(parents=True)
+        script, style = "index-DKdTYuLk.js", "index-CvKinhrE.css"
+        (self.web / "index.html").write_text(
+            f'<script type="module" crossorigin src="./assets/{script}"></script>'
+            f'<link rel="stylesheet" crossorigin href="./assets/{style}">')
+        for leaf in (script, style, script + ".gz", "index-00000000.js"):
+            (assets / leaf).write_bytes(b"legacy")
+        install_console(self.dist, self.web)
+        self.assertEqual((assets / script).read_bytes(), b"legacy")
+        self.assertEqual((assets / style).read_bytes(), b"legacy")
+        self.assertFalse((assets / (script + ".gz")).exists())
+        self.assertFalse((assets / "index-00000000.js").exists())
+        self.assertEqual((self.web / "index.html").read_bytes(), (self.dist / "index.html").read_bytes())
+        install_console(self.dist, self.web)
+        self.assertFalse((assets / script).exists())
+        self.assertFalse((assets / style).exists())
+
+    def test_split_page_can_finish_after_reboot_without_collecting_older_chunks(self):
+        install_console(self.dist, self.web)
+        old = {name: (self.web / name).read_bytes() for name in (MAIN, CSS, PAGES, WALL, LOGO)}
+        for name in ("index.html", MAIN, PAGES):
+            path = self.dist / name
+            text = path.read_text()
+            for asset in old:
+                text = text.replace(Path(asset).name, rehash(asset).name)
+            path.write_text(text)
+        for entry in self.manifest.values():
+            asset = entry["file"]
+            changed = rehash(asset)
+            (self.dist / asset).rename(self.dist / changed)
+            entry["file"] = changed.as_posix()
+        (self.dist / "console-manifest.json").write_text(json.dumps(self.manifest))
+        install_console(self.dist, self.web)
+        for name, original in old.items():
+            self.assertEqual((self.web / name).read_bytes(), original)
+        install_console(self.dist, self.web)
+        for name in old:
+            self.assertFalse((self.web / name).exists())
 
     def test_rejects_extra_or_mixed_outputs(self):
         extra = self.dist / (PAGES + ".gz")

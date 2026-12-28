@@ -115,6 +115,8 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 
 构建镜像时保留完整的 apps/console/dist，包括 console-manifest.json。镜像和单系统发布工具共用[控制台资源安装器](platform/openwrt/tools/elysium_console_assets.py)，它检查入口、样式、按需加载的页面和图片，并在离线系统目录中生成 gzip 副本。浏览器可复用带内容哈希的文件。HTML、管理接口和独立应用的固定入口不使用长期缓存。若升级前打开的标签页提示加载失败，请先保存编辑内容，再刷新页面。
 
+单系统更新会保留签名基包中上一版控制台引用的资源原件。这样，即使浏览器在重启前收到 HTML、重启后才请求脚本或样式，也能完成加载。新打开的页面直接使用新版资源。需要立即切换旧标签页时，请保存更改后刷新，无需清空浏览器缓存。
+
 ### 为应用提供图标
 
 将两张透明 PNG 放在应用自己的资源目录中，分别命名为 `icon-light.png` 和 `icon-dark.png`。每张图片的宽高均不得超过 512 像素，文件不得超过 64 KiB。两种主题使用相同图案时可以复用同一份图片。

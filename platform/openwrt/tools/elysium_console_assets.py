@@ -85,6 +85,26 @@ def verify_image_console(receipt, read_asset):
             raise ValueError(f"console asset differs from image receipt: {name}")
 
 
+def previous_assets(web):
+    """Keep one generation for clients that received HTML just before reboot."""
+    index = web / "index.html"
+    if not index.exists():
+        return set()
+    html = read(index)
+    entries = set(re.findall(rb'(?:src|href)="\./(assets/index-[\w-]{8}\.(?:js|css))"', html))
+    previous = {name.decode("ascii") for name in entries}
+    # Only follow references from the installed, signed entry, never from an
+    # older retained module. This bounds the grace period to one upgrade.
+    for name in tuple(previous):
+        if name.endswith(".js") and (web / name).is_file():
+            script = read(web / name)
+            for path in (web / "assets").iterdir():
+                asset = "assets/" + path.name
+                if any(matches(asset, *spec) for spec in OUTPUTS.values()) and path.name.encode() in script:
+                    previous.add(asset)
+    return previous
+
+
 def install_console(dist: Path, web: Path):
     files = build_files(dist)
     assets = web / "assets"
@@ -93,11 +113,12 @@ def install_console(dist: Path, web: Path):
             raise ValueError(f"unexpected console directory link: {directory}")
         directory.mkdir(mode=0o755, parents=True, exist_ok=True)
         directory.chmod(0o755)
-    # Only retire hashed OS assets. Seed kits, app bundles and stable app
-    # entry points under the very same directory have their own lifecycles.
+    # Keep originals only. The server can serve identity when the old gzip
+    # copy is retired. Never touch independent app bundles or stable names.
+    previous = previous_assets(web)
     for path in assets.iterdir():
-        name = "assets/" + path.name.removesuffix(".gz")
-        if any(matches(name, *spec) for spec in OUTPUTS.values()):
+        name = "assets/" + path.name
+        if name not in previous and any(matches(name.removesuffix(".gz"), *spec) for spec in OUTPUTS.values()):
             path.unlink()
     for name, data in files.items():
         path = web / name
