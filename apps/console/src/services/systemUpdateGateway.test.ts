@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { isSystemUpdateTask } from "@elysium/os-contracts";
 import { HttpSystemUpdateGateway, downloadEta, installSubmissionError, systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
 
@@ -112,4 +112,69 @@ it("authenticates controls and rejects a reply from a different download", async
   expect(await gateway.controlDownload("pauseDownload", task, "test-token")).toEqual(paused);
   id = "c".repeat(64);
   await expect(gateway.controlDownload("pauseDownload", task, "test-token")).rejects.toThrow();
+});
+
+it("accepts a network interruption only on a paused download and gives recovery advice on failure", () => {
+  const paused = { phase: "paused", route: "direct", bytesPerSecond: null, etaSeconds: null, interrupted: true };
+  expect(isSystemUpdateTask({ ...task, transfer: paused })).toBe(true);
+  for (const patch of [{ phase: "connecting" }, { phase: "verifying" }, { phase: "cancelling" },
+    { phase: "downloading" }, { interrupted: false }, { interrupted: 1 }, { interrupted: null }, { extra: true }]) {
+    expect(isSystemUpdateTask({ ...task, downloadedBytes: 1, totalBytes: 2, transfer: { ...paused, ...patch } })).toBe(false);
+  }
+  const failed = { ...task, state: "failed", error: "update_transfer_failed" } as const;
+  expect(isSystemUpdateTask(failed)).toBe(true);
+  expect(isSystemUpdateTask({ ...failed, state: "running" })).toBe(false);
+  expect(isSystemUpdateTask({ ...failed, action: "install" })).toBe(false);
+  expect(systemTaskError(failed)).toContain("重试或手动切换线路");
+});
+
+it("checks releases on the selected route with the full check timeout, defaulting to World", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  try {
+    for (const route of [undefined, "world", "direct"] as const) {
+      const gateway = new HttpSystemUpdateGateway(async (url, request) => {
+        expect(url).toBe(`/api/v1/system/update/release?route=${route ?? "world"}`);
+        expect(request?.method).toBe("GET");
+        expect(timeout).toHaveBeenLastCalledWith(45_000);
+        return Response.json({ schemaVersion: 1, state: "upToDate", release: null, error: null });
+      });
+      expect((await gateway.readRelease(route)).state).toBe("upToDate");
+    }
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it("sends an explicit route only for downloads and leaves installation requests unchanged", async () => {
+  for (const [action, route] of [["download", undefined], ["download", "world"], ["download", "direct"], ["install", "direct"]] as const) {
+    const gateway = new HttpSystemUpdateGateway(async (url, request) => {
+      expect(url).toBe("/api/v1/system/update/task");
+      expect(request?.method).toBe("POST");
+      expect(new Headers(request?.headers).get("X-Elysium-CSRF")).toBe("test-token");
+      const body = { action, manifestSha256: task.manifestSha256 };
+      expect(JSON.parse(String(request?.body))).toStrictEqual(action === "download" ? { ...body, route: route ?? "world" } : body);
+      return Response.json({ schemaVersion: 1, task: { ...task, action, state: "accepted" } }, { status: 202 });
+    });
+    expect((await gateway.submitAction(action, task.manifestSha256, "test-token", route)).state).toBe("accepted");
+  }
+});
+
+it("confirms manual switches only for the requested route, task and package", async () => {
+  for (const [action, route] of [["switchToDirect", "direct"], ["switchToWorld", "world"]] as const) {
+    const transfer = { phase: "connecting", route, bytesPerSecond: null, etaSeconds: null };
+    const switched = { ...task, transfer };
+    let reply = switched;
+    const gateway = new HttpSystemUpdateGateway(async (url, request) => {
+      expect(url).toBe("/api/v1/system/update/task");
+      expect(new Headers(request?.headers).get("X-Elysium-CSRF")).toBe("test-token");
+      expect(JSON.parse(String(request?.body))).toEqual({ action, taskId: task.id, manifestSha256: task.manifestSha256 });
+      return Response.json({ schemaVersion: 1, task: reply });
+    });
+    expect(await gateway.controlDownload(action, task, "test-token")).toEqual(switched);
+    for (const patch of [{ id: "c".repeat(64) }, { manifestSha256: "d".repeat(64) },
+      { transfer: { ...transfer, route: route === "world" ? "direct" : "world" } }] as const) {
+      reply = { ...switched, ...patch };
+      await expect(gateway.controlDownload(action, task, "test-token")).rejects.toThrow("无法确认下载状态");
+    }
+  }
 });

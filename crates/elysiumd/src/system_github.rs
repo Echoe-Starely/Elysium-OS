@@ -38,8 +38,26 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, ERR)
 }
 
-// Drain stdout while supervising this particular curl process. A pause or
-// cancellation must interrupt DNS, SOCKS negotiation and a stalled body too.
+fn github_command(
+    route: Route,
+    url: &str,
+    limit: usize,
+    remaining: Duration,
+    offset: Option<u64>,
+) -> std::process::Command {
+    let world = route == Route::World;
+    let mut cmd = match offset {
+        Some(n) => app_release::stream_command(url, limit, remaining, n as usize, true, world),
+        None => app_release::transfer_command(url, limit, remaining, 0, false, world),
+    };
+    if world {
+        cmd.args(["--connect-timeout", "6", "--speed-time", "15"]);
+    }
+    cmd
+}
+
+// Drain stdout while supervising this particular curl process. Pausing, changing
+// route or cancelling must interrupt DNS, SOCKS negotiation and a stalled body too.
 fn transfer<T: Send>(
     attempt: &Attempt<'_>,
     url: &str,
@@ -49,15 +67,7 @@ fn transfer<T: Send>(
     consume: impl FnOnce(std::process::ChildStdout) -> io::Result<T> + Send,
 ) -> io::Result<T> {
     let input = config(url).map_err(|_| invalid())?;
-    let world = attempt.route == Route::World;
-    let mut cmd = match offset {
-        Some(n) => app_release::stream_command(url, limit, remaining, n as usize, true, world),
-        None => app_release::transfer_command(url, limit, remaining, 0, false, world),
-    };
-    if world {
-        cmd.args(["--connect-timeout", "6", "--speed-time", "15"]);
-    }
-    let mut child = cmd
+    let mut child = github_command(attempt.route, url, limit, remaining, offset)
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -261,6 +271,9 @@ fn receive(
         }
         Reply::Body(n) => n,
     };
+    if attempt.interrupted() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
     if pos != offset {
         file.set_len(pos)?;
     }
@@ -325,6 +338,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn metadata_asset_redirect_and_resume_use_only_the_selected_proxy_setting() {
+        let cdn =
+            "https://release-assets.githubusercontent.com/github-production-release-asset/file";
+        for (url, offset) in [
+            (format!("{REPO}latest"), None),
+            (asset(1), None),
+            (asset(2), Some(0)),
+            (cdn.to_owned(), Some(4096)),
+        ] {
+            for (route, proxy, exclude) in [
+                (Route::World, "socks5h://127.0.0.1:17890", ""),
+                (Route::Direct, "", "*"),
+            ] {
+                let cmd = github_command(route, &url, 8192, Duration::from_secs(15), offset);
+                let args: Vec<_> = cmd.get_args().map(|arg| arg.to_str().unwrap()).collect();
+                let values = |key: &str| {
+                    args.windows(2)
+                        .filter(|pair| pair[0] == key)
+                        .map(|pair| pair[1])
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(values("--proxy"), [proxy]);
+                assert_eq!(values("--noproxy"), [exclude]);
+                if offset == Some(4096) {
+                    assert_eq!(values("--range"), ["4096-"]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn public_releases_use_only_the_fixed_api_and_https_redirects() {
         assert_eq!(
             config(&format!("{REPO}latest")).unwrap(),
@@ -359,9 +403,49 @@ mod tests {
         );
     }
     #[test]
+    fn manual_switch_resumes_the_partial_file_on_the_new_route() {
+        let d = Download::new();
+        d.begin(6);
+        let path = std::env::temp_dir().join(format!("elysium-switch-{}", std::process::id()));
+        let mut file = File::create_new(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut routes = Vec::new();
+        d.transfer(|a| {
+            let offset = file.metadata()?.len();
+            routes.push((a.route, offset));
+            if routes.len() == 1 {
+                let result = receive(
+                    &b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc"[..],
+                    &mut file,
+                    6,
+                    offset,
+                    a,
+                );
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
+                assert!(d.control(DownloadControl::SwitchToDirect));
+                return Err(network());
+            }
+            receive(
+                &b"HTTP/1.1 206 OK\r\nContent-Range: bytes 3-5/6\r\n\r\ndef"[..],
+                &mut file,
+                6,
+                offset,
+                a,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(routes, [(Route::World, 0), (Route::Direct, 3)]);
+        let mut bytes = vec![];
+        file.rewind().unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"abcdef");
+    }
+
+    #[test]
     fn resume_requires_exact_range_or_complete_restart() {
         let d = Download::new();
-        d.begin(6, false);
+        d.begin(6);
         let path = std::env::temp_dir().join(format!("elysium-range-{}", std::process::id()));
         let mut file = File::create_new(&path).unwrap();
         std::fs::remove_file(path).unwrap();

@@ -13,6 +13,8 @@ pub(crate) enum Control {
     PauseDownload,
     ResumeDownload,
     CancelDownload,
+    SwitchToWorld,
+    SwitchToDirect,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Debug)]
@@ -25,9 +27,10 @@ enum Phase {
     Verifying,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Debug)]
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Route {
+pub(crate) enum Route {
+    #[default]
     World,
     Direct,
 }
@@ -36,16 +39,31 @@ struct Status {
     epoch: u64,
     phase: Phase,
     route: Route,
+    fixed_channel: bool,
+    interrupted: bool,
     received: u64,
     total: Option<u64>,
     samples: VecDeque<(Instant, u64)>,
 }
 
 impl Status {
-    fn reset(&mut self, route: Route) {
-        self.route = route;
+    fn reconnect(&mut self) {
         self.samples.clear();
         self.phase = Phase::Connecting;
+    }
+
+    fn switch_route(&mut self, route: Route) -> bool {
+        if self.fixed_channel
+            || self.route == route
+            || matches!(self.phase, Phase::Verifying | Phase::Cancelling)
+        {
+            return false;
+        }
+        self.route = route;
+        if self.phase != Phase::Paused {
+            self.reconnect();
+        }
+        true
     }
 
     fn sample(&mut self, bytes: u64, now: Instant) {
@@ -113,12 +131,19 @@ impl Attempt<'_> {
 }
 
 impl Download {
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
+        Self::with_route(Route::default())
+    }
+
+    pub(crate) fn with_route(route: Route) -> Self {
         Self {
             status: Mutex::new(Status {
                 epoch: 0,
                 phase: Phase::Connecting,
-                route: Route::World,
+                route,
+                fixed_channel: false,
+                interrupted: false,
                 received: 0,
                 total: None,
                 samples: VecDeque::new(),
@@ -133,12 +158,15 @@ impl Download {
             (Control::PauseDownload, Phase::Connecting | Phase::Downloading) => {
                 s.phase = Phase::Paused
             }
-            (Control::ResumeDownload, Phase::Paused) => s.reset(Route::World),
+            (Control::ResumeDownload, Phase::Paused) => s.reconnect(),
+            (Control::SwitchToWorld, _) if s.switch_route(Route::World) => {}
+            (Control::SwitchToDirect, _) if s.switch_route(Route::Direct) => {}
             (Control::CancelDownload, Phase::Connecting | Phase::Downloading | Phase::Paused) => {
                 s.phase = Phase::Cancelling
             }
             _ => return false,
         }
+        s.interrupted = false;
         s.epoch += 1;
         self.wake.notify_all();
         true
@@ -158,18 +186,24 @@ impl Download {
         task["transfer"] = serde_json::json!({
             "phase":s.phase, "route":s.route, "bytesPerSecond":rate, "etaSeconds":eta
         });
+        if s.interrupted {
+            task["transfer"]["interrupted"] = true.into();
+        }
         if let Some(total) = s.total {
             task["totalBytes"] = total.into();
             task["downloadedBytes"] = s.received.min(total).into();
         }
     }
 
-    pub(super) fn begin(&self, total: u64, direct: bool) {
+    // The installed development channel uses uclient-fetch with proxying disabled.
+    pub(super) fn use_fixed_channel(&self) {
         let mut s = self.status.lock().unwrap();
-        s.total = Some(total);
-        if direct {
-            s.route = Route::Direct;
-        }
+        s.fixed_channel = true;
+        s.route = Route::Direct;
+    }
+
+    pub(super) fn begin(&self, total: u64) {
+        self.status.lock().unwrap().total = Some(total);
     }
 
     fn ready(&self) -> io::Result<std::sync::MutexGuard<'_, Status>> {
@@ -190,8 +224,8 @@ impl Download {
         Ok(())
     }
 
-    // A pause closes the current connection. The generation also detects a rapid
-    // pause/resume between two worker polls, even if the phase already changed.
+    // A pause or route change closes the current connection. The generation also
+    // detects rapid changes between two worker polls, even back to the same route.
     pub(super) fn transfer<T>(
         &self,
         mut run: impl FnMut(&Attempt<'_>) -> io::Result<T>,
@@ -210,12 +244,16 @@ impl Download {
             if s.epoch != attempt.epoch {
                 continue;
             }
-            if s.route == Route::World
+            // Keep the partial file and its lock until the user resumes or cancels.
+            // No network error may silently change a selected route.
+            if s.received > 0
                 && result
                     .as_ref()
                     .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionAborted)
             {
-                s.reset(Route::Direct);
+                s.phase = Phase::Paused;
+                s.interrupted = true;
+                self.wake.notify_all();
                 continue;
             }
             return result;
@@ -231,7 +269,7 @@ mod tests {
     #[test]
     fn pause_survives_fast_resume_and_cancel_wakes_waiter() {
         let d = Download::new();
-        d.begin(200, false);
+        d.begin(200);
         let mut calls = 0;
         d.transfer(|a| {
             calls += 1;
@@ -264,7 +302,7 @@ mod tests {
     #[test]
     fn rate_decays_and_verification_cannot_be_cancelled() {
         let d = Download::new();
-        d.begin(1024, false);
+        d.begin(1024);
         let now = Instant::now();
         {
             let mut s = d.status.lock().unwrap();
@@ -276,28 +314,152 @@ mod tests {
         }
         d.verifying().unwrap();
         assert!(!d.control(CancelDownload));
+        assert!(!d.control(SwitchToDirect));
+    }
+
+    fn snapshot(d: &Download) -> serde_json::Value {
+        let mut task = serde_json::json!({});
+        d.describe(&mut task);
+        task
     }
 
     #[test]
-    fn only_transport_failure_uses_direct_fallback() {
+    fn neither_route_falls_back_on_a_failed_connection() {
+        assert_eq!(Route::default(), Route::World);
+        for route in [Route::World, Route::Direct] {
+            let d = Download::with_route(route);
+            let mut attempts = 0;
+            let error = d
+                .transfer::<()>(|a| {
+                    attempts += 1;
+                    assert_eq!(attempts, 1);
+                    assert_eq!(a.route, route);
+                    Err(io::ErrorKind::ConnectionAborted.into())
+                })
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+            assert_eq!(snapshot(&d)["transfer"]["route"], serde_json::json!(route));
+        }
+    }
+
+    #[test]
+    fn manual_switch_reconnects_and_resume_keeps_the_selected_route() {
         let d = Download::new();
-        let mut calls = vec![];
+        d.begin(64);
+        let mut attempts = 0;
         d.transfer(|a| {
-            calls.push(a.route);
-            if a.route == Route::World {
-                return Err(io::ErrorKind::ConnectionAborted.into());
+            attempts += 1;
+            match attempts {
+                1 => {
+                    assert_eq!(a.route, Route::World);
+                    assert!(!d.control(SwitchToWorld));
+                    a.record(32);
+                    assert!(d.control(SwitchToDirect));
+                    let task = snapshot(&d);
+                    assert_eq!(task["downloadedBytes"], 32);
+                    assert_eq!(task["transfer"]["route"], "direct");
+                    assert_eq!(task["transfer"]["phase"], "connecting");
+                    assert!(d.status.lock().unwrap().samples.is_empty());
+                }
+                2 => {
+                    assert_eq!(a.route, Route::Direct);
+                    assert!(d.control(PauseDownload));
+                    assert!(d.control(ResumeDownload));
+                }
+                3 => {
+                    assert_eq!(a.route, Route::Direct);
+                    assert!(d.control(SwitchToWorld));
+                }
+                4 => {
+                    assert_eq!(a.route, Route::World);
+                    return Ok(());
+                }
+                _ => panic!("unexpected retry"),
             }
-            Ok(())
+            assert!(a.interrupted());
+            Err(io::ErrorKind::ConnectionAborted.into())
         })
         .unwrap();
-        assert_eq!(calls, [Route::World, Route::Direct]);
+        assert_eq!(attempts, 4);
+    }
+
+    #[test]
+    fn interrupted_body_waits_for_explicit_resume_even_after_switching() {
+        for switch in [false, true] {
+            let d = Download::with_route(Route::Direct);
+            d.begin(64);
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| {
+                    let mut attempts = 0;
+                    d.transfer(|a| {
+                        attempts += 1;
+                        if attempts == 1 {
+                            assert_eq!(a.route, Route::Direct);
+                            a.record(24);
+                            return Err(io::ErrorKind::ConnectionAborted.into());
+                        }
+                        assert_eq!(attempts, 2);
+                        Ok(a.route)
+                    })
+                });
+                let (state, _) = d
+                    .wake
+                    .wait_timeout_while(d.status.lock().unwrap(), Duration::from_secs(3), |s| {
+                        !s.interrupted
+                    })
+                    .unwrap();
+                drop(state);
+                let interrupted = snapshot(&d);
+                let switched = switch && d.control(SwitchToWorld);
+                let before_resume = snapshot(&d);
+                let resumed = d.control(ResumeDownload);
+                if !resumed {
+                    d.control(CancelDownload);
+                }
+                let route = worker.join().unwrap().unwrap();
+                assert_eq!(interrupted["downloadedBytes"], 24);
+                assert_eq!(interrupted["transfer"]["phase"], "paused");
+                assert_eq!(interrupted["transfer"]["route"], "direct");
+                assert_eq!(interrupted["transfer"]["interrupted"], true);
+                assert_eq!(switched, switch);
+                assert_eq!(before_resume["transfer"]["phase"], "paused");
+                assert_eq!(
+                    before_resume["transfer"].get("interrupted").is_none(),
+                    switch
+                );
+                assert!(resumed);
+                assert_eq!(route, if switch { Route::World } else { Route::Direct });
+                assert!(snapshot(&d)["transfer"].get("interrupted").is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn storage_and_invalid_data_errors_do_not_pause_or_retry() {
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::InvalidData] {
+            let d = Download::new();
+            let error = d
+                .transfer::<()>(|a| {
+                    a.record(32);
+                    Err(kind.into())
+                })
+                .unwrap_err();
+            assert_eq!(error.kind(), kind);
+        }
+    }
+
+    #[test]
+    fn fixed_channel_stays_direct_and_cancelling_rejects_switches() {
         let d = Download::new();
-        let err = d
-            .transfer::<()>(|a| {
-                assert_eq!(a.route, Route::World);
-                Err(io::ErrorKind::InvalidData.into())
-            })
-            .unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        d.use_fixed_channel();
+        assert!(d.control(PauseDownload));
+        assert!(!d.control(SwitchToWorld));
+        assert!(d.control(ResumeDownload));
+        assert!(!d.control(SwitchToWorld));
+        assert_eq!(snapshot(&d)["transfer"]["route"], "direct");
+
+        let d = Download::new();
+        assert!(d.control(CancelDownload));
+        assert!(!d.control(SwitchToDirect));
     }
 }

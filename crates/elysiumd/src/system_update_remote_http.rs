@@ -1,5 +1,16 @@
 use super::*;
+use crate::system_update_install::DownloadRoute;
+
 pub(super) const PATH: &str = "/api/v1/system/update/release";
+
+fn release_route(query: Option<&str>) -> Option<DownloadRoute> {
+    match query {
+        None | Some("route=world") => Some(DownloadRoute::World),
+        Some("route=direct") => Some(DownloadRoute::Direct),
+        _ => None,
+    }
+}
+
 pub(super) fn route(
     request: &Request,
     source: RuntimeSource,
@@ -11,19 +22,7 @@ pub(super) fn route(
             "authentication_required",
         ));
     }
-    if let Err(response) = authentication.authorize(
-        AuthRequest {
-            method: &request.method,
-            path: &request.path,
-            content_type: request.content_type.as_deref(),
-            host: request.host.as_deref(),
-            origin: request.origin.as_deref(),
-            cookie: request.cookie.as_deref(),
-            csrf_token: request.csrf_token.as_deref(),
-            body: &request.body,
-        },
-        Capability::SystemRead,
-    ) {
+    if let Err(response) = authentication.authorize(request.auth_at(PATH), Capability::SystemRead) {
         return auth_response(response);
     }
     if request.method != "GET" {
@@ -41,5 +40,36 @@ pub(super) fn route(
             "unexpected_request_body",
         ));
     }
-    json_response(200, "OK", crate::system_update_install::release_snapshot())
+    let Some(route) = release_route(request.path.split_once('?').map(|(_, query)| query)) else {
+        return auth_response(crate::package_submission::refuse(
+            400,
+            "invalid_update_route",
+        ));
+    };
+    json_response(
+        200,
+        "OK",
+        crate::system_update_install::release_snapshot(route),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_check_defaults_to_world_and_requires_an_explicit_direct_route() {
+        assert_eq!(release_route(None), Some(DownloadRoute::World));
+        assert_eq!(
+            release_route(Some("route=world")),
+            Some(DownloadRoute::World)
+        );
+        assert_eq!(
+            release_route(Some("route=direct")),
+            Some(DownloadRoute::Direct)
+        );
+        for invalid in ["", "route=auto", "route=direct&route=world", "proxy=direct"] {
+            assert_eq!(release_route(Some(invalid)), None);
+        }
+    }
 }

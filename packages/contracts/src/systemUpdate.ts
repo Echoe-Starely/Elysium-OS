@@ -40,6 +40,7 @@ export interface StagedSystemUpdate {
   bytes: number;
 }
 export type SystemUpdateAction = "download" | "install" | "prepare" | "schedule" | "cancel" | "restart";
+export type SystemDownloadRoute = "world" | "direct";
 export interface RemoteSystemRelease {
   version: string;
   releaseCounter: string;
@@ -60,14 +61,15 @@ export interface SystemUpdateTask {
   totalBytes?: number;
   transfer?: {
     phase: "connecting" | "downloading" | "paused" | "cancelling" | "verifying";
-    route: "world" | "direct";
+    route: SystemDownloadRoute;
+    interrupted?: true;
     bytesPerSecond: number | null;
     etaSeconds: number | null;
   };
   state: "accepted" | "running" | "succeeded" | "failed" | "cancelled";
   error: "submission_not_delivered" | "system_update_action_refused" | "update_storage_full"
     | "system_update_task_busy" | "update_storage_unavailable" | "staged_update_changed" | "network_update_pending"
-    | "invalid_update_bundle" | "application_state_invalid" | "update_upload_interrupted" | null;
+    | "invalid_update_bundle" | "application_state_invalid" | "update_upload_interrupted" | "update_transfer_failed" | null;
 }
 export interface AvailableSystemUpdate extends StagedSystemUpdate {
   canPrepare: boolean;
@@ -106,8 +108,13 @@ export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
   if (!record(value)) return false;
   if ("transfer" in value) {
     const transfer = value.transfer;
-    if (value.action !== "download" || value.state !== "running" || !record(transfer)
-      || !keys(transfer, ["phase", "route", "bytesPerSecond", "etaSeconds"])
+    if (value.action !== "download" || value.state !== "running" || !record(transfer)) return false;
+    const fields = ["phase", "route", "bytesPerSecond", "etaSeconds"];
+    if ("interrupted" in transfer) {
+      if (transfer.phase !== "paused" || transfer.interrupted !== true) return false;
+      fields.push("interrupted");
+    }
+    if (!keys(transfer, fields)
       || !["connecting", "downloading", "paused", "cancelling", "verifying"].includes(transfer.phase as string)
       || (transfer.route !== "world" && transfer.route !== "direct")) return false;
     const { bytesPerSecond, etaSeconds } = transfer;
@@ -130,6 +137,7 @@ export function isSystemUpdateTask(value: unknown): value is SystemUpdateTask {
       || !Number.isSafeInteger(value.downloadedBytes) || !Number.isSafeInteger(value.totalBytes)
       || value.totalBytes <= 0 || value.downloadedBytes < 0 || value.downloadedBytes > value.totalBytes) return false;
   }
+  if (value.error === "update_transfer_failed") return value.action === "download" && value.state === "failed";
   return value.state === "failed"
     ? typeof value.error === "string" && ["submission_not_delivered", "system_update_action_refused",
       "system_update_task_busy", "update_storage_unavailable", "staged_update_changed", "network_update_pending",

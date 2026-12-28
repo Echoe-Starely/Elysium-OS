@@ -415,7 +415,7 @@ pub(super) fn stream_command(
     progress: bool,
     via_world: bool,
 ) -> Command {
-    // App downloads use World. OS maintenance can also retry directly.
+    // App downloads use World. OS updates use the selected route.
     let mut command = Command::new("/usr/bin/curl");
     command.args([
         "--disable",

@@ -149,7 +149,7 @@ pub use access_policy::apply_access_policy;
 mod remote;
 #[path = "system_download.rs"]
 mod download;
-pub(crate) use download::{Control as DownloadControl, Download};
+pub(crate) use download::{Control as DownloadControl, Download, Route as DownloadRoute};
 #[path = "system_github.rs"]
 mod system_github;
 pub(crate) use remote::{download_release, release_snapshot};

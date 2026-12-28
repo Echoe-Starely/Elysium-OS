@@ -3,7 +3,7 @@ use super::*;
 use crate::auth::{
     AuthRequest, AuthenticationService, Capability, SecureRandom, SystemSecureRandom,
 };
-use crate::system_update_install::{Download, DownloadControl};
+use crate::system_update_install::{Download, DownloadControl, DownloadRoute};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -36,6 +36,22 @@ enum Action {
 struct Intent {
     action: Action,
     manifest_sha256: String,
+    #[serde(default, deserialize_with = "explicit_route")]
+    route: Option<DownloadRoute>,
+}
+
+// Only an omitted field is a legacy request. Reject null and unknown routes.
+fn explicit_route<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<DownloadRoute>, D::Error> {
+    DownloadRoute::deserialize(d).map(Some)
+}
+
+struct ParsedIntent {
+    action: Action,
+    manifest_sha256: String,
+    recovery_point_id: Option<String>,
+    route: Option<DownloadRoute>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -170,8 +186,7 @@ pub(super) fn route(
             None,
         );
     }
-    let Some((action, manifest_sha256, recovery_point_id)) = parse_intent(&request.body, restore)
-    else {
+    let Some(intent) = parse_intent(&request.body, restore) else {
         return fail(400, "invalid_system_update_action");
     };
     let Ok(mut latest) = LATEST.lock() else {
@@ -189,10 +204,12 @@ pub(super) fn route(
     }
     let task = Task {
         id: crate::system_update_bundle::hex_sha256(&nonce),
-        action,
-        manifest_sha256,
-        recovery_point_id,
-        download: matches!(action, Action::Download).then(|| Arc::new(Download::new())),
+        action: intent.action,
+        manifest_sha256: intent.manifest_sha256,
+        recovery_point_id: intent.recovery_point_id,
+        download: intent
+            .route
+            .map(|route| Arc::new(Download::with_route(route))),
         state: State::Accepted,
         error: None,
     };
@@ -214,7 +231,7 @@ pub(super) fn route(
                 if let Ok(Err(error)) = result {
                     eprintln!("system update action refused: {error}");
                     if worker.recovery_point_id.is_none() {
-                        code = failure_code(&error);
+                        code = failure_code(worker.action, &error);
                     }
                 }
                 set_state(&worker.id, State::Failed, Some(code));
@@ -231,23 +248,35 @@ pub(super) fn route(
     )
 }
 
-fn parse_intent(bytes: &[u8], restore: bool) -> Option<(Action, String, Option<String>)> {
-    let (action, hash, point) = if restore {
+fn parse_intent(bytes: &[u8], restore: bool) -> Option<ParsedIntent> {
+    let parsed = if restore {
         let intent: RestoreIntent = serde_json::from_slice(bytes).ok()?;
         if matches!(intent.action, Action::Download | Action::Install)
             || !crate::system_update_install::is_recovery_point_id(&intent.recovery_point_id)
         {
             return None;
         }
-        (
-            intent.action,
-            intent.manifest_sha256,
-            Some(intent.recovery_point_id),
-        )
+        ParsedIntent {
+            action: intent.action,
+            manifest_sha256: intent.manifest_sha256,
+            recovery_point_id: Some(intent.recovery_point_id),
+            route: None,
+        }
     } else {
         let intent: Intent = serde_json::from_slice(bytes).ok()?;
-        (intent.action, intent.manifest_sha256, None)
+        let route = match intent.action {
+            Action::Download => Some(intent.route.unwrap_or_default()),
+            _ if intent.route.is_some() => return None,
+            _ => None,
+        };
+        ParsedIntent {
+            action: intent.action,
+            manifest_sha256: intent.manifest_sha256,
+            recovery_point_id: None,
+            route,
+        }
     };
+    let hash = &parsed.manifest_sha256;
     if hash.len() != 64
         || !hash
             .bytes()
@@ -255,7 +284,7 @@ fn parse_intent(bytes: &[u8], restore: bool) -> Option<(Action, String, Option<S
     {
         return None;
     }
-    Some((action, hash, point))
+    Some(parsed)
 }
 
 fn auth_request(request: &Request) -> AuthRequest<'_> {
@@ -299,7 +328,10 @@ fn set_state(id: &str, state: State, error: Option<&'static str>) {
     }
 }
 
-fn failure_code(error: &io::Error) -> &'static str {
+fn failure_code(action: Action, error: &io::Error) -> &'static str {
+    if matches!(action, Action::Download) && error.kind() == io::ErrorKind::ConnectionAborted {
+        return "update_transfer_failed";
+    }
     if let Some(crate::system_update_bundle::Error::Refused(_)) =
         error.get_ref().and_then(|inner| inner.downcast_ref())
     {
@@ -383,6 +415,35 @@ fn install_and_restart(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_routes_only_apply_to_system_downloads() {
+        let mut body = json!({"action":"download","manifestSha256":"a".repeat(64)});
+        let parse =
+            |body: &serde_json::Value| parse_intent(&serde_json::to_vec(body).unwrap(), false);
+        assert_eq!(parse(&body).unwrap().route, Some(DownloadRoute::World));
+        body["route"] = json!("direct");
+        assert_eq!(parse(&body).unwrap().route, Some(DownloadRoute::Direct));
+        body["route"] = json!("world");
+        assert_eq!(parse(&body).unwrap().route, Some(DownloadRoute::World));
+        for invalid in [json!("auto"), json!(null), json!(""), json!(false)] {
+            body["route"] = invalid;
+            assert!(parse(&body).is_none());
+        }
+        body["route"] = json!("direct");
+        for action in ["prepare", "install", "restart", "cancel", "schedule"] {
+            body["action"] = json!(action);
+            assert!(parse(&body).is_none());
+        }
+        assert_eq!(
+            failure_code(Action::Download, &io::ErrorKind::ConnectionAborted.into()),
+            "update_transfer_failed"
+        );
+        assert_eq!(
+            failure_code(Action::Install, &io::ErrorKind::ConnectionAborted.into()),
+            "system_update_action_refused"
+        );
+    }
     #[test]
     fn reports_install_failures_without_exposing_internal_details() {
         use crate::system_update_bundle::Error;
@@ -390,13 +451,22 @@ mod tests {
             ("staged update storage is busy", "system_update_task_busy"),
             ("staged update is unreadable", "update_storage_unavailable"),
             ("no verified update is staged", "staged_update_changed"),
-            ("finish the pending network transaction first", "network_update_pending"),
+            (
+                "finish the pending network transaction first",
+                "network_update_pending",
+            ),
             ("unexpected private detail", "system_update_action_refused"),
         ] {
-            assert_eq!(failure_code(&io::Error::other(reason)), code);
+            assert_eq!(
+                failure_code(Action::Install, &io::Error::other(reason)),
+                code
+            );
         }
         assert_eq!(
-            failure_code(&io::Error::other(Error::Refused("payload checksum"))),
+            failure_code(
+                Action::Install,
+                &io::Error::other(Error::Refused("payload checksum"))
+            ),
             "invalid_update_bundle"
         );
     }
@@ -424,6 +494,22 @@ mod tests {
             manifest_sha256: "e".repeat(64),
             ..intent()
         }));
+        let switch = || DownloadIntent {
+            action: DownloadControl::SwitchToDirect,
+            ..intent()
+        };
+        assert!(!task.control(DownloadIntent {
+            task_id: "d".repeat(64),
+            ..switch()
+        }));
+        assert_eq!(task.snapshot()["transfer"]["route"], "world");
+        assert!(task.control(switch()));
+        assert_eq!(task.snapshot()["transfer"]["route"], "direct");
+        assert!(task.control(DownloadIntent {
+            action: DownloadControl::SwitchToWorld,
+            ..intent()
+        }));
+        assert_eq!(task.snapshot()["transfer"]["route"], "world");
         assert!(
             !Task {
                 action: Action::Install,
@@ -487,9 +573,10 @@ mod tests {
             let restore = json!({"action":action,"manifestSha256":digest,"recoveryPointId":point});
             let bytes = serde_json::to_vec(&restore).unwrap();
             assert!(parse_intent(&bytes, false).is_none());
-            let (_, hash, id) = parse_intent(&bytes, true).unwrap();
-            assert_eq!(hash, digest);
-            assert_eq!(id.as_deref(), Some(point));
+            let parsed = parse_intent(&bytes, true).unwrap();
+            assert_eq!(parsed.manifest_sha256, digest);
+            assert_eq!(parsed.recovery_point_id.as_deref(), Some(point));
+            assert!(parsed.route.is_none());
         }
         for restore in [
             json!({"action":"download","manifestSha256":digest,"recoveryPointId":point}),

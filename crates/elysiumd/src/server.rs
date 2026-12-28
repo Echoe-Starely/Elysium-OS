@@ -414,7 +414,7 @@ fn handle_connection(
         }
     }
     #[cfg(target_os = "linux")]
-    if request.path == update_remote::PATH {
+    if request.path.split('?').next() == Some(update_remote::PATH) {
         return respond(
             &mut stream,
             update_remote::route(&request, source, authentication),

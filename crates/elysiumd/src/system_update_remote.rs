@@ -126,6 +126,7 @@ fn offered(download: &Download) -> io::Result<(Source, InstalledPolicy, bundle::
         let (header, listing) = system_github::discover(download)?;
         (header, None, Some(listing))
     } else {
+        download.use_fixed_channel();
         let channel: Channel = json_file(Path::new(CHANNEL))?;
         if channel.schema_version != 1 || !valid_base(&channel.base_url, channel.allow_http_development && policy.development) {
             return Err(refused("installed update channel is invalid"));
@@ -152,8 +153,8 @@ fn offered(download: &Download) -> io::Result<(Source, InstalledPolicy, bundle::
     Ok((source, policy, release))
 }
 
-pub(crate) fn release_snapshot() -> serde_json::Value {
-    match offered(&Download::new()) {
+pub(crate) fn release_snapshot(route: DownloadRoute) -> serde_json::Value {
+    match offered(&Download::with_route(route)) {
         Ok((_, policy, release)) if release.manifest.release_counter > policy.release_counter => {
             serde_json::json!({"schemaVersion":1,"state":"available","release":{
                 "version":release.manifest.version,"releaseCounter":release.manifest.release_counter.to_string(),
@@ -177,17 +178,25 @@ pub(crate) fn download_release(selected_manifest: &str, download: &Download) -> 
         return Err(refused("remote release differs from the selected update"));
     }
     let target = format!("{}/system-update/.incoming.elyupd", data::DATA_ROOT);
-    download.begin(release.bundle_bytes, matches!(&channel, Source::Channel(_)));
+    download.begin(release.bundle_bytes);
+    let mut transport_error = None;
     spool::stage_selected(
         release.bundle_bytes,
         Some(selected_manifest),
         |output| {
             match channel {
-                Source::GitHub(id) => system_github::download(id, output, release.bundle_bytes, download)
-                    .map_err(|e| match e.raw_os_error() {
-                        Some(libc::ENOSPC) => UploadError::InsufficientSpace,
-                        _ => UploadError::Interrupted,
-                    })?,
+                Source::GitHub(id) => {
+                    system_github::download(id, output, release.bundle_bytes, download)
+                        .map_err(|error| {
+                            if error.raw_os_error() == Some(libc::ENOSPC) {
+                                return UploadError::InsufficientSpace;
+                            }
+                            if error.kind() == io::ErrorKind::ConnectionAborted {
+                                transport_error = Some(error);
+                            }
+                            UploadError::Interrupted
+                        })?;
+                }
                 Source::Channel(channel) => {
                     let url = format!("{}/{}.elyupd", channel.base_url, release.manifest_sha256);
                     fetch(&url,&target,Some(release.bundle_bytes)).map_err(|_| UploadError::Interrupted)?;
@@ -197,7 +206,10 @@ pub(crate) fn download_release(selected_manifest: &str, download: &Download) -> 
         },
         || Ok(()),
     )
-    .map_err(|e| io::Error::other(format!("remote update staging refused: {e:?}")))?;
+    .map_err(|e| match (e, transport_error) {
+        (UploadError::Interrupted, Some(error)) => error,
+        (error, _) => io::Error::other(format!("remote update staging refused: {error:?}")),
+    })?;
     Ok(())
 }
 

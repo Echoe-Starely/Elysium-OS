@@ -6,6 +6,7 @@ import {
   isSystemUpdateTask,
   isSystemReleaseSnapshot,
   type AuthSession,
+  type SystemDownloadRoute,
   type SystemReleaseSnapshot,
   type AvailableSystemUpdate,
   type SystemUpdateAction,
@@ -37,6 +38,7 @@ function updateBlocker(code: string | null) {
     case "update_storage_unavailable": return t('暂时无法读取更新包。请检查数据分区是否可用，再刷新状态。', 'Cannot read the package. Check the data partition and refresh the status.');
     case "staged_update_changed": return t('待安装的更新包已变更或被移除。请刷新状态并核对版本。', 'The staged package changed or was removed. Refresh the status and check the version.');
     case "network_update_pending": return t('网络配置尚未确认。请先在「网络」完成或撤销更改。', 'Confirm or undo the pending changes in Network first.');
+    case "update_transfer_failed": return t('当前线路下载失败，请重试或手动切换线路。', 'Download failed on this route. Retry or choose another route.');
   }
 }
 
@@ -89,7 +91,7 @@ export function systemUpdateErrorMessage(error: unknown): string {
   return t('镜像传输或响应读取失败，请检查局域网连接。', 'Image transfer failed. Check your LAN connection.');
 }
 
-export type DownloadControl = "pauseDownload" | "resumeDownload" | "cancelDownload";
+export type DownloadControl = "pauseDownload" | "resumeDownload" | "cancelDownload" | "switchToWorld" | "switchToDirect";
 
 export function downloadEta(seconds: number | null): string {
   if (seconds === null) return "—";
@@ -103,13 +105,13 @@ export function downloadEta(seconds: number | null): string {
 type UpdateFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 export interface SystemUpdateGateway {
   readStatus(): Promise<SystemUpdateSnapshot>;
-  readRelease(): Promise<SystemReleaseSnapshot>;
+  readRelease(route?: SystemDownloadRoute): Promise<SystemReleaseSnapshot>;
   upload(file: Blob, csrfToken: string, signal?: AbortSignal): Promise<StagedSystemUpdate>;
   discardUpload(csrfToken: string): Promise<void>;
   readStagedUpload(): Promise<AvailableSystemUpdate | null>;
   readTask(): Promise<SystemUpdateTask | null>;
   controlDownload(action: DownloadControl, task: SystemUpdateTask, csrfToken: string): Promise<SystemUpdateTask>;
-  submitAction(action: SystemUpdateAction, manifestSha256: string, csrfToken: string): Promise<SystemUpdateTask>;
+  submitAction(action: SystemUpdateAction, manifestSha256: string, csrfToken: string, route?: SystemDownloadRoute): Promise<SystemUpdateTask>;
 }
 export class HttpSystemUpdateGateway implements SystemUpdateGateway {
   constructor(
@@ -119,8 +121,8 @@ export class HttpSystemUpdateGateway implements SystemUpdateGateway {
     private readonly taskEndpoint = "/api/v1/system/update/task",
     private readonly releaseEndpoint = "/api/v1/system/update/release",
   ) {}
-  async readRelease(): Promise<SystemReleaseSnapshot> {
-    const payload = await this.readCollection(this.releaseEndpoint);
+  async readRelease(route: SystemDownloadRoute = "world"): Promise<SystemReleaseSnapshot> {
+    const payload = await this.readCollection(`${this.releaseEndpoint}?route=${route}`, 45_000);
     if (!isSystemReleaseSnapshot(payload)) throw new Error(t('系统版本信息格式不兼容', 'Invalid system version information'));
     return payload;
   }
@@ -192,18 +194,20 @@ export class HttpSystemUpdateGateway implements SystemUpdateGateway {
     const payload = await this.readJson(response);
     if (response.status !== 200 || !this.isEnvelope(payload) || !isSystemUpdateTask(payload.task)
       || payload.task.id !== task.id || payload.task.manifestSha256 !== task.manifestSha256
-      || payload.task.action !== "download" || payload.task.state !== "running" || !payload.task.transfer) {
+      || payload.task.action !== "download" || payload.task.state !== "running" || !payload.task.transfer
+      || (action === "switchToWorld" && payload.task.transfer.route !== "world")
+      || (action === "switchToDirect" && payload.task.transfer.route !== "direct")) {
       throw new Error(t('无法确认下载状态，请刷新后重试。', 'Could not confirm download status. Refresh and try again.'));
     }
     return payload.task;
   }
-  async submitAction(action: SystemUpdateAction, manifestSha256: string, csrfToken: string): Promise<SystemUpdateTask> {
+  async submitAction(action: SystemUpdateAction, manifestSha256: string, csrfToken: string, route: SystemDownloadRoute = "world"): Promise<SystemUpdateTask> {
     const response = await this.fetcher(this.taskEndpoint, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Elysium-CSRF": csrfToken },
       credentials: "same-origin",
       signal: AbortSignal.timeout(3_500),
-      body: JSON.stringify({ action, manifestSha256 }),
+      body: JSON.stringify({ action, manifestSha256, route: action === "download" ? route : undefined }),
     });
     const payload = await this.readJson(response);
     if (response.status !== 202 || !this.isEnvelope(payload) || !isSystemUpdateTask(payload.task)
@@ -213,11 +217,11 @@ export class HttpSystemUpdateGateway implements SystemUpdateGateway {
     }
     return payload.task;
   }
-  private async readCollection(endpoint: string): Promise<Record<string, unknown>> {
+  private async readCollection(endpoint: string, timeout = 3_500): Promise<Record<string, unknown>> {
     const response = await this.fetcher(endpoint, {
       method: "GET", headers: { Accept: "application/json" },
       cache: "no-store",
-      credentials: "same-origin", signal: AbortSignal.timeout(endpoint === this.releaseEndpoint ? 45_000 : 3_500),
+      credentials: "same-origin", signal: AbortSignal.timeout(timeout),
     });
     const payload = await this.readJson(response);
     if (!this.isEnvelope(payload)) throw new Error(t('系统更新响应格式不兼容', 'Invalid update response'));
