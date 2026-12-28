@@ -77,7 +77,7 @@
 
 首次启动自动安装随系统提供的签名 World 和 Chat。系统升级只在来源及权限匹配、内置版本和发布计数都更高时更新应用，保留同版或更高版本、用户数据、配置与启停选择。也可以在「生态」中单独更新应用。
 
-r1295 内置 [Chat 1.0.4](https://github.com/Echoe-Starely/Elysium-Chat/releases/tag/v1.0.4) 和 [World 1.1.9](https://github.com/Echoe-Starely/Elysium-World/releases/tag/v1.1.9)。Chat 的消息处理、模型调用和哔哩哔哩任务，以及 World 的预设解析、配置生成和路由核心，都能在「生态」中随应用更新。系统负责开机启动、权限隔离、凭据保护、存储和网络接管。新增系统权限或底层能力时仍需对应的系统支持。
+r1296 内置 [Chat 1.0.9](https://github.com/Echoe-Starely/Elysium-Chat/releases/tag/v1.0.9) 和 [World 1.1.11](https://github.com/Echoe-Starely/Elysium-World/releases/tag/v1.1.11)。Chat 的消息处理、模型调用和哔哩哔哩任务，以及 World 的预设解析、配置生成和路由核心，都能在「生态」中随应用更新。系统负责开机启动、权限隔离、凭据保护、存储和网络接管。新增系统权限或底层能力时仍需对应的系统支持。
 
 从 r1291 起，「生态」和应用切换栏会显示应用随包提供的标志，随浅色、深色主题切换。以后应用更换标志时，单独更新应用即可。没有提供标志的旧应用仍可使用，系统为它们显示通用图标。
 
