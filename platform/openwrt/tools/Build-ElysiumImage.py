@@ -84,6 +84,8 @@ def stage_world(artifacts, overlay):
 
 
 def main():
+    from elysium_console_assets import install_console
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--builder", required=True, type=Path)
@@ -129,7 +131,7 @@ def main():
     overlay.parent.mkdir(exist_ok=True)
     shutil.copytree(project / "platform/openwrt/image/files", overlay)
     web = overlay / "usr/share/elysium/console"
-    shutil.copytree(console, web)
+    install_console(console, web)
     if web.stat().st_uid != os.getuid() or web.stat().st_mode & 0o022:
         raise ValueError("console directory must be root-owned and not group/other writable")
     for path in web.rglob("*"):
@@ -233,6 +235,7 @@ def main():
                "imageBuilderMakefileSha256": digest(builder_makefile), "packageVersionReset": True,
                "imagePackageSha256": digest(local_apk), "localPublicKeySha256": digest(public),
                "packageManifestSha256": digest(output / "packages.manifest"),
+               "consoleFormat": "vite-split-v1",
                "consoleAssets": {str(p.relative_to(web)): digest(p) for p in web.rglob("*") if p.is_file()},
                "overlaySha256": {str(p.relative_to(overlay)): digest(p) for p in overlay.rglob("*") if p.is_file()}}
     if world:

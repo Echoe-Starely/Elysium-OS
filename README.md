@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/console/public/assets/elysium-logo-translucent.svg" width="158" alt="">
+  <img src="apps/console/src/assets/elysium-logo-translucent.svg" width="158" alt="">
 </p>
 
 <h1 align="center">Elysium OS</h1>
@@ -112,6 +112,8 @@ cargo test --locked --manifest-path crates/world-core/Cargo.toml
 制作签名升级包还需要 OpenWrt 构建环境、对应的发行输入和授权签名环境。
 
 单系统发布工具 [Build-ElysiumSingleRelease.py](platform/openwrt/tools/Build-ElysiumSingleRelease.py) 使用上一个签名更新、校验过的工厂镜像、静态管理服务、已构建的控制台和两个独立签名应用生成发布文件。构建者须使用自己的签名环境和可信公钥。
+
+构建镜像时保留完整的 apps/console/dist，包括 console-manifest.json。镜像和单系统发布工具共用[控制台资源安装器](platform/openwrt/tools/elysium_console_assets.py)，它检查入口、样式、按需加载的页面和图片，并在离线系统目录中生成 gzip 副本。浏览器可复用带内容哈希的文件。HTML、管理接口和独立应用的固定入口不使用长期缓存。若升级前打开的标签页提示加载失败，请先保存编辑内容，再刷新页面。
 
 ### 为应用提供图标
 

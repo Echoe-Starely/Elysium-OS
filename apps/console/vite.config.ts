@@ -48,6 +48,20 @@ function capturedSnapshotPlugin(): Plugin | false {
 
 export default defineConfig({
   base: "./",
+  build: {
+    // Ship one stylesheet so the first visit to a secondary page cannot
+    // briefly render without its styles. Only the page code loads on demand.
+    cssCodeSplit: false,
+    manifest: "console-manifest.json",
+    rolldownOptions: {
+      output: {
+        chunkFileNames: "assets/console-pages-[hash:8].js",
+        assetFileNames: asset => asset.names.some(name => name.endsWith(".css"))
+          ? "assets/index-[hash:8].css"
+          : "assets/[name]-[hash:8][extname]",
+      },
+    },
+  },
   plugins: [
     capturedSnapshotPlugin(),
     vue({

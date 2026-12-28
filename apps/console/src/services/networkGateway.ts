@@ -501,7 +501,7 @@ export function createNetworkGateway(
   allowDevelopmentFallback = import.meta.env.DEV,
 ): NetworkGateway {
   const remote = new HttpNetworkGateway(fetcher);
-  return allowDevelopmentFallback
+  return import.meta.env.DEV && allowDevelopmentFallback
     ? new DevelopmentFallbackNetworkGateway(remote)
     : remote;
 }

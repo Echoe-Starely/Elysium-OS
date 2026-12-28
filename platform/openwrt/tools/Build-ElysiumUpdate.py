@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 from elysium_root_growth import prepare_root_for_online_growth
+from elysium_console_assets import verify_image_console
 
 DOMAIN = b"Elysium OS system update v1\0"
 MAGIC = b"ELYUPD1\0"
@@ -111,6 +112,19 @@ def main():
             raise ValueError("console index must be root-owned")
         if not re.search(r"Mode: *0?644", index_stat):
             raise ValueError("console index mode is unsafe")
+
+        def read_asset(name):
+            # Keep debugfs diagnostics out of the bytes used to check the digest.
+            return subprocess.check_output(
+                ["debugfs", "-R", f"cat /usr/share/elysium/console/{name}", rootfs],
+                stderr=subprocess.PIPE,
+            )
+
+        # Legacy images predate split resources and have no consoleFormat.
+        if "consoleFormat" in info:
+            if info["consoleFormat"] != "vite-split-v1":
+                raise ValueError("unsupported console format")
+            verify_image_console(info["consoleAssets"], read_asset)
         manifest = {
             "schemaVersion": 1, "product": "Elysium OS", "architecture": "x86_64",
             "layout": "elysium-single-v1-development" if args.single_root else "elysium-ab-v1-development",

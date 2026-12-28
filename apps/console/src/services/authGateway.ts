@@ -249,7 +249,7 @@ export function createAuthGateway(
   allowDevelopmentFallback = import.meta.env.DEV,
 ): AuthGateway {
   const remote = new HttpAuthGateway(fetcher);
-  return allowDevelopmentFallback ? new DevelopmentFallbackAuthGateway(remote) : remote;
+  return import.meta.env.DEV && allowDevelopmentFallback ? new DevelopmentFallbackAuthGateway(remote) : remote;
 }
 
 export const authGateway = createAuthGateway();

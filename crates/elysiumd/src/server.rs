@@ -251,7 +251,7 @@ fn handle_connection(
         &mut stream,
         accepted,
     ));
-    let (mut request, length) = parse_headers(&mut reader)?;
+    let (mut request, length, encodings) = parse_headers(&mut reader)?;
     let activity = crate::system_observability::activity::identify(&request.method, &request.path);
     let respond = |stream: &mut TcpStream, response: Response| {
         if let Some(action) = &activity {
@@ -467,7 +467,7 @@ fn handle_connection(
         return Ok(());
     }
     let response = console
-        .and_then(|console| console.route(&request))
+        .and_then(|console| console.route(&request, encodings))
         .or_else(|| route_package_submission(&request, source, authentication, submission))
         .unwrap_or_else(|| {
             route_request_with_recovery(
@@ -514,7 +514,7 @@ impl Request {
 
 #[cfg(test)]
 fn parse_request(reader: &mut impl BufRead) -> io::Result<Request> {
-    let (mut request, length) = parse_headers(reader)?;
+    let (mut request, length, _) = parse_headers(reader)?;
     read_body(&mut request, length, reader)?;
     Ok(request)
 }
@@ -531,7 +531,9 @@ fn read_body(request: &mut Request, length: Option<u64>, reader: &mut impl Read)
     reader.read_exact(&mut request.body)
 }
 
-fn parse_headers(reader: &mut impl BufRead) -> io::Result<(Request, Option<u64>)> {
+fn parse_headers(
+    reader: &mut impl BufRead,
+) -> io::Result<(Request, Option<u64>, console_http::AcceptEncoding)> {
     let request_line = crate::http_transport::line(reader, MAX_REQUEST_LINE_BYTES)?;
 
     let mut parts = request_line.split_whitespace();
@@ -554,6 +556,7 @@ fn parse_headers(reader: &mut impl BufRead) -> io::Result<(Request, Option<u64>)
     let mut csrf_token = None;
     let mut range = None;
     let mut if_range = None;
+    let mut encodings = console_http::AcceptEncoding::default();
     loop {
         let line = crate::http_transport::line(reader, (MAX_HEADER_BYTES - header_bytes).max(2))?;
         if line == "\r\n" || line == "\n" {
@@ -603,6 +606,8 @@ fn parse_headers(reader: &mut impl BufRead) -> io::Result<(Request, Option<u64>)
             set_unique_header(&mut range, value, "range")?;
         } else if name.eq_ignore_ascii_case("if-range") {
             set_unique_header(&mut if_range, value, "if-range")?;
+        } else if name.eq_ignore_ascii_case("accept-encoding") {
+            encodings.add(value);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -627,6 +632,7 @@ fn parse_headers(reader: &mut impl BufRead) -> io::Result<(Request, Option<u64>)
             body: Vec::new(),
         },
         content_length,
+        encodings,
     ))
 }
 

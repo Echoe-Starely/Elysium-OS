@@ -6,9 +6,12 @@ import { handlePreviewRequest, isLocalPreviewHost, stopPreviewBackend } from "./
 const host = "0.0.0.0";
 const port = 4176;
 const root = resolve("dist");
+const manifest = JSON.parse(await readFile(resolve(root, "console-manifest.json"), "utf8"));
+const immutable = new Set(Object.values(manifest).map(entry => resolve(root, entry.file)));
 const contentTypes = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
+  [".jpg", "image/jpeg"],
   [".js", "text/javascript; charset=utf-8"],
   [".json", "application/json; charset=utf-8"],
   [".svg", "image/svg+xml"],
@@ -26,7 +29,7 @@ async function resolveAsset(pathname) {
     // SPA routes intentionally fall back to the application shell.
   }
 
-  return resolve(root, "index.html");
+  return normalized.startsWith("assets/") ? null : resolve(root, "index.html");
 }
 
 const server = createServer(async (request, response) => {
@@ -41,13 +44,13 @@ const server = createServer(async (request, response) => {
     if (await handlePreviewRequest(request, response, url)) return;
     const asset = await resolveAsset(url.pathname);
     if (!asset) {
-      response.writeHead(400).end("Bad request");
+      response.writeHead(404, { "Cache-Control": "no-store" }).end("Not found");
       return;
     }
 
     const body = await readFile(asset);
     response.writeHead(200, {
-      "Cache-Control": extname(asset) === ".html" ? "no-cache" : "public, max-age=31536000, immutable",
+      "Cache-Control": immutable.has(asset) ? "private, max-age=31536000, immutable" : "no-store",
       "Content-Type": contentTypes.get(extname(asset)) ?? "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
     });

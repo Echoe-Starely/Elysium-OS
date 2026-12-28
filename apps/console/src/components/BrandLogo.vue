@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const source = `${import.meta.env.BASE_URL}assets/elysium-logo-translucent.svg`;
+import source from "../assets/elysium-logo-translucent.svg";
 </script>
 
 <template>

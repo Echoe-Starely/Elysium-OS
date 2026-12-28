@@ -110,7 +110,7 @@ export function createSystemGateway(
   allowDevelopmentFallback = import.meta.env.DEV,
 ): SystemGateway {
   const remote = new HttpSystemGateway(fetcher);
-  return allowDevelopmentFallback
+  return import.meta.env.DEV && allowDevelopmentFallback
     ? new DevelopmentFallbackSystemGateway(remote)
     : remote;
 }

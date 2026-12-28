@@ -19,6 +19,7 @@ import tempfile
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from elysium_console_assets import install_console
 
 ROOT = Path(__file__).resolve().parents[3]
 DOMAIN = b'Elysium OS system update v1\0'
@@ -121,14 +122,7 @@ def install(root, a, key):
     console = root / 'usr/share/elysium/console'
     assets = console / 'assets'
     dist = ROOT / 'apps/console/dist'
-    shutil.copyfile(dist / 'index.html', console / 'index.html')
-    for ext in ('js', 'css'):
-        pattern = 'index-*.' + ext
-        for old in assets.glob(pattern):
-            old.unlink()
-        new, = (dist / 'assets').glob(pattern)
-        shutil.copyfile(new, assets / new.name)
-        (assets / new.name).chmod(0o644)
+    install_console(dist, console)
     info['bundledApps'] = {}
     for app in ('world', 'chat'):
         seed = assets / f'seed-{app}.elypkg'

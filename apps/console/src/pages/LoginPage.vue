@@ -7,6 +7,7 @@ import OsGlass from "../components/OsGlass.vue";
 import ThemeControl from "../components/ThemeControl.vue";
 import { consoleGlassPreferences, timing } from "../integrations/elysium-ui/appearance";
 import "../styles/login.css";
+import wallpaper from "../assets/login-nebula.jpg";
 
 const props = defineProps<{
   theme: "light" | "dark";
@@ -44,7 +45,6 @@ const title = computed(() => props.checking ? t('正在连接本机', 'Connectin
 const lock = "M5 9h10q2 0 2 2v6q0 2-2 2H5q-2 0-2-2v-6q0-2 2-2ZM6 9V6a4 4 0 1 1 8 0v3M10 13v2";
 const shield = "M10 1 17 4v6c0 4-3 7-7 9-4-2-7-5-7-9V4ZM6.5 10 9 12.5 13.5 8";
 const eye = "M1 10c4-7 14-7 18 0-4 7-14 7-18 0Zm12 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z";
-const wallpaper = `${import.meta.env.BASE_URL}assets/login-nebula.jpg`;
 </script>
 
 <template>

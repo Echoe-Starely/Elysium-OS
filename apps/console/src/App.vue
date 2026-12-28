@@ -14,10 +14,6 @@ import LoginPage from "./pages/LoginPage.vue";
 import PrimaryNavigation from "./components/PrimaryNavigation.vue";
 import HomePage from "./pages/HomePage.vue";
 import NetworkPage from "./pages/NetworkPage.vue";
-import EcosystemPage from "./pages/EcosystemPage.vue";
-import StoragePage from "./pages/StoragePage.vue";
-import StatusPage from "./pages/StatusPage.vue";
-import SystemPage from "./pages/SystemPage.vue";
 import { WorldPage, ChatPage } from "./services/appHost";
 import { authGateway, GatewayHttpError } from "./services/authGateway";
 import { loadLocale, observeDeviceZone, resetLocale } from "./services/locale";
@@ -48,7 +44,7 @@ const section = ref(sections.value.some(item => item.id === route) ? route : "ho
 const systemTab = ref(workspace?.systemTab ?? "general");
 const restoringWorkspace = ref(!!workspace || reloading && sections.value.some(item => item.id === route));
 const notice = ref<InstanceType<typeof OsNotice>>();
-let refreshAnnounced = false;
+const restoringView = ref(!!workspace || reloading);
 const placement = ref(readNavigationPlacement());
 const root = ref<HTMLElement>();
 const managementHost = location.hostname;
@@ -161,8 +157,47 @@ const authUnavailable = ref(false);
 const authInvalid = ref(false);
 const authenticated = computed(() => !!session.value?.authenticated);
 const showWorkspace = computed(() => authenticated.value || restoringWorkspace.value);
+// Import once, then mount the current page synchronously inside its original KeepAlive.
+// A slow response must not activate a page the user has already left.
+const Pages = shallowRef<typeof import("./deferred")>();
+const deferredSection = computed(() => application.value === "console" && section.value !== "home" && section.value !== "network" ? section.value : undefined);
+const waitingForPages = computed(() => !!deferredSection.value && !Pages.value);
+const pagesFailed = ref(false);
+let loadingPages = false;
+async function loadPages() {
+  if (loadingPages || !waitingForPages.value) return;
+  loadingPages = true;
+  pagesFailed.value = false;
+  try { Pages.value = await import("./deferred"); }
+  catch { pagesFailed.value = true; }
+  finally { loadingPages = false; }
+}
+watch([authenticated, waitingForPages], ([signedIn, waiting]) => {
+  if (signedIn && waiting && !pagesFailed.value) void loadPages();
+});
+function finishRestoring() { restoringView.value = false; }
+watch([section, application, systemTab], finishRestoring, {flush:"sync"});
+watch([authenticated, authenticating, waitingForPages, restoringView], ([signedIn, checking, waiting, restoring], _, onCleanup) => {
+  if (!restoring || !signedIn || checking || waiting) return;
+  if (workspace) window.scrollTo({top:workspace.scrollY,behavior:"instant"});
+  if (reloading) notice.value?.show(t('刷新成功', 'Refreshed'));
+  // Data such as storage capacity can arrive after the first render. Keep the
+  // saved scroll range until the panel fills it, without chasing user scrolls.
+  const panel = workspace?.scrollY && root.value?.querySelector<HTMLElement>(".console-applications > .os-tabs__panel:not([hidden])");
+  if (!panel || panel.offsetHeight >= restorationHeight) return finishRestoring();
+  const observer = new ResizeObserver(() => {
+    if (panel.offsetHeight >= restorationHeight) finishRestoring();
+  });
+  observer.observe(panel);
+  const interaction = new AbortController();
+  for (const event of ["pointerdown", "wheel", "keydown", "resize"]) {
+    window.addEventListener(event, finishRestoring, {capture:true,passive:true,signal:interaction.signal});
+  }
+  const timeout = window.setTimeout(finishRestoring, 3500);
+  onCleanup(() => { observer.disconnect(); interaction.abort(); window.clearTimeout(timeout); });
+}, {flush:"post"});
 function saveWorkspace() {
-  if (authenticated.value) writeWorkspace({application:application.value, opened:opened.value, systemTab:systemTab.value, scrollY:window.scrollY});
+  if (authenticated.value) writeWorkspace({application:application.value, opened:opened.value, systemTab:systemTab.value, scrollY:restoringView.value && workspace ? workspace.scrollY : window.scrollY});
 }
 watch([application, opened, systemTab], saveWorkspace, {deep:true,flush:"sync"});
 const preview = computed(() => import.meta.env.DEV && session.value?.csrfToken === "development-csrf");
@@ -238,6 +273,7 @@ function setSession(value?: AuthSession, fetchImmediately = true) {
     if (fetchImmediately) void readSystem();
     poll = window.setInterval(() => { if (!document.hidden) void readSystem(); }, sampleIntervalMs);
   } else {
+    finishRestoring();
     restoringWorkspace.value = false;
     clearWorkspace();
     resetApplication(); opened.value = [];
@@ -252,11 +288,6 @@ async function initialize() {
     if (!value.authenticated) setup.value = await authGateway.readSetup();
   } catch { authError.value = t('无法读取本机管理会话，请确认设备连接正常。', 'Could not check the session. Check your connection to the router.'); authUnavailable.value = true; }
   finally { authenticating.value = false; }
-  if (authenticated.value) {
-    await nextTick();
-    if (workspace && !refreshAnnounced) window.scrollTo({top:workspace.scrollY,behavior:"instant"});
-    if (reloading && !refreshAnnounced) { refreshAnnounced = true; notice.value?.show(t('刷新成功', 'Refreshed')); }
-  }
 }
 async function signIn() {
   if (authBusy.value) return;
@@ -333,7 +364,9 @@ onMounted(() => {
   window.addEventListener("pointerup", releaseTouch, true);
   window.addEventListener("pointercancel", releaseTouch, true);
   document.addEventListener("visibilitychange", refreshVisibleSystem);
-  if (workspace) window.scrollTo({top:workspace.scrollY,behavior:"instant"});
+  // Explicit secondary deep links can fetch the module alongside the session.
+  if (waitingForPages.value) void loadPages();
+  else if (workspace) window.scrollTo({top:workspace.scrollY,behavior:"instant"});
   void initialize();
 });
 onBeforeUnmount(() => {
@@ -359,7 +392,7 @@ onBeforeUnmount(() => {
     <LoginPage v-if="!showWorkspace" v-model:username="username" v-model:password="password" v-model:confirmation="confirmation" :theme="theme" :setup="setup" :checking="authenticating" :busy="authBusy" :unavailable="authUnavailable" :invalid="authInvalid" :error="authError" @submit="signIn" @retry="initialize" @theme="theme = $event" />
     <OsNotice ref="notice" />
 
-    <OsTabs v-if="showWorkspace" :theme="theme" :model-value="requestedApplication" :presented-value="application" :items="tabs" @update:model-value="switchApplication" class="console-applications" :style="!authenticated && workspace ? {minHeight:`${restorationHeight}px`} : undefined" :label="t('已打开的应用', 'Open apps')" :inert="authenticating || undefined" :aria-busy="authenticating" dock>
+    <OsTabs v-if="showWorkspace" :theme="theme" :model-value="requestedApplication" :presented-value="application" :items="tabs" @update:model-value="switchApplication" class="console-applications" :style="restoringView && workspace?.scrollY && !waitingForPages && !authUnavailable ? {minHeight:`${restorationHeight}px`} : undefined" :label="t('已打开的应用', 'Open apps')" :inert="authenticating || undefined" :aria-busy="authenticating" dock>
       <template #console>
         <div :class="['console-layout', 'console-layout--' + placement]">
           <OsGlass as="aside" class="navigation" data-workspace-navigation optical>
@@ -389,10 +422,15 @@ onBeforeUnmount(() => {
             <p v-if="authError" role="alert">{{ authError }}</p>
             <KeepAlive><HomePage v-if="section === 'home'" :snapshot="snapshot" :samples="samples" :error="sampleError" @navigate="navigate" /></KeepAlive>
             <NetworkPage :key="'NetworkPage-' + observationGeneration" v-show="section === 'network'" :visible="networkVisible" :snapshot="networkVisible ? snapshot : undefined" :writable="!!session?.capabilities.includes('network.write')" />
-            <KeepAlive :key="'Ecosystem-' + observationGeneration"><EcosystemPage :theme="theme" v-if="section === 'ecosystem' && application === 'console'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
-            <KeepAlive :key="'Storage-' + observationGeneration"><StoragePage v-if="section === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
-            <KeepAlive :key="'Status-' + observationGeneration"><StatusPage :visible="application === 'console' && section === 'status'" @refresh="readSystem" v-if="section === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
-            <KeepAlive :key="'System-' + observationGeneration"><SystemPage v-if="section === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
+            <WorkspacePlaceholder v-if="waitingForPages" :title="sections.find(item => item.id === section)!.label" :description="descriptions[section]!" :checking="!pagesFailed"
+              :error="t('页面加载失败，请检查网络后重试。如果系统刚升级，请先保存其他页面的更改，再刷新浏览器。', 'Could not load this page. Check your connection and try again. If the system just updated, save changes on other pages before reloading the browser.')"
+              @retry="loadPages" />
+            <template v-if="Pages">
+              <KeepAlive :key="'Ecosystem-' + observationGeneration"><Pages.EcosystemPage :theme="theme" v-if="deferredSection === 'ecosystem'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
+              <KeepAlive :key="'Storage-' + observationGeneration"><Pages.StoragePage v-if="deferredSection === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
+              <KeepAlive :key="'Status-' + observationGeneration"><Pages.StatusPage :visible="deferredSection === 'status'" @refresh="readSystem" v-if="deferredSection === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
+              <KeepAlive :key="'System-' + observationGeneration"><Pages.SystemPage v-if="deferredSection === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
+            </template>
             <footer v-if="preview" class="preview-note">{{ t('开发预览 · 模拟数据', 'Development preview · Sample data') }}</footer>
             </template>
           </div>
