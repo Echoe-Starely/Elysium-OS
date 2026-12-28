@@ -469,6 +469,13 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
 .update-route eu-segmented { display:flex; padding:3px; border-radius:2rem; background:var(--button-fill); }
 .update-route button { border:0; background:none; padding:0.5rem 1rem; min-height:44px; min-width:5rem; border-radius:2rem; font-size:0.875rem; }
 .update-route button[aria-checked=true] { background:var(--os-text); color:var(--os-canvas); font-weight:600; }
+@media (forced-colors:none) {
+  .update-route button:focus-visible {
+    outline-color:transparent;
+    text-decoration:underline 2px;
+    text-underline-offset:0.25em;
+  }
+}
 .online-update .update-repository { gap:0.25rem; }
 .update-feedback { display:flex; flex-wrap:wrap; gap:0.5rem 0.75rem; align-items:center; }
 .update-feedback p { margin:0; font-size:0.875rem; flex:1 1 14rem; }
