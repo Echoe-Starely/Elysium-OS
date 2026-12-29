@@ -5,7 +5,7 @@ WORKDIR /workspace
 COPY package.json package-lock.json .npmrc ./
 COPY apps/console/package.json ./apps/console/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
-COPY vendor/elysium-ui-3.0.0-preview.7.tgz ./vendor/
+COPY vendor/elysium-ui-3.0.0-preview.11.tgz ./vendor/
 
 RUN npm ci
 

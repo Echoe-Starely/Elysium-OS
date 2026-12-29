@@ -10,7 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@elysium/ui": "file:../../vendor/elysium-ui-3.0.0-preview.10.tgz",
+    "@elysium/ui": "file:../../vendor/elysium-ui-3.0.0-preview.11.tgz",
     "@elysium/os-contracts": "0.1.0",
     "vue": "^3.5.13"
   },

@@ -108,5 +108,6 @@ Documentation/Evidence/
 testimage/
 codex-clipboard-*.png
 *.tgz
+!vendor/elysium-ui-3.0.0-preview.11.tgz
 *.tar.gz
 !platform/openwrt/odhcpd/odhcpd-5d7be43f.tar.gz
