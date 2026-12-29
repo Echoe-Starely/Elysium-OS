@@ -17,7 +17,7 @@ MAX_ROOT_SLOT_BYTES = 16 * 1024**3
 MAX_IMAGE_BYTES = 64 * 1024**3
 
 
-def root_payload_range(layout, length):
+def root_payload_range(layout, length, payload_bytes=ROOT_PAYLOAD_BYTES):
     root_name = 'system' if layout.get('layout') == 'elysium-single-v1-development' else 'A'
     root = layout['partitions'][root_name]
     slot_bytes = root['sectors'] * 512
@@ -26,8 +26,10 @@ def root_payload_range(layout, length):
     if (not ROOT_PAYLOAD_BYTES <= slot_bytes <= capacity_limit
             or slot_bytes % 1024**2 or offset + slot_bytes > length):
         raise ValueError('unsupported root image size')
-    # Partition capacity can grow without changing the authenticated update payload.
-    return {'offset': offset, 'bytes': ROOT_PAYLOAD_BYTES}
+    if (not ROOT_PAYLOAD_BYTES <= payload_bytes <= slot_bytes or payload_bytes % (1 << 20)
+            or (root_name != 'system' and payload_bytes != ROOT_PAYLOAD_BYTES)):
+        raise ValueError('unsupported signed root extent')
+    return {'offset': offset, 'bytes': payload_bytes}
 
 
 def image_digest(path):
@@ -138,7 +140,7 @@ def kernel_ranges(path, partition, kernel_name='vmlinuz-A'):
         return result
 
 
-def seal_image(path, layout, version, counter, signing_key, expected_public):
+def seal_image(path, layout, version, counter, signing_key, expected_public, payload_bytes=ROOT_PAYLOAD_BYTES):
     key = Path(signing_key)
     attrs = key.lstat()
     if not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1 or attrs.st_uid != os.geteuid() or attrs.st_mode & 0o077 or not 0 < attrs.st_size <= 4096:
@@ -159,12 +161,16 @@ def seal_image(path, layout, version, counter, signing_key, expected_public):
     if flavor not in ('elysium-ab-v1-development', 'elysium-single-v1-development'):
         raise ValueError('unsupported system image layout')
     kernel = kernel_ranges(path, layout['partitions']['efi'], 'vmlinuz' if flavor == 'elysium-single-v1-development' else 'vmlinuz-A')
-    root_range = root_payload_range(layout, length)
+    root_range = root_payload_range(layout, length, payload_bytes)
     update = {'schemaVersion': 1, 'product': 'Elysium OS', 'architecture': 'x86_64',
         'layout': flavor, 'version': version, 'releaseCounter': counter,
         'configurationSchema': 2, 'development': True, 'keyId': hashlib.sha256(expected_public).hexdigest(),
         'kernel': {'bytes': sum(r['bytes'] for r in kernel), 'sha256': ranges_digest(path, kernel)},
         'rootfs': {'bytes': root_range['bytes'], 'sha256': ranges_digest(path, [root_range])}}
+    if flavor == 'elysium-single-v1-development' and counter >= 1282:
+        update['applicationApi'] = 1
+    elif payload_bytes != ROOT_PAYLOAD_BYTES:
+        raise ValueError('variable root requires the single-system application contract')
     manifest = {'schemaVersion': 1, 'imageBytes': length, 'imageSha256': image_digest(path),
         'update': update, 'kernelRanges': kernel, 'rootfsOffset': root_range['offset']}
     encoded = json.dumps(manifest, separators=(',', ':'), sort_keys=True).encode()

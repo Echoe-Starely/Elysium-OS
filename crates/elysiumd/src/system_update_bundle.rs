@@ -9,11 +9,13 @@ use std::{
 
 pub const MAGIC: &[u8; 8] = b"ELYUPD1\0";
 pub const SIGNING_DOMAIN: &[u8] = b"Elysium OS system update v1\0";
+// Legacy A/B payload and the minimum filesystem accepted by the single-root installer.
 pub const ROOT_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_SINGLE_ROOT_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 pub const CONFIGURATION_SCHEMA: u32 = 2;
 const MAX_MANIFEST_BYTES: u32 = 16 * 1024;
 const MAX_KERNEL_BYTES: u64 = 20 * 1024 * 1024;
-pub const MAX_BUNDLE_BYTES: u64 = 76 + MAX_MANIFEST_BYTES as u64 + MAX_KERNEL_BYTES + ROOT_BYTES;
+pub const MAX_BUNDLE_BYTES: u64 = 76 + MAX_MANIFEST_BYTES as u64 + MAX_KERNEL_BYTES + MAX_SINGLE_ROOT_BYTES;
 #[path = "system_update_image.rs"]
 mod image;
 pub use image::{MAX_IMAGE_BYTES, MIN_IMAGE_BYTES};
@@ -113,6 +115,10 @@ fn valid_digest(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+pub(crate) fn valid_single_payload(bytes: u64) -> bool {
+    (ROOT_BYTES..=MAX_SINGLE_ROOT_BYTES).contains(&bytes) && bytes.is_multiple_of(1024 * 1024)
+}
+
 fn validate_manifest(
     manifest: &UpdateManifest,
     policy: &UpdatePolicy,
@@ -156,7 +162,10 @@ fn validate_manifest(
         || !valid_digest(&manifest.rootfs.sha256)
         || manifest.kernel.bytes == 0
         || manifest.kernel.bytes > MAX_KERNEL_BYTES
-        || manifest.rootfs.bytes != ROOT_BYTES
+        || (manifest.rootfs.bytes != ROOT_BYTES
+            && (manifest.layout != "elysium-single-v1-development"
+                || manifest.application_api != Some(1)
+                || !valid_single_payload(manifest.rootfs.bytes)))
     {
         return Err(Error::Refused(
             "invalid signing key identity or payload bounds",
@@ -353,6 +362,27 @@ mod tests {
         assert!(validate_manifest(&m, &policy(), &key).is_err());
         m.application_api = Some(1);
         assert!(validate_manifest(&m, &policy(), &key).is_ok());
+    }
+
+    #[test]
+    fn only_single_root_can_use_larger_signed_payloads() {
+        let key = [1; 32];
+        let mut m = manifest(&key);
+        m.rootfs.bytes = ROOT_BYTES + (16 << 20);
+        m.application_api = Some(1);
+        assert!(validate_manifest(&m, &policy(), &key).is_err());
+        m.layout = "elysium-single-v1-development".into();
+        m.application_api = None;
+        assert!(validate_manifest(&m, &policy(), &key).is_err());
+        m.application_api = Some(1);
+        for bytes in [ROOT_BYTES, ROOT_BYTES + (1 << 20), 640 << 20, 2 << 30, MAX_SINGLE_ROOT_BYTES] {
+            m.rootfs.bytes = bytes;
+            assert!(validate_manifest(&m, &policy(), &key).is_ok());
+        }
+        for bytes in [0, ROOT_BYTES - 1, ROOT_BYTES + 1, MAX_SINGLE_ROOT_BYTES + (1 << 20), u64::MAX] {
+            m.rootfs.bytes = bytes;
+            assert!(validate_manifest(&m, &policy(), &key).is_err());
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@ const CAPSULE_BYTES: usize = 64 * 1024;
 const MAGIC: &[u8; 8] = b"ELYIMG1\0";
 const DOMAIN: &[u8] = b"Elysium OS system image v1\0";
 pub const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
-// A factory disk carries both root payloads as well as EFI and Data.
+// Factory uploads include an EFI partition, the system and Data.
 pub const MIN_IMAGE_BYTES: u64 = 2 * ROOT_BYTES;
 
 fn valid_image_length(length: u64) -> bool {
@@ -73,7 +73,7 @@ pub(super) fn inspect(
     validate_manifest(&manifest.update, policy, key)?;
     let end = manifest
         .rootfs_offset
-        .checked_add(ROOT_BYTES)
+        .checked_add(manifest.update.rootfs.bytes)
         .filter(|end| *end <= length)
         .ok_or(Error::Refused("root image outside file"))?;
     if manifest.schema_version != 1

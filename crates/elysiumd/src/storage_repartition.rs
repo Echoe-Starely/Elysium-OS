@@ -83,7 +83,7 @@ pub fn validate_layout(layout: CanonicalLayout) -> io::Result<()> {
         next = partition.end_sector()?;
     }
     // Existing compact single-slot factory disks have a 512 MiB or larger
-    // root. Offline updates replace exactly one 512 MiB image. This check
+    // root. Updates must fit the verified system partition. This check
     // describes the source only, plan() still enforces the new layout minimum.
     let minimum_slot = MIN_SYSTEM_BYTES / 2;
     if next > layout.disk_sectors.saturating_sub(GPT_RESERVED_SECTORS)

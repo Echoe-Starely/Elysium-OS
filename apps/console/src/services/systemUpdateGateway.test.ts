@@ -1,6 +1,25 @@
 import { expect, it, vi } from "vitest";
-import { isSystemUpdateTask } from "@elysium/os-contracts";
+import { isStagedSystemUpdate, isSystemReleaseSnapshot, isSystemUpdateTask } from "@elysium/os-contracts";
 import { HttpSystemUpdateGateway, downloadEta, installSubmissionError, systemTaskError, systemUpdateDownloadProgress } from "./systemUpdateGateway";
+
+it("accepts signed update sizes across the old factory-image boundary", () => {
+  const release = { version: "0.1.0-r1300", releaseCounter: "1300", manifestSha256: "a".repeat(64) };
+  const available = (bytes: number) => isSystemReleaseSnapshot({
+    schemaVersion: 1, state: "available", release: { ...release, bytes }, error: null,
+  });
+  const staged = (bytes: number) => isStagedSystemUpdate({ schemaVersion: 1, status: "staged", ...release, bytes });
+  const limit = 32 * 2 ** 30 + 20 * 2 ** 20 + 16 * 1024 + 76;
+  for (const bytes of [542_557_758, 600_000_013, 2 ** 30 + 1, limit]) {
+    expect(available(bytes)).toBe(true);
+    expect(staged(bytes)).toBe(true);
+  }
+  for (const bytes of [0, 512 * 2 ** 20, 580_000_000.5, limit + 1, 64 * 2 ** 30 + 512, Infinity]) {
+    expect(available(bytes)).toBe(false);
+    expect(staged(bytes)).toBe(false);
+  }
+  expect(staged(64 * 2 ** 30)).toBe(true);
+  expect(available(64 * 2 ** 30)).toBe(false);
+});
 
 const task = {
   id: "a".repeat(64),

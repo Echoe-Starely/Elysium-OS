@@ -89,14 +89,21 @@ function counter(value: unknown): value is string {
   return typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value)
     && (value.length < 20 || value <= "18446744073709551615");
 }
+// Transport bounds mirror the signed formats. The installer checks the actual
+// system partition and free Data space before accepting a candidate.
+const MiB = 1024 ** 2;
+const minSystemBytes = 512 * MiB;
+const maxBundleBytes = 32 * 1024 * MiB + 20 * MiB + 16 * 1024 + 76;
+const maxImageBytes = 64 * 1024 * MiB;
+
 export function isStagedSystemUpdate(value: unknown): value is StagedSystemUpdate {
   return record(value) && keys(value, ["schemaVersion", "status", "version", "releaseCounter", "manifestSha256", "bytes"])
     && value.schemaVersion === 1 && value.status === "staged"
     && version(value.version) && counter(value.releaseCounter)
     && typeof value.manifestSha256 === "string" && /^[a-f0-9]{64}$/.test(value.manifestSha256)
     && typeof value.bytes === "number" && Number.isSafeInteger(value.bytes)
-    && (value.bytes >= 536_870_912 && value.bytes <= 557_858_892
-      || value.bytes >= 1_073_741_824 && value.bytes <= 8_589_934_592);
+    && value.bytes > minSystemBytes
+    && (value.bytes <= maxBundleBytes || (value.bytes <= maxImageBytes && value.bytes % 512 === 0));
 }
 export function isAvailableSystemUpdate(value: unknown): value is AvailableSystemUpdate {
   if (!record(value) || typeof value.canPrepare !== "boolean") return false;
@@ -152,7 +159,7 @@ export function isSystemReleaseSnapshot(value: unknown): value is SystemReleaseS
       && version(release.version) && counter(release.releaseCounter)
       && typeof release.manifestSha256 === "string" && /^[a-f0-9]{64}$/.test(release.manifestSha256)
       && typeof release.bytes === "number" && Number.isSafeInteger(release.bytes)
-      && release.bytes > 536_870_912 && release.bytes <= 557_858_892;
+      && release.bytes > minSystemBytes && release.bytes <= maxBundleBytes;
   }
   if (value.state === "unavailable") return value.release === null && value.error === "remote_release_unavailable";
   return value.state === "upToDate" && value.release === null && value.error === null;

@@ -4,6 +4,10 @@ use super::*;
 use crate::maintenance_boot::LoopDevice;
 use serde_json::{Value, json};
 
+#[path = "system_update_capacity.rs"]
+mod capacity;
+pub(super) use capacity::ensure_carry_room;
+
 const CANDIDATE: &str = "single-root.ext4";
 const UPLOAD: &str = "candidate.elyupd";
 const CLI_SOURCE: &str = "single-source.elyupd";
@@ -33,9 +37,13 @@ fn writable_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 fn private_file(path: &Path) -> io::Result<File> {
+    checked_file(path, false)
+}
+fn checked_file(path: &Path, write: bool) -> io::Result<File> {
     check_parents(path)?;
     let f = OpenOptions::new()
         .read(true)
+        .write(write)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)?;
     let stat = f.metadata()?;
@@ -92,7 +100,11 @@ pub(super) fn prepare_device(
     layout: &Layout,
     source: &Path,
     manifest: &str,
+    payload: u64,
 ) -> io::Result<(Devices, Option<LoopDevice>)> {
+    if !bundle::valid_single_payload(payload) || payload > layout.system_capacity()? {
+        return Err(refused("signed system payload exceeds the installed partition"));
+    }
     data::open_root()?;
     let parts = paths(layout)?;
     let efi = Mount::new(&parts["efi"], "vfat", "update-check")?;
@@ -117,10 +129,7 @@ pub(super) fn prepare_device(
     };
     let file = writable_file(&dir.join(CANDIDATE))?;
     // Reserve all candidate blocks before preparing the private file.
-    let reserve = unsafe { libc::posix_fallocate(file.as_raw_fd(), 0, ROOT_BYTES as libc::off_t) };
-    if reserve != 0 {
-        return Err(io::Error::from_raw_os_error(reserve));
-    }
+    capacity::allocate(&file, payload)?;
     if !Path::new("/sys/class/misc/loop-control").exists()
         && !std::process::Command::new("/sbin/modprobe")
             .arg("loop")
@@ -129,7 +138,7 @@ pub(super) fn prepare_device(
     {
         return Err(refused("kernel loop support unavailable"));
     }
-    let staging = LoopDevice::attach(&dir.join(CANDIDATE), 0, ROOT_BYTES, false)?;
+    let staging = LoopDevice::attach(&dir.join(CANDIDATE), 0, payload, false)?;
     replace_file(
         &dir.join(PROOF),
         &serde_json::to_vec(&json!({"source":source_name,"manifest":manifest}))?,
@@ -145,17 +154,21 @@ pub(super) fn prepare_device(
         Some(staging),
     ))
 }
-pub(super) fn record_candidate(receipt: &PreparedUpdate, applications: Value) -> io::Result<()> {
+pub(super) fn record_candidate(
+    receipt: &PreparedUpdate, applications: Value, bytes: u64,
+) -> io::Result<()> {
     let dir = directory();
     let mut proof: Value = json_file(&dir.join(PROOF))?;
     if proof["manifest"] != receipt.manifest_sha256 {
         return Err(refused("single root preparation changed"));
     }
     proof["applications"] = applications;
-    proof["candidateSha256"] = json!(file_digest(
-        private_file(&dir.join(CANDIDATE))?,
-        ROOT_BYTES
-    )?);
+    let image = private_file(&dir.join(CANDIDATE))?;
+    if image.metadata()?.len() != bytes {
+        return Err(refused("configured filesystem length changed"));
+    }
+    proof["candidateBytes"] = json!(bytes);
+    proof["candidateSha256"] = json!(file_digest(image, bytes)?);
     replace_file(&dir.join(PROOF), &serde_json::to_vec(&proof)?, 0o600)
 }
 fn source_name(proof: &Value) -> io::Result<&str> {
@@ -176,7 +189,6 @@ pub(super) fn schedule(
     if proof["manifest"] != record.manifest_sha256
         || proof["applications"] != app_install::store::proof(
             Path::new("/"), Path::new(data::DATA_ROOT), policy.release_counter)?
-        || proof["candidateSha256"] != file_digest(private_file(&dir.join(CANDIDATE))?, ROOT_BYTES)?
     {
         return Err(refused("prepared filesystem differs from its receipt"));
     }
@@ -195,6 +207,14 @@ pub(super) fn schedule(
     .map_err(io::Error::other)?;
     if id != record.manifest_sha256 || manifest.layout != SINGLE_LAYOUT {
         return Err(refused("signed source no longer matches"));
+    }
+    let layout: Layout = json_file(Path::new("/etc/elysium/ab-layout.json"))?;
+    let image = private_file(&dir.join(CANDIDATE))?;
+    let bytes = capacity::checked_extent(
+        &proof, manifest.rootfs.bytes, layout.system_capacity()?, image.metadata()?.len(),
+    )?;
+    if proof["candidateSha256"] != file_digest(image, bytes)? {
+        return Err(refused("prepared filesystem digest differs"));
     }
     let update = json!({"proof":proof,"publicKey":public_key,"installedCounter":policy.release_counter,"receipt":record});
     storage_maintenance::arm_single_update(lock, &id, update)?;
@@ -268,10 +288,7 @@ pub(crate) fn offline(
     let receipt: PreparedUpdate = serde_json::from_value(update["receipt"].clone())?;
     let key: [u8; 32] = serde_json::from_value(update["publicKey"].clone())?;
     let part = &layout.partitions["system"];
-    let system_bytes = part
-        .sectors
-        .checked_mul(512)
-        .ok_or_else(|| refused("system size overflow"))?;
+    let system_bytes = layout.system_capacity()?;
     if system_bytes < ROOT_BYTES
         || job["planId"] != receipt.manifest_sha256
         || job["planId"] != proof["manifest"]
@@ -303,19 +320,25 @@ pub(crate) fn offline(
     if bundle.manifest_sha256() != receipt.manifest_sha256
         || bundle.manifest().layout != SINGLE_LAYOUT
         || bundle.manifest().release_counter != receipt.release_counter
+        || bundle.manifest().rootfs.sha256 != receipt.root_payload_sha256
+        || bundle.manifest().kernel.bytes != receipt.kernel_bytes
         || bundle.manifest().kernel.sha256 != receipt.kernel_sha256
     {
         return Err(refused("signed offline source differs"));
     }
     let mut image = private_file(&dir.join(CANDIDATE))?;
-    if image.metadata()?.len() != ROOT_BYTES
-        || file_digest(image.try_clone()?, ROOT_BYTES)? != proof["candidateSha256"]
-    {
+    let bytes = capacity::checked_extent(
+        proof, bundle.manifest().rootfs.bytes, system_bytes, image.metadata()?.len(),
+    )?;
+    if file_digest(image.try_clone()?, bytes)? != proof["candidateSha256"] {
         return Err(refused("configured filesystem digest differs"));
     }
     let mut source_sb = [0; 1024];
     image.seek(SeekFrom::Start(1024))?;
     image.read_exact(&mut source_sb)?;
+    if data_growth::ext_geometry(&source_sb)?.0 != bytes {
+        return Err(refused("configured filesystem size differs from its extent"));
+    }
     let filesystem_bytes = crate::ext4_resize::filesystem_target(&source_sb, system_bytes)?;
     let temp = esp.join("boot/vmlinuz-upgrade.tmp");
     let mut out = writable_file(&temp)?;
@@ -376,15 +399,15 @@ pub(crate) fn offline(
     }
     installed.sync_all()?;
     eprintln!("Elysium single system update: first 128 MiB committed");
-    if io::copy(&mut image, &mut installed)? != ROOT_BYTES - FIRST_WRITE {
+    let tail = bytes - FIRST_WRITE;
+    if io::copy(&mut image.take(tail), &mut installed)? != tail {
         return Err(refused("incomplete root write"));
     }
-    drop(image);
     installed.sync_all()?;
-    if file_digest(installed, ROOT_BYTES)? != proof["candidateSha256"] {
+    if file_digest(installed, bytes)? != proof["candidateSha256"] {
         return Err(refused("installed root digest differs"));
     }
-    if system_bytes > ROOT_BYTES {
+    if system_bytes > bytes {
         let fsck = std::process::Command::new("/usr/sbin/e2fsck")
             .arg("-pf")
             .arg(root.path())

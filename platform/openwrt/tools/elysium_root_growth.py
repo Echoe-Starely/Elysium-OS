@@ -1,4 +1,4 @@
-"""Prepare a fixed 512 MiB ext4 payload for later mounted slot growth.
+"""Check the declared ext4 payload before later mounted slot growth.
 
 OpenWrt root images can contain resize-inode reserved GDT pointers rejected by
 the kernel online grower (openwrt/openwrt#7729). Clear the feature and complete
@@ -29,11 +29,12 @@ def inode_bitmap_padding_only(stdout, stderr):
         stdout) and re.fullmatch(r'e2fsck [0-9]+(?:\.[0-9]+)+ \([0-9]+-[A-Za-z]+-[0-9]+\)\n', stderr))
 
 
-def geometry(path):
+def geometry(path, payload_bytes=ROOT_PAYLOAD_BYTES):
     metadata = path.lstat()
     if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
-            or metadata.st_size != ROOT_PAYLOAD_BYTES):
-        raise ValueError('root growth preparation requires a single-link 512 MiB regular file')
+            or metadata.st_size != payload_bytes or payload_bytes % (1 << 20)
+            or not ROOT_PAYLOAD_BYTES <= payload_bytes <= (32 << 30)):
+        raise ValueError('root growth preparation requires a single-link file of the declared capacity')
     with path.open('rb') as stream:
         stream.seek(1024)
         superblock = stream.read(1024)
@@ -46,17 +47,17 @@ def geometry(path):
     blocks = struct.unpack_from('<I', superblock, 4)[0]
     if struct.unpack_from('<I', superblock, 96)[0] & 0x80:
         blocks |= struct.unpack_from('<I', superblock, 336)[0] << 32
-    if blocks * block_bytes != ROOT_PAYLOAD_BYTES:
-        raise ValueError('filesystem must remain the complete fixed 512 MiB payload')
+    if blocks * block_bytes != payload_bytes:
+        raise ValueError('filesystem must fill the complete declared payload')
     return {'filesystemBytes': blocks * block_bytes, 'blockBytes': block_bytes,
             'compatFeatures': struct.unpack_from('<I', superblock, 92)[0],
             'reservedGdtBlocks': struct.unpack_from('<H', superblock, 206)[0],
             'filesystemUuid': str(uuid.UUID(bytes=superblock[104:120]))}
 
 
-def prepare_root_for_online_growth(path):
+def prepare_root_for_online_growth(path, payload_bytes=ROOT_PAYLOAD_BYTES):
     path = Path(path)
-    before = geometry(path)
+    before = geometry(path, payload_bytes)
     identity = path.lstat()
     steps = []
 
@@ -81,12 +82,12 @@ def prepare_root_for_online_growth(path):
     # publish that intermediate filesystem or hand it to the online grower.
     run('repair-reserved-metadata', 'e2fsck', '-fy', path, allowed=(0, 1))
     run('check-prepared', 'e2fsck', '-fn', path)
-    after = geometry(path)
+    after = geometry(path, payload_bytes)
     current = path.lstat()
     if ((identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino)
             or after['compatFeatures'] & 0x10 or after['reservedGdtBlocks'] != 0
             or after['filesystemUuid'] != before['filesystemUuid']):
         raise ValueError('root growth preparation changed identity or left reserved metadata')
     return {'status': 'PREPARED_FOR_ONLINE_GROWTH', 'before': before, 'after': after,
-            'steps': steps, 'payloadBytes': ROOT_PAYLOAD_BYTES,
+            'steps': steps, 'payloadBytes': payload_bytes,
             'filesystemGrownDuringBuild': False}

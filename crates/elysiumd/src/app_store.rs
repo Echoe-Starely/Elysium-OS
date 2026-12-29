@@ -315,6 +315,38 @@ fn convert(error: &'static str) -> io::Error {
     refused(error)
 }
 
+// Size only the application code projected into the new root. Runtime
+// data and the host's browser sandbox stay in their own locations. This
+// preflight never substitutes for the receipt and content checks in carry.
+pub(in super::super) fn projection_demand(base: &Path, unit: u64) -> io::Result<(u64, u64)> {
+    if !unit.is_power_of_two() {
+        return Err(refused("invalid application allocation unit"));
+    }
+    let mut total = 0u64;
+    let mut files = 0u64;
+    let mut add = |path: &Path| -> io::Result<()> {
+        let size = open_code(path, false).map_err(convert)?.metadata()?.len();
+        total = size.checked_next_multiple_of(unit)
+            .and_then(|n| total.checked_add(n))
+            .ok_or_else(|| refused("application allocation overflow"))?;
+        files += 1;
+        Ok(())
+    };
+    add(&target(base, "world").map_err(convert)?)?;
+    let chat = target(base, "chat").map_err(convert)?;
+    open_code(&chat, true).map_err(convert)?;
+    if chat.join(CHAT_RUNTIME).try_exists()? {
+        for name in chat_sources(&chat).map_err(convert)? {
+            add(&chat.join(name))?;
+        }
+    } else {
+        for &name in CHAT_MODULES {
+            add(&chat.join(name))?;
+        }
+    }
+    Ok((total, files))
+}
+
 pub(in super::super) fn carry(candidate: &Path, old: u64, next: u64, api: u32) -> io::Result<()> {
     if api != 1 || next <= old {
         return Err(refused("incompatible application interface"));

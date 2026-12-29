@@ -27,7 +27,7 @@ def image_geometry(root_slot_mib=512, data_mib=128, single_root=False):
     # One MiB before EFI and one after Data retain the existing GPT geometry.
     return total_bytes, definitions
 
-def source_geometry(source):
+def source_geometry(source, max_root_mib=512):
     with source.open('rb') as f:
         f.seek(512)
         header = f.read(512)
@@ -41,8 +41,10 @@ def source_geometry(source):
         entries = f.read(count * size)
     parts = [struct.unpack_from('<QQ', entries, i * size + 32) for i in range(2)]
     root_size = (parts[1][1] - parts[1][0] + 1) * 512
-    if root_size != 512 * 1024 ** 2:
-        raise ValueError('expected a 512 MiB root filesystem')
+    if (not 512 <= max_root_mib <= 32768 or not (512 << 20) <= root_size <= (max_root_mib << 20)
+            or root_size % (1 << 20) or parts[1][0] <= parts[0][1]
+            or (parts[1][1] + 1) * 512 > source.stat().st_size):
+        raise ValueError('source root filesystem does not fit the target system partition')
     return parts[0][0] * 512, parts[1][0] * 512, root_size
 
 def sha(p):
@@ -143,7 +145,7 @@ def main():
     ap.add_argument('--release-counter', type=int)
     ap.add_argument('--update-base-url', help='Preconfigure an HTTPS base URL for the signed update channel')
     ap.add_argument('--root-slot-mib', type=int, default=512,
-                    help='Capacity of each system partition in MiB; the signed payload remains 512 MiB')
+                    help='Capacity of each system partition in MiB, including room for installed applications')
     ap.add_argument(
         '--data-mib',
         type=int,
@@ -193,7 +195,7 @@ def main():
         raise ValueError('Linux staging directory already exists')
     work.mkdir(parents=True)
     tools = Path('/root/.cache/elysium-imagebuilders/openwrt-imagebuilder-25.12.5-x86-64.Linux-x86_64/staging_dir/host/bin')
-    esp_start, root_start, root_size = source_geometry(source)
+    esp_start, root_start, root_size = source_geometry(source, a.root_slot_mib if a.single_root else 512)
     source_before = sha(source)
     fixture_key = None
     if a.fixture_ssh_public_key is not None:
@@ -236,7 +238,7 @@ def main():
     for name in roots:
         rootfs = work / f'root-{name}.img'
         sparse_copy(source, rootfs, root_start, root_size)
-        root_growth[name] = prepare_root_for_online_growth(rootfs)
+        root_growth[name] = prepare_root_for_online_growth(rootfs, root_size)
         if not run('debugfs', '-R', 'cat /usr/share/elysium/access-policy-v1', rootfs).endswith('elysium-access-policy-v1\n'):
             raise ValueError('configuration schema 2 requires secure access support')
         if fixture_key is not None:
@@ -336,7 +338,7 @@ def main():
     if a.image_signing_key is not None:
         from elysium_system_image import seal_image
         receipt['systemImageUpgrade'] = seal_image(disk, layout, m['package']['version'], a.release_counter,
-            a.image_signing_key, a.update_public_key.read_bytes())
+            a.image_signing_key, a.update_public_key.read_bytes(), root_size)
         receipt['image']['sha256'] = sha(disk)
         if a.online_only:
             receipt['systemImageUpgrade']['sameFileForPeAndOnline'] = False

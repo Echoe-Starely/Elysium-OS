@@ -1,7 +1,7 @@
 //! Expand the mounted, identity-checked system filesystem inside its existing slot.
 use super::*;
 
-const MAX_SYSTEM_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+const MAX_SYSTEM_BYTES: u64 = bundle::MAX_SINGLE_ROOT_BYTES;
 
 fn target_capacity(before: u64, device: u64, block: u64) -> io::Result<u64> {
     if block == 0 || !(ROOT_BYTES..=MAX_SYSTEM_BYTES).contains(&device) {

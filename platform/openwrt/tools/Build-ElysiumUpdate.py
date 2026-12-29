@@ -74,9 +74,10 @@ def main():
         esp_start, esp_end = struct.unpack_from("<QQ", entries, 32)
         root_start, root_end = struct.unpack_from("<QQ", entries, entry_size + 32)
         root_bytes = (root_end - root_start + 1) * 512
-        if (root_bytes != 512 * 1024**2 or root_start <= esp_end
+        limit = (32 << 30) if args.single_root and args.release_counter >= 1282 else (512 << 20)
+        if (not (512 << 20) <= root_bytes <= limit or root_bytes % (1 << 20) or root_start <= esp_end
                 or root_end * 512 + 512 > source.stat().st_size or esp_start < 34):
-            raise ValueError("expected nonoverlapping EFI and 512 MiB root")
+            raise ValueError("expected nonoverlapping EFI and a supported aligned root")
     version = info["package"]["version"]
     if (not 0 < len(version) <= 64
             or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_+" for c in version)):
@@ -99,7 +100,7 @@ def main():
                     target.seek(len(block), 1)
                 left -= len(block)
             target.truncate()
-        root_growth = prepare_root_for_online_growth(rootfs)
+        root_growth = prepare_root_for_online_growth(rootfs, root_bytes)
         if not run("debugfs", "-R", "cat /usr/share/elysium/access-policy-v1", rootfs).endswith(b"elysium-access-policy-v1\n"):
             raise ValueError("configuration schema 2 requires the secure access policy capability")
         console_stat = run("debugfs", "-R", "stat /usr/share/elysium/console", rootfs).decode(errors="replace")
@@ -134,6 +135,12 @@ def main():
             "kernel": {"bytes": (work / "kernel").stat().st_size, "sha256": sha(work / "kernel")},
             "rootfs": {"bytes": root_bytes, "sha256": sha(rootfs)},
         }
+        if args.single_root and args.release_counter >= 1282:
+            native = json.loads(subprocess.check_output(
+                ["debugfs", "-R", "cat /etc/elysium/image.json", rootfs], stderr=subprocess.PIPE))
+            if not {"chat", "world"} <= native.get("bundledApps", {}).keys():
+                raise ValueError("single-root update requires native application metadata")
+            manifest["applicationApi"] = 1
         if not 0 < manifest["kernel"]["bytes"] <= 20 * 1024**2:
             raise ValueError("kernel exceeds development EFI slot bound")
         encoded = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode()

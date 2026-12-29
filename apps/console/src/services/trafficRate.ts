@@ -20,7 +20,7 @@ export function trafficRate(mbps?: number | null) {
   return { value: amount.toFixed(digits), unit: units[index] };
 }
 
-// Three equal grid intervals, sized for both lines. Quantized steps keep the
+// Three equal grid intervals, sized per direction. Quantized steps keep the
 // axis steady as readings change, with no fixed 10 Mbps floor.
 export function trafficScale(peakMbps: number) {
   const peak = Math.max(1, peakMbps * 1_000_000);

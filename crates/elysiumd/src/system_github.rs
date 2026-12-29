@@ -334,6 +334,7 @@ fn receive(
     size: u64,
     offset: u64,
     attempt: &Attempt<'_>,
+    reserve: u64,
 ) -> io::Result<Step> {
     let mut input = io::BufReader::new(out);
     let mut pos = match headers(&mut input, offset, size)? {
@@ -355,6 +356,8 @@ fn receive(
     }
     if pos != offset {
         file.set_len(pos)?;
+    } else if file.metadata()?.len() != offset {
+        return Err(invalid());
     }
     file.seek(SeekFrom::Start(pos))?;
     attempt.record(pos);
@@ -370,7 +373,7 @@ fn receive(
         if n as u64 > size - pos {
             return Err(invalid());
         }
-        file.write_all(&buffer[..n])?;
+        append_sparse(file, &buffer[..n], reserve)?;
         pos += n as u64;
         attempt.record(pos);
     }
@@ -385,6 +388,7 @@ pub(super) fn download(
     file: &mut File,
     size: u64,
     download: &Download,
+    reserve: u64,
 ) -> io::Result<()> {
     let mut api = source.api;
     download.transfer(|attempt| {
@@ -407,7 +411,7 @@ pub(super) fn download(
                 size as usize,
                 Duration::from_secs(3 * 3600),
                 Some(offset),
-                |out| receive(out, file, size, offset, attempt),
+                |out| receive(out, file, size, offset, attempt, reserve),
             )?;
             match next {
                 Step::Done => return Ok(()),
@@ -537,13 +541,13 @@ mod tests {
         d.transfer(|attempt| {
             let status = b"HTTP/1.1 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\n\r\nerror";
             assert!(matches!(
-                receive(status.as_slice(), &mut file, 6, 3, attempt)?,
+                receive(status.as_slice(), &mut file, 6, 3, attempt, 0)?,
                 Step::Limited
             ));
             assert_eq!(file.metadata()?.len(), 3);
             let response = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-5/6\r\n\r\ndef";
             assert!(matches!(
-                receive(response.as_slice(), &mut file, 6, 3, attempt)?,
+                receive(response.as_slice(), &mut file, 6, 3, attempt, 0)?,
                 Step::Done
             ));
             Ok(())
@@ -638,6 +642,7 @@ mod tests {
                     6,
                     offset,
                     a,
+                    0,
                 );
                 assert_eq!(
                     result.err().unwrap().kind(),
@@ -652,6 +657,7 @@ mod tests {
                 6,
                 offset,
                 a,
+                0,
             )?;
             Ok(())
         })
@@ -674,7 +680,7 @@ mod tests {
         d.transfer(|a| {
             for range in ["bytes 1-5/6", "bytes 3-6/7", "bytes 3-4/6", "bytes 4-5/6"] {
                 let msg = format!("HTTP/1.1 206 OK\r\nContent-Range: {range}\r\n\r\nbad");
-                assert!(receive(msg.as_bytes(), &mut file, 6, 3, a).is_err());
+                assert!(receive(msg.as_bytes(), &mut file, 6, 3, a, 0).is_err());
                 assert_eq!(file.metadata()?.len(), 3);
             }
             receive(
@@ -683,6 +689,7 @@ mod tests {
                 6,
                 3,
                 a,
+                0,
             )?;
             let mut bytes = [0; 6];
             file.rewind()?;
@@ -694,10 +701,57 @@ mod tests {
                 6,
                 3,
                 a,
+                0,
             )?;
             file.rewind()?;
             file.read_exact(&mut bytes)?;
             assert_eq!(&bytes, b"ghijkl");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn sparse_download_resumes_after_a_zero_tail_and_restarts_without_old_bytes() {
+        let d = Download::new();
+        let size = 2 * 1024 * 1024 + 27;
+        let cut = 1_000_123;
+        let mut payload = vec![0; size];
+        payload[11] = 13;
+        payload[cut + 61] = 21;
+        let path =
+            std::env::temp_dir().join(format!("elysium-sparse-resume-{}", std::process::id()));
+        let mut file = File::create_new(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        d.begin(size as u64);
+        d.transfer(|attempt| {
+            let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n");
+            let msg = header.as_bytes().chain(&payload[..cut]);
+            let error = receive(msg, &mut file, size as u64, 0, attempt, 0)
+                .err()
+                .unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+            assert_eq!(file.metadata()?.len(), cut as u64);
+            let range = format!(
+                "HTTP/1.1 206 OK\r\nContent-Range: bytes {cut}-{}/{size}\r\n\r\n",
+                size - 1
+            );
+            let msg = range.as_bytes().chain(&payload[cut..]);
+            receive(msg, &mut file, size as u64, cut as u64, attempt, 0)?;
+            assert!(file.metadata()?.blocks() * 512 < size as u64 / 2);
+            let mut bytes = Vec::new();
+            file.rewind()?;
+            file.read_to_end(&mut bytes)?;
+            assert_eq!(bytes, payload);
+            // A server ignoring Range must not expose the old prefix in holes.
+            file.set_len(cut as u64)?;
+            bytes.fill(0);
+            let msg = header.as_bytes().chain(bytes.as_slice());
+            receive(msg, &mut file, size as u64, cut as u64, attempt, 0)?;
+            let mut readback = Vec::new();
+            file.rewind()?;
+            file.read_to_end(&mut readback)?;
+            assert_eq!(readback, bytes);
             Ok(())
         })
         .unwrap();

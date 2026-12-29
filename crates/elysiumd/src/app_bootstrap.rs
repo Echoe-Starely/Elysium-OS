@@ -17,11 +17,33 @@ fn targets() -> Result<BTreeMap<String, Target>> {
     serde_json::from_value(image["bundledApps"].clone()).map_err(|_| BAD)
 }
 
+// Two independent monotonic identifiers are required both when replacing
+// installed code and when retaining a newer user-selected generation.
+fn at_least(counter: u64, version: &str, target: &Target) -> Result<bool> {
+    let order = app_release::version(version)?.cmp(&app_release::version(&target.version)?);
+    if target.counter == 0 || counter == 0 || order != counter.cmp(&target.counter) {
+        return Err("application_generation_conflict");
+    }
+    Ok(!order.is_lt())
+}
+
+pub(in super::super) fn check_migration(image: &Value, firmware: u64) -> io::Result<()> {
+    let targets: BTreeMap<String, Target> = serde_json::from_value(image["bundledApps"].clone())?;
+    for id in IDS {
+        let target = targets.get(id).ok_or_else(|| refused(BAD))?;
+        let Some((counter, version, false)) = app_install::completion(id, firmware).map_err(refused)? else {
+            return Err(refused("application_receipt_missing_or_incomplete"));
+        };
+        at_least(counter, &version, target).map_err(refused)?;
+    }
+    Ok(())
+}
+
 fn meets_target(id: &str, firmware: u64, target: &Target) -> Result<bool> {
-    let Some((_, version, pending)) = app_install::completion(id, firmware)? else {
+    let Some((counter, version, pending)) = app_install::completion(id, firmware)? else {
         return Ok(false);
     };
-    Ok(!pending && app_release::version(&version)? >= app_release::version(&target.version)?)
+    Ok(!pending && at_least(counter, &version, target)?)
 }
 
 pub(in super::super) fn check(firmware: u64) -> io::Result<()> {
@@ -165,6 +187,18 @@ fn bootstrap(id: &str, firmware: u64, target: Option<&Target>) -> Result<()> {
     }
     install_mode(kit, firmware, false)?;
     app_install::store::ready(id, firmware)
+}
+
+#[test]
+fn compare_native_versions_and_counters_together() {
+    let target = Target { version: "1.1.10".into(), counter: 11, sha256: "a".repeat(64) };
+    assert_eq!(at_least(10, "1.1.9", &target), Ok(false));
+    assert_eq!(at_least(11, "1.1.10", &target), Ok(true));
+    assert_eq!(at_least(12, "1.1.11", &target), Ok(true));
+    assert!(at_least(11, "1.1.9", &target).is_err());
+    assert!(at_least(13, "1.1.10", &target).is_err());
+    assert!(at_least(9, "1.2.0", &target).is_err());
+    assert!(at_least(14, "1.0.0", &target).is_err());
 }
 
 pub(in super::super) fn run(repair: bool) -> io::Result<()> {

@@ -145,6 +145,9 @@ fn offered(download: &Download) -> io::Result<(Source, InstalledPolicy, bundle::
     let layout: Layout = json_file(Path::new("/etc/elysium/ab-layout.json"))?;
     layout.partition_names()?;
     if release.manifest.layout != layout.layout {return Err(refused("release requires a different system layout"));}
+    if layout.layout == SINGLE_LAYOUT && release.manifest.rootfs.bytes > layout.system_capacity()? {
+        return Err(refused("signed update does not fit the installed system partition"));
+    }
     let source = match (channel, listing) {
         (None, Some(listing)) => Source::GitHub(system_github::select(&listing,&release)?),
         (Some(channel), None) => Source::Channel(channel),
@@ -182,11 +185,15 @@ pub(crate) fn download_release(selected_manifest: &str, download: &Download) -> 
     let mut transport_error = None;
     spool::stage_selected(
         release.bundle_bytes,
-        Some(selected_manifest),
-        |output| {
+        Some(spool::Selection {
+            manifest: selected_manifest,
+            payload: release.manifest.rootfs.bytes,
+            sparse: matches!(channel, Source::GitHub(_)),
+        }),
+        |output, reserve| {
             match channel {
                 Source::GitHub(asset) => {
-                    system_github::download(asset, output, release.bundle_bytes, download)
+                    system_github::download(asset, output, release.bundle_bytes, download, reserve)
                         .map_err(|error| {
                             if error.raw_os_error() == Some(libc::ENOSPC) {
                                 return UploadError::InsufficientSpace;

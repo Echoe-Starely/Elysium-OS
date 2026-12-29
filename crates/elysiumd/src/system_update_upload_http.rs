@@ -60,8 +60,9 @@ pub(super) fn route(
         let Some(length) = length else {
             return error(411, "content_length_required");
         };
-        use crate::system_update_bundle::{MAX_BUNDLE_BYTES, MAX_IMAGE_BYTES, MIN_IMAGE_BYTES};
-        if length > MAX_IMAGE_BYTES || (MAX_BUNDLE_BYTES + 1..MIN_IMAGE_BYTES).contains(&length) {
+        // Variable-size update bundles and disk images can overlap in length.
+        // The signed envelope determines the format after the bounded upload.
+        if length > crate::system_update_bundle::MAX_IMAGE_BYTES {
             return error(413, "update_bundle_too_large");
         }
         if length < crate::system_update_bundle::ROOT_BYTES {
@@ -72,7 +73,7 @@ pub(super) fn route(
             .set_deadline(Instant::now() + UPLOAD_TIMEOUT);
         stage_upload(
             length,
-            |output| copy_sparse_upload(reader, output, length),
+            |output, reserve| copy_sparse_upload(reader, output, length, reserve),
             authorize,
         )
         .map(|receipt| json_response(201, "Created", receipt))
@@ -93,9 +94,8 @@ fn copy_sparse_upload(
     input: &mut impl Read,
     output: &mut std::fs::File,
     length: u64,
+    reserve: u64,
 ) -> Result<(), UploadError> {
-    use std::io::{Seek, SeekFrom};
-    use std::os::fd::AsRawFd;
     let mut remaining = length;
     let mut buffer = [0; 64 * 1024];
     while remaining != 0 {
@@ -103,35 +103,18 @@ fn copy_sparse_upload(
         input
             .read_exact(&mut buffer[..bytes])
             .map_err(|_| UploadError::Interrupted)?;
-        let mut available = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        if unsafe { libc::fstatvfs(output.as_raw_fd(), available.as_mut_ptr()) } != 0 {
-            return Err(UploadError::StorageUnavailable);
-        }
-        let available = unsafe { available.assume_init() };
-        if available.f_bavail.saturating_mul(available.f_frsize) < 16 * 1024 * 1024 + 128 * 1024 {
-            return Err(UploadError::InsufficientSpace);
-        }
-        for block in buffer[..bytes].chunks(4096) {
-            let result = if block.iter().all(|byte| *byte == 0) {
-                output
-                    .seek(SeekFrom::Current(block.len() as i64))
-                    .map(|_| ())
-            } else {
-                output.write_all(block)
-            };
-            result.map_err(|error| {
+        crate::system_update_install::append_sparse(output, &buffer[..bytes], reserve).map_err(
+            |error| {
                 if error.raw_os_error() == Some(libc::ENOSPC) {
                     UploadError::InsufficientSpace
                 } else {
                     UploadError::StorageUnavailable
                 }
-            })?;
-        }
+            },
+        )?;
         remaining -= bytes as u64;
     }
-    output
-        .set_len(length)
-        .map_err(|_| UploadError::StorageUnavailable)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -157,12 +140,12 @@ mod tests {
         let mut body = expected.clone();
         body.push(9);
         let mut input = Cursor::new(body);
-        copy_sparse_upload(&mut input, &mut file, expected.len() as u64).unwrap();
+        copy_sparse_upload(&mut input, &mut file, expected.len() as u64, 0).unwrap();
         assert_eq!(input.position(), expected.len() as u64);
         assert_eq!(std::fs::read(&path).unwrap(), expected);
         assert!(file.metadata().unwrap().blocks() * 512 < expected.len() as u64 / 2);
         assert!(matches!(
-            copy_sparse_upload(&mut input, &mut file, 2),
+            copy_sparse_upload(&mut input, &mut file, 2, 0),
             Err(UploadError::Interrupted)
         ));
         std::fs::remove_file(path).unwrap();

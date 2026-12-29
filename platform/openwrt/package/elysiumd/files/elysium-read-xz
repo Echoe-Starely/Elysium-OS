@@ -1,0 +1,25 @@
+"""Decode the offline Chat browser engine to a private temporary file."""
+import lzma
+import sys
+
+
+def unpack(source, destination, expected):
+    if not 0 < expected <= 480 * 1024**2:
+        raise ValueError('invalid engine length')
+    decoder = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=64 * 1024**2)
+    while not decoder.eof:
+        chunk = source.read(65536) if decoder.needs_input else b''
+        if not chunk and decoder.needs_input:
+            raise ValueError('truncated engine')
+        data = decoder.decompress(chunk, max_length=min(1024**2, expected + 1))
+        expected -= len(data)
+        if expected < 0:
+            raise ValueError('oversized engine')
+        destination.write(data)
+    if expected or decoder.unused_data or source.read(1):
+        raise ValueError('invalid engine extent')
+
+
+if __name__ == '__main__':
+    with open(sys.argv[1], 'rb') as f:
+        unpack(f, sys.stdout.buffer, int(sys.argv[2]))

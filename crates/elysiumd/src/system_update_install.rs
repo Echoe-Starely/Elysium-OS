@@ -153,6 +153,10 @@ pub(crate) use download::{Control as DownloadControl, Download, Route as Downloa
 #[path = "system_github.rs"]
 mod system_github;
 pub(crate) use remote::{download_release, release_snapshot};
+#[path = "system_update_sparse.rs"]
+mod sparse;
+pub(crate) use sparse::append_sparse;
+
 #[path = "system_update_spool.rs"]
 mod spool;
 pub(crate) use spool::{
@@ -196,6 +200,16 @@ fn valid_candidate(active:&str,candidate:&str) -> bool {
 }
 
 impl Layout {
+    fn system_capacity(&self) -> io::Result<u64> {
+        if self.layout != SINGLE_LAYOUT {
+            return Ok(0);
+        }
+        self.partitions.get("system")
+            .and_then(|part| part.sectors.checked_mul(512))
+            .filter(|size| (ROOT_BYTES..=bundle::MAX_SINGLE_ROOT_BYTES).contains(size))
+            .ok_or_else(|| refused("invalid installed system capacity"))
+    }
+
     fn partition_names(&self) -> io::Result<&'static [&'static str]> {
         let names: &[&str] = match (self.layout.as_str(), self.boot_metadata.as_str()) {
             ("elysium-ab-v1-development", "split-env-v1") => &["efi", "A", "B", "data"],
@@ -884,8 +898,9 @@ fn prepare_with_settings(
     if verified.manifest().layout != layout.layout || expected_manifest.is_some_and(|digest| digest != verified.manifest_sha256()) {
         return Err(refused("staged update differs from the selected manifest"));
     }
-    let (mut dev, staging) = if single {
-        single::prepare_device(&layout, path, verified.manifest_sha256())?
+    let payload_bytes = verified.manifest().rootfs.bytes;
+    let (mut dev, mut staging) = if single {
+        single::prepare_device(&layout, path, verified.manifest_sha256(), payload_bytes)?
     } else {
         let dev = devices(&layout, &active)?;
         boot::assert_unarmed(&dev.efi_path, &active)?;
@@ -932,7 +947,7 @@ fn prepare_with_settings(
     dev.inactive.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 128 * 1024];
-    let mut left = ROOT_BYTES;
+    let mut left = payload_bytes;
     while left > 0 {
         let n = left.min(buffer.len() as u64) as usize;
         dev.inactive.read_exact(&mut buffer[..n])?;
@@ -1130,6 +1145,14 @@ fn prepare_with_settings(
     if configuration_hashes(&capture_configuration()?) != current_hashes {
         return Err(refused("configuration changed during preparation"));
     }
+    let (root, configured_bytes) = if single {
+        if policy.release_counter != 1281 {
+            app_platform::bootstrap::check_migration(&image, policy.release_counter)?;
+        }
+        single::ensure_carry_room(root, &mut staging, payload_bytes, layout.system_capacity()?, &expected_uuid)?
+    } else {
+        (root, payload_bytes)
+    };
     let pinned_apps = if single {
         let api = verified.manifest().application_api
             .ok_or_else(|| refused("target does not preserve installed applications"))?;
@@ -1148,7 +1171,7 @@ fn prepare_with_settings(
     root.close()?;
     if let Some(staging) = staging {
         drop(staging);
-        single::record_candidate(&receipt, pinned_apps)?;
+        single::record_candidate(&receipt, pinned_apps, configured_bytes)?;
         replace_file(&Path::new(STATE).join("prepared.json"), &serde_json::to_vec(&receipt)?, 0o600)?;
         return Ok(receipt);
     }

@@ -4,7 +4,7 @@ use std::os::fd::AsRawFd;
 
 const READY: &str = "candidate.elyupd";
 const PARTIAL: &str = ".incoming.elyupd";
-const RESERVED_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const RESERVED_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug)]
 pub(crate) enum UploadError {
@@ -21,6 +21,7 @@ struct Storage {
     path: PathBuf,
     directory: File,
     layout: String,
+    system_bytes: u64,
 }
 
 impl Storage {
@@ -50,7 +51,7 @@ impl Storage {
             if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(Self { path, directory, layout:layout.layout })
+            Ok(Self { path, directory, system_bytes: layout.system_capacity()?, layout: layout.layout })
         };
         open().map_err(|error| {
             if error.kind() == io::ErrorKind::WouldBlock {
@@ -73,12 +74,7 @@ impl Storage {
     }
 
     fn free_bytes(&self) -> io::Result<u64> {
-        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        if unsafe { libc::fstatvfs(self.directory.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let stat = unsafe { stat.assume_init() };
-        Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+        sparse::free_bytes(&self.directory)
     }
 
     fn file_exists(&self, name: &str) -> Result<bool, UploadError> {
@@ -143,9 +139,15 @@ fn ensure_staged_bundle_can_be_replaced(
     Ok(())
 }
 
+pub(super) struct Selection<'a> {
+    pub manifest: &'a str,
+    pub payload: u64,
+    pub sparse: bool,
+}
+
 pub(crate) fn stage_upload(
     length: u64,
-    read_body: impl FnOnce(&mut File) -> Result<(), UploadError>,
+    read_body: impl FnOnce(&mut File, u64) -> Result<(), UploadError>,
     reauthorize: impl FnOnce() -> Result<(), crate::auth::AuthHttpResponse>,
 ) -> Result<serde_json::Value, UploadError> {
     stage_selected(length, None, read_body, reauthorize)
@@ -153,8 +155,8 @@ pub(crate) fn stage_upload(
 
 pub(super) fn stage_selected(
     length: u64,
-    selected_manifest: Option<&str>,
-    read_body: impl FnOnce(&mut File) -> Result<(), UploadError>,
+    selected_manifest: Option<Selection<'_>>,
+    read_body: impl FnOnce(&mut File, u64) -> Result<(), UploadError>,
     reauthorize: impl FnOnce() -> Result<(), crate::auth::AuthHttpResponse>,
 ) -> Result<serde_json::Value, UploadError> {
     if length == 0 || length > bundle::MAX_IMAGE_BYTES {
@@ -172,8 +174,12 @@ pub(super) fn stage_selected(
         .map_err(storage_error)?
         .try_into()
         .map_err(|_| UploadError::StorageUnavailable)?;
-    let is_image_upload = length >= bundle::MIN_IMAGE_BYTES && selected_manifest.is_none();
-    if storage.file_exists(READY)? && !is_image_upload {
+    // Only a verified disk image has explicit replacement semantics.
+    let may_be_image = length >= bundle::MIN_IMAGE_BYTES && selected_manifest.is_none();
+    let check_replacement = || -> Result<(), UploadError> {
+        if !storage.file_exists(READY)? {
+            return Ok(());
+        }
         // A layout conversion or CLI install can leave behind an obsolete
         // browser upload. Keep it until the new upload is fully verified.
         let file = OpenOptions::new()
@@ -186,19 +192,32 @@ pub(super) fn stage_selected(
             &key,
             policy.release_counter,
             &storage.layout,
-        )?;
+        )
+    };
+    if !may_be_image {
+        check_replacement()?;
     }
-    // HTTP uploads store zero blocks as holes and enforce the reserve while
-    // writing. The remote downloader writes a dense file and needs its full size.
-    let required_bytes = if selected_manifest.is_some() {
+    // Browser uploads and the GitHub receiver check space chunk by chunk.
+    // A fixed-channel helper writing directly to disk still needs the full length.
+    let required_bytes = if selected_manifest.as_ref().is_some_and(|s| !s.sparse) {
         length
     } else {
         length.min(64 * 1024 * 1024)
     };
     // The single-slot installer stages a complete candidate on Data before
     // reboot. Keep that space available even for sparse browser uploads.
-    let reserve = if storage.layout == SINGLE_LAYOUT { ROOT_BYTES } else { 0 };
-    if storage.free_bytes().map_err(storage_error)? < required_bytes.saturating_add(RESERVED_BYTES).saturating_add(reserve)
+    let required_root = |payload: u64| -> Result<u64, UploadError> {
+        if storage.layout != SINGLE_LAYOUT {
+            return Ok(0);
+        }
+        if payload > storage.system_bytes {
+            return Err(UploadError::InsufficientSpace);
+        }
+        Ok(payload)
+    };
+    let root = required_root(selected_manifest.as_ref().map_or(ROOT_BYTES, |s| s.payload))?;
+    let reserve = RESERVED_BYTES + root;
+    if storage.free_bytes().map_err(storage_error)? < required_bytes.saturating_add(reserve)
     {
         return Err(UploadError::InsufficientSpace);
     }
@@ -212,7 +231,7 @@ pub(super) fn stage_selected(
         .open(&partial)
         .map_err(storage_error)?;
     let result = (|| {
-        read_body(&mut output)?;
+        read_body(&mut output, reserve)?;
         if output.metadata().map_err(storage_error)?.len() != length {
             return Err(UploadError::Interrupted);
         }
@@ -236,12 +255,19 @@ pub(super) fn stage_selected(
             },
         )
         .map_err(|_| UploadError::InvalidBundle)?;
-        if storage.layout != verified.manifest().layout || is_image_upload != verified.is_system_image()
-            || selected_manifest.is_some_and(|digest| digest != verified.manifest_sha256())
+        let payload = verified.manifest().rootfs.bytes;
+        if storage.layout != verified.manifest().layout
+            || (verified.is_system_image() && !may_be_image)
+            || selected_manifest.is_some_and(|selected| {
+                selected.manifest != verified.manifest_sha256() || selected.payload != payload
+            })
         {
             return Err(UploadError::InvalidBundle);
         }
-        if storage.free_bytes().map_err(storage_error)? < reserve + RESERVED_BYTES {
+        if may_be_image && !verified.is_system_image() {
+            check_replacement()?;
+        }
+        if storage.free_bytes().map_err(storage_error)? < required_root(payload)? + RESERVED_BYTES {
             return Err(UploadError::InsufficientSpace);
         }
         reauthorize().map_err(UploadError::Authorization)?;
