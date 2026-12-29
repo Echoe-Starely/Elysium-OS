@@ -18,11 +18,11 @@ static STARTED: OnceLock<()> = OnceLock::new();
 const HISTORY_MS: u64 = 300_000;
 // Five minutes at five-second intervals, including the left drawing boundary.
 const MAX_POINTS: usize = 61;
-static MONITOR: Mutex<Monitor> = Mutex::new(Monitor {
-    latest: None,
-    recorded_at: None,
-    points: VecDeque::new(),
-});
+static MONITOR: Mutex<Monitor> = Mutex::new(Monitor::new());
+
+#[path = "wan_live.rs"]
+mod live;
+pub(in crate::provider) use live::traffic;
 
 #[derive(Clone)]
 pub(super) struct Link {
@@ -94,6 +94,7 @@ fn interface_index(device: &str) -> Option<u32> {
         .ok()
 }
 
+#[derive(Clone)]
 pub(super) struct Sample {
     link: Link,
     counters: NetworkCounters,
@@ -129,13 +130,23 @@ struct Reading {
     link: Link,
     end: Instant,
     mbps: (f64, f64),
+    elapsed: Duration,
 }
 
 impl Reading {
     fn between(before: &Sample, after: &Sample) -> Option<Self> {
+        Self::measure(before, after, INTERVAL, MAX_GAP)
+    }
+
+    fn measure(
+        before: &Sample,
+        after: &Sample,
+        minimum: Duration,
+        maximum: Duration,
+    ) -> Option<Self> {
         let elapsed = after.at.checked_duration_since(before.at)?;
-        if elapsed < INTERVAL
-            || elapsed > MAX_GAP
+        if elapsed < minimum
+            || elapsed > maximum
             || before.link.uptime == 0
             || !before.link.same_session(&after.link)
         {
@@ -144,6 +155,7 @@ impl Reading {
         Some(Self {
             link: after.link.clone(),
             end: after.at,
+            elapsed,
             mbps: network_rates(before.counters, after.counters, elapsed.as_secs_f64())?,
         })
     }
@@ -176,6 +188,14 @@ fn epoch_ms() -> Option<u64> {
 }
 
 impl Monitor {
+    const fn new() -> Self {
+        Self {
+            latest: None,
+            recorded_at: None,
+            points: VecDeque::new(),
+        }
+    }
+
     fn same_clock(&self, at: Instant, unix_ms: u64) -> bool {
         let (Some(last_at), Some(last)) = (self.recorded_at, self.points.back()) else {
             return true;
@@ -189,13 +209,24 @@ impl Monitor {
     }
 
     fn record(&mut self, reading: Option<Reading>, at: Instant, unix_ms: Option<u64>) {
+        self.record_bounded(reading, at, unix_ms, MAX_POINTS);
+    }
+
+    fn record_bounded(
+        &mut self,
+        reading: Option<Reading>,
+        at: Instant,
+        unix_ms: Option<u64>,
+        capacity: usize,
+    ) {
         self.latest = reading;
         let Some(unix_ms) = unix_ms else {
             self.points.clear();
             self.recorded_at = None;
             return;
         };
-        let same_clock = self.same_clock(at, unix_ms);
+        let same_clock = self.same_clock(at, unix_ms)
+            && self.points.back().is_none_or(|p| p.time_unix_ms < unix_ms);
         if !same_clock {
             self.points.clear();
         }
@@ -208,7 +239,7 @@ impl Monitor {
         });
         // Keep at most one predecessor to clip a real segment at the left edge.
         let start = unix_ms.saturating_sub(HISTORY_MS);
-        while self.points.len() > MAX_POINTS
+        while self.points.len() > capacity
             || self.points.get(1).is_some_and(|p| p.time_unix_ms <= start)
         {
             self.points.pop_front();
@@ -247,18 +278,7 @@ pub(in crate::provider) fn start() {
         }
         if let Err(error) = thread::Builder::new()
             .name("wan-observation".into())
-            .spawn(|| {
-                let mut window = Window::default();
-                loop {
-                    let reading = window.record(observe());
-                    MONITOR.lock().unwrap_or_else(|e| e.into_inner()).record(
-                        reading,
-                        Instant::now(),
-                        epoch_ms(),
-                    );
-                    thread::sleep(INTERVAL);
-                }
-            })
+            .spawn(live::run)
         {
             eprintln!("WAN monitoring unavailable: {error}");
         }

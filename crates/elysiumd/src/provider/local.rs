@@ -615,8 +615,9 @@ fn network_rates(
     let transmitted = after
         .transmitted_bytes
         .checked_sub(before.transmitted_bytes)?;
-    let to_mbps =
-        |bytes: u64| ((bytes as f64 * 8.0 / elapsed_seconds / 1_000_000.0) * 10.0).round() / 10.0;
+    // Preserve sub-kilobit traffic through the API. Only the display picks
+    // the unit and precision; rounding to 0.1 Mbps here erased small reads.
+    let to_mbps = |bytes: u64| bytes as f64 * 8.0 / elapsed_seconds / 1_000_000.0;
     Some((to_mbps(received), to_mbps(transmitted)))
 }
 

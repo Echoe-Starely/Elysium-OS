@@ -132,6 +132,8 @@ button.brand { border:0; background:none; text-align:left; }
 .page-heading { min-height:114px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding-top:16px; }
 .page-heading p { margin-top:10px; font-size:14px; color:var(--os-muted); }
 .heading-actions { display:flex; align-items:center; gap:16px; }
+.home-heading > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.home-heading .heading-actions .pill { flex-shrink:0; white-space:nowrap; }
 .heading-actions .pill,.page-heading > .pill { min-width:134px; }
 .preview-note { padding-top:24px; color:var(--os-muted); font-size:11px; }
 .os-glass { position:relative; min-width:0; border-radius:28px; }
@@ -177,13 +179,31 @@ button.brand { border:0; background:none; text-align:left; }
 .home-port-facts dt { font-size:11px; color:var(--os-muted); }
 .home-port-facts dd { font-size:13px; overflow-wrap:anywhere; user-select:text; }
 .home-port-events { margin-top:20px; padding-top:16px; border-top:1px solid var(--os-divider); }
-.traffic-numbers { display:grid; grid-template-columns:minmax(132px,180px) minmax(132px,180px) 1fr; align-items:end; gap:0; margin-top:24px; }
+.home-overview,.home-traffic { container-type:inline-size; }
+@container (max-width:680px) {
+  .home-traffic,.home-connections { grid-column:1/-1; }
+  .home-connections { min-height:0; }
+}
+.traffic-numbers { display:grid; grid-template-columns:minmax(126px,180px) minmax(126px,180px) 1fr; align-items:end; gap:0; margin-top:24px; }
 .traffic-numbers small { display:block; margin-bottom:6px; }
 .traffic-download::before,.traffic-upload::before { content:""; display:inline-block; width:14px; height:2px; margin-right:6px; vertical-align:middle; background:var(--os-blue); }
 .traffic-upload::before { background:var(--os-muted); }
-.traffic-numbers > small { justify-self:end; margin-right:52px; }
+.traffic-numbers > div { white-space:nowrap; }
+.traffic-period { justify-self:end; display:grid; justify-items:end; font-variant-numeric:tabular-nums; }
+.traffic-period small { min-height:1.4em; }
+.traffic-period eu-segmented { display:flex; padding:2px; border:1px solid var(--os-divider); border-radius:18px; }
+.traffic-period button { border:0; border-radius:15px; padding:0 12px; min-height:30px; background:none; color:var(--os-muted); font-size:12px; }
+.traffic-period button[aria-checked=true] { color:var(--os-text); background:var(--os-selection); font-weight:600; }
+@container (max-width:440px) {
+  .traffic-numbers { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:18px; }
+  .traffic-period { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; justify-self:stretch; margin-top:10px; }
+  .traffic-period small { margin:0; font-size:12px; }
+  .traffic-period button { min-height:34px; }
+  .home-traffic .traffic-numbers > div > span { margin-left:6px; }
+  .home-traffic .traffic-numbers strong { font-size:clamp(24px,9cqi,32px); }
+}
 .traffic-numbers strong,.metric strong,.storage-number strong { font-size:38px; font-weight:550; font-family:Inter,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
-.traffic-numbers span,.metric > span { margin-left:12px; color:var(--os-muted); font-size:12px; }
+.traffic-numbers > div > span,.metric > span { margin-left:12px; color:var(--os-muted); font-size:12px; }
 .trend { margin-top:21px; padding-right:24px; }
 .trend-plot { height:112px; position:relative; }
 .trend-plot svg { display:block; width:100%; height:100%; }
@@ -543,12 +563,10 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
   .page-heading { min-height:100px; padding-top:12px; align-items:flex-start; }
   .heading-actions .pill,.page-heading > .pill { min-width:0; }
   .heading-actions { flex-wrap:wrap; justify-content:end; gap:4px; }
+  .home-heading { padding-bottom:12px; }
   .card { padding:16px; }
   .three-columns { gap:12px; }
   .trend { padding-right:20px; }
-  .traffic-numbers { grid-template-columns:1fr 1fr; }
-  .traffic-numbers > small { display:none; }
-  .traffic-numbers strong { font-size:29px; }
   .event-line { grid-template-columns:8px 1fr; }
   .event-line span { grid-column:2; }
   .diagnostic-line { grid-template-columns:auto 1fr; }

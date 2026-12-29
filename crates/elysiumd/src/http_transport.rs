@@ -1,10 +1,14 @@
 //! Fixed connection workers and bounded, deadline-aware HTTP input.
 use std::{
     io::{self, BufRead, Read},
-    net::TcpStream,
+    net::{TcpListener, TcpStream},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "linux")]
+#[path = "http_keep_alive.rs"]
+mod keep_alive;
 
 pub(crate) const WORKERS: usize = 8;
 pub(crate) const PENDING: usize = 8;
@@ -13,6 +17,11 @@ const RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) struct Connection {
     pub stream: TcpStream,
     pub accepted: Instant,
+    pub reuse: bool,
+    #[cfg(target_os = "linux")]
+    served: u8,
+    #[cfg(target_os = "linux")]
+    slot: Option<Arc<()>>,
 }
 
 impl Connection {
@@ -20,7 +29,54 @@ impl Connection {
         Self {
             stream,
             accepted: Instant::now(),
+            reuse: false,
+            #[cfg(target_os = "linux")]
+            served: 0,
+            #[cfg(target_os = "linux")]
+            slot: None,
         }
+    }
+
+    pub fn may_reuse(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.slot.is_some() && self.served + 1 < keep_alive::REQUEST_LIMIT
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+}
+
+pub(crate) fn serve(
+    listener: TcpListener,
+    handle: impl Fn(&mut Connection) -> io::Result<()> + Send + Sync + 'static,
+) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        keep_alive::serve(listener, handle)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let connections = workers(Arc::new(move |mut connection| {
+            if let Err(error) = handle(&mut connection) {
+                eprintln!("elysiumd request failed: {error}");
+            }
+        }))?;
+        for connection in listener.incoming() {
+            match connection {
+                Ok(stream) => {
+                    if let Err(mpsc::TrySendError::Disconnected(_)) =
+                        connections.try_send(Connection::new(stream))
+                    {
+                        return Err(io::ErrorKind::BrokenPipe.into());
+                    }
+                }
+                Err(error) => eprintln!("elysiumd accept failed: {error}"),
+            }
+        }
+        Ok(())
     }
 }
 

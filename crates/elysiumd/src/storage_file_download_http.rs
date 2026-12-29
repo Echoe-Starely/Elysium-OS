@@ -55,7 +55,7 @@ pub(super) fn serve(
             );
             send(stream, file, selected)
         }
-        Err(response) => write_response(stream, response),
+        Err(response) => write_response(stream, response, false),
     }
 }
 
@@ -244,11 +244,11 @@ fn send(stream: &mut TcpStream, mut file: UserFile, selected: Selection) -> io::
                 "Content-Range".into(),
                 format!("bytes */{}", file.size_bytes),
             ));
-            return write_response_headers(stream, 416, "Range Not Satisfiable", 0, &headers);
+            return write_response_headers(stream, 416, "Range Not Satisfiable", 0, &headers, false);
         }
     };
     let deadline = Instant::now() + TRANSFER_TIMEOUT;
-    write_response_headers(stream, status, reason, remaining, &headers)?;
+    write_response_headers(stream, status, reason, remaining, &headers, false)?;
     let mut buffer = [0; BUFFER_BYTES];
     while remaining != 0 {
         let count = remaining.min(buffer.len() as u64) as usize;

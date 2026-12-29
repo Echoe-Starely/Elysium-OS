@@ -17,8 +17,8 @@ import { readGlassPreferences } from "../services/glassPreferences";
 import { pickLocalUpload } from "../services/localUploadPicker";
 import type { NavigationPlacement } from "../services/interfacePreferences";
 type Glass = ReturnType<typeof readGlassPreferences>;
-const props = defineProps<{ tab:string; snapshot?:SystemSnapshot; theme:"light"|"dark"; placement:NavigationPlacement; glass:Glass; background:string; backgroundError:string; session?:AuthSession }>();
-const emit = defineEmits<{ "update:tab":[value:string]; theme:[value:"light"|"dark"]; placement:[value:NavigationPlacement]; glass:[value:Glass]; background:[value:string]; session:[value:AuthSession] }>();
+const props = defineProps<{ tab:string; snapshot?:SystemSnapshot; theme:"light"|"dark"; placement:NavigationPlacement; glass:Glass; background:string; backgroundError:string; backgroundLoading:boolean; session?:AuthSession }>();
+const emit = defineEmits<{ "update:tab":[value:string]; theme:[value:"light"|"dark"]; placement:[value:NavigationPlacement]; glass:[value:Glass]; background:[value:File | null]; session:[value:AuthSession] }>();
 const tabs = computed(() => [
   { value: "general", label: t('常规', 'General') },
   { value: "appearance", label: t('外观', 'Appearance') },
@@ -42,32 +42,25 @@ const username = ref(props.session?.username ?? "");
 const password = ref(""), nextPassword = ref("");
 const message = ref("");
 const filePicker = ref<HTMLInputElement>();
-const backgroundLoading = ref(false);
 const backgroundMessage = ref("");
-let backgroundReader: FileReader | undefined;
 let backgroundRequest = 0;
 const canSaveLogin = () => !!props.session?.csrfToken && !!password.value && !!username.value.trim() && (username.value.trim() !== props.session?.username || nextPassword.value.length >= 6);
 function tab(value: string) { emit("update:tab",value); message.value = ""; }
 function selectPlacement(value: string) { if (value === "left" || value === "top") emit("placement",value); }
 const glassPreview = import.meta.env.DEV ? `${import.meta.env.BASE_URL}previews/glass/index.html` : "";
-function cancelBackgroundRead() {
-  backgroundRequest++;
-  backgroundReader?.abort();
-  backgroundReader = undefined;
-  backgroundLoading.value = false;
-}
 function restoreBackground() {
-  cancelBackgroundRead();
+  backgroundRequest++;
   backgroundMessage.value = "";
-  emit("background", "");
+  emit("background", null);
 }
 async function chooseBackground() {
   const input = filePicker.value;
-  if (!input) return;
-  const request = backgroundRequest;
+  if (!input || props.backgroundLoading) return;
+  const request = ++backgroundRequest;
+  backgroundMessage.value = "";
   try {
     const file = await pickLocalUpload("background", input);
-    if (file && filePicker.value === input && request === backgroundRequest) useBackground(file);
+    if (file && filePicker.value === input && request === backgroundRequest) emit("background", file);
   } catch {
     if (filePicker.value === input && request === backgroundRequest) backgroundMessage.value = t('背景图片暂时无法读取。', 'Could not read the background image.');
   }
@@ -75,37 +68,12 @@ async function chooseBackground() {
 function importBackground(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0];
   input.value = "";
-  if (file) useBackground(file);
-}
-function useBackground(file: File) {
-  cancelBackgroundRead();
+  if (!file || props.backgroundLoading) return;
+  backgroundRequest++;
   backgroundMessage.value = "";
-  if (!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type) || file.size > 4 * 1024 ** 2) { backgroundMessage.value = t('请选择小于 4 MB 的 PNG、JPEG、WebP 或 GIF 图片。', 'Choose a PNG, JPEG, WebP or GIF under 4 MB.'); return; }
-  const request = backgroundRequest;
-  const reader = new FileReader();
-  backgroundReader = reader;
-  backgroundLoading.value = true;
-  reader.onload = async () => {
-    try {
-      if (typeof reader.result !== "string") throw new Error("Image read failed");
-      const image = new Image();
-      image.src = reader.result;
-      await image.decode();
-      if (request === backgroundRequest) emit("background", reader.result);
-    } catch {
-      if (request === backgroundRequest) backgroundMessage.value = t('无法识别这张图片，请选择有效的图片文件。', 'Unrecognized image. Choose a valid image file.');
-    } finally {
-      if (request === backgroundRequest) backgroundLoading.value = false;
-    }
-  };
-  reader.onerror = () => {
-    if (request !== backgroundRequest) return;
-    backgroundLoading.value = false;
-    backgroundMessage.value = t('背景图片暂时无法读取。', 'Could not read the background image.');
-  };
-  reader.readAsDataURL(file);
+  emit("background", file);
 }
-onBeforeUnmount(cancelBackgroundRead);
+onBeforeUnmount(() => { backgroundRequest++; });
 async function saveLogin() {
   if (!canSaveLogin() || (nextPassword.value && nextPassword.value.length < 6)) return;
   try {
@@ -157,10 +125,12 @@ async function saveLogin() {
       </OsGlass>
       <OsGlass class="card" optical>
         <h2>{{ t('自定义背景', 'Custom background') }}</h2>
-        <p>{{ t('按图片原色显示，玻璃效果应用在卡片上。', 'Keep the original image colors with glass effects on panels.') }}</p>
+        <p>{{ t('原图保存在当前浏览器，玻璃效果只应用在卡片上。', 'The original is saved in this browser. Glass effects apply to cards only.') }}</p>
         <div class="background-preview" :style="background ? {backgroundImage:`url(${JSON.stringify(background)})`} : undefined"></div>
-        <button type="button" class="pill" :aria-busy="backgroundLoading" @click="chooseBackground">{{ backgroundLoading ? t('正在读取图片…', 'Reading image…') : t('上传图片', 'Upload image') }}</button>
-        <button v-if="background" type="button" class="text-action" @click="restoreBackground">{{ t('恢复默认', 'Restore default') }}</button>
+        <div class="form-actions">
+          <button type="button" class="pill" :aria-busy="backgroundLoading" :disabled="backgroundLoading" @click="chooseBackground">{{ backgroundLoading ? t('正在读取图片…', 'Reading image…') : t('上传图片', 'Upload image') }}</button>
+          <button v-if="background" type="button" class="text-action" :disabled="backgroundLoading" @click="restoreBackground">{{ t('恢复默认', 'Restore default') }}</button>
+        </div>
         <input ref="filePicker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden @change="importBackground">
         <p v-if="backgroundMessage || backgroundError" role="status">{{ backgroundMessage || backgroundError }}</p>
       </OsGlass>

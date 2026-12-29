@@ -1054,7 +1054,7 @@ fn live_http_reads_large_chat_bodies_only_after_authentication() {
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 super::super::handle_connection(
-                    Connection::new(server),
+                    &mut Connection::new(server),
                     RuntimeSource::Mock,
                     &DisabledNetworkBusinessGateway,
                     &auth,

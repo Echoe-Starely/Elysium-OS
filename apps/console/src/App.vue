@@ -24,6 +24,7 @@ import { readNavigationPlacement, writeNavigationPlacement, type NavigationPlace
 import { readGlassPreferences, writeGlassPreferences } from "./services/glassPreferences";
 import { consoleGlassPreferences, consoleTheme } from "./integrations/elysium-ui/appearance";
 import { bindWallpaperInk } from "./services/wallpaperInk";
+import { useCustomBackground } from "./services/customBackground";
 import { applicationTabs, chatWorkspaceTab, chatWorkspaceTabs, clearWorkspace, readApplicationTab, readWorkspace, writeWorkspace } from "./services/workspacePreferences";
 import { useWorkspaceNavigation } from "./services/useWorkspaceNavigation";
 import "./styles/console.css";
@@ -64,43 +65,11 @@ provide(consoleGlassPreferences, computed(() => ({
 })));
 watch(glass, value => writeGlassPreferences(value), { deep:true });
 watch(() => glass.value.opacity, opacity => appearance?.update(consoleTheme(theme.value, opacity)));
-const background = ref("");
-const wallpaperUrl = ref<string>();
-const wallpaperLayer = computed(() => wallpaperUrl.value ? `url(${JSON.stringify(wallpaperUrl.value)})` : undefined);
-const wallpaperImage = computed(() => wallpaperLayer.value ?? (background.value ? `url(${JSON.stringify(background.value)})` : undefined));
+const { background, backgroundError, backgroundLoading, changeBackground } = useCustomBackground();
+const wallpaperImage = computed(() => background.value ? `url(${JSON.stringify(background.value)})` : undefined);
 let wallpaperInk:ReturnType<typeof bindWallpaperInk>|undefined;
 watch(background,value=>void wallpaperInk?.update(value));
 watch(theme,()=>wallpaperInk?.refresh(),{flush:"post"});
-const backgroundError = ref("");
-try { const saved = localStorage.getItem("elysium-console-custom-background"); if (saved?.startsWith("data:image/")) background.value = saved; } catch { /* Keep the default background. */ }
-watch(background, (source, _previous, onCleanup) => {
-  wallpaperUrl.value = undefined;
-  const prefix = /^data:(image\/[\w.+-]+);base64,/.exec(source);
-  if (!prefix) return;
-  try {
-    // A short URL keeps large wallpaper data out of CSS custom properties.
-    const decoded = atob(source.slice(prefix[0].length));
-    const bytes = new Uint8Array(decoded.length);
-    for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
-    const url = URL.createObjectURL(new Blob([bytes], { type: prefix[1] }));
-    wallpaperUrl.value = url;
-    onCleanup(() => URL.revokeObjectURL(url));
-  } catch {
-    // Keep the page wallpaper visible while the cards use their transparent tint.
-  }
-}, { immediate: true });
-function changeBackground(value: string) {
-  background.value = value;
-  backgroundError.value = "";
-  try {
-    if (value) localStorage.setItem("elysium-console-custom-background", value);
-    else localStorage.removeItem("elysium-console-custom-background");
-  } catch {
-    backgroundError.value = value
-      ? t('图片已应用，但浏览器未能保存。刷新后可能恢复为之前的背景。', 'Background applied, but this browser could not save it. It may revert on refresh.')
-      : t('默认背景已恢复，但浏览器未能保存。刷新后可能恢复为之前的背景。', 'Default background restored, but this browser could not save it. It may revert on refresh.');
-  }
-}
 
 const { application, requestedApplication, switchApplication, resetApplication } = useWorkspaceNavigation(root, workspace?.application ?? "console");
 const networkVisible = computed(() => application.value === "console" && section.value === "network");
@@ -386,8 +355,8 @@ onBeforeUnmount(() => {
 <template>
   <main ref="root" class="console" :class="{ 'console--wallpaper':background && showWorkspace, 'console--login':!showWorkspace }"
     @pointerdown.capture="beginTouch"
-    :data-world-wallpaper-effects="(glass.blur > 0 || glass.refraction > 0) && (!background || !!wallpaperUrl) || undefined"
-    :style="{ '--console-wallpaper-image': wallpaperLayer, '--world-wallpaper-blur': `${glass.blur}px` }">
+    :data-world-wallpaper-effects="(glass.blur > 0 || glass.refraction > 0) || undefined"
+    :style="{ '--console-wallpaper-image': wallpaperImage, '--world-wallpaper-blur': `${glass.blur}px` }">
     <div v-if="background && showWorkspace" class="console-wallpaper" :style="{ backgroundImage: wallpaperImage }" aria-hidden="true"></div>
     <LoginPage v-if="!showWorkspace" v-model:username="username" v-model:password="password" v-model:confirmation="confirmation" :theme="theme" :setup="setup" :checking="authenticating" :busy="authBusy" :unavailable="authUnavailable" :invalid="authInvalid" :error="authError" @submit="signIn" @retry="initialize" @theme="theme = $event" />
     <OsNotice ref="notice" />
@@ -420,7 +389,10 @@ onBeforeUnmount(() => {
             <WorkspacePlaceholder v-if="!authenticated" :title="sections.find(item => item.id === section)!.label" :description="descriptions[section]!" :checking="authenticating" :error="authError" @retry="initialize" />
             <template v-else>
             <p v-if="authError" role="alert">{{ authError }}</p>
-            <KeepAlive><HomePage v-if="section === 'home'" :snapshot="snapshot" :samples="samples" :error="sampleError" @navigate="navigate" /></KeepAlive>
+            <KeepAlive :key="'Home-' + observationGeneration">
+              <HomePage v-if="section === 'home'" :active="application === 'console' && authenticated && !!session?.capabilities.includes('system.read')"
+                :snapshot="snapshot" :samples="samples" :error="sampleError" @navigate="navigate" @session-expired="initialize" />
+            </KeepAlive>
             <NetworkPage :key="'NetworkPage-' + observationGeneration" v-show="section === 'network'" :visible="networkVisible" :snapshot="networkVisible ? snapshot : undefined" :writable="!!session?.capabilities.includes('network.write')" />
             <WorkspacePlaceholder v-if="waitingForPages" :title="sections.find(item => item.id === section)!.label" :description="descriptions[section]!" :checking="!pagesFailed"
               :error="t('页面加载失败，请检查网络后重试。如果系统刚升级，请先保存其他页面的更改，再刷新浏览器。', 'Could not load this page. Check your connection and try again. If the system just updated, save changes on other pages before reloading the browser.')"
@@ -429,7 +401,7 @@ onBeforeUnmount(() => {
               <KeepAlive :key="'Ecosystem-' + observationGeneration"><Pages.EcosystemPage :theme="theme" v-if="deferredSection === 'ecosystem'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
               <KeepAlive :key="'Storage-' + observationGeneration"><Pages.StoragePage v-if="deferredSection === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
               <KeepAlive :key="'Status-' + observationGeneration"><Pages.StatusPage :visible="deferredSection === 'status'" @refresh="readSystem" v-if="deferredSection === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
-              <KeepAlive :key="'System-' + observationGeneration"><Pages.SystemPage v-if="deferredSection === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
+              <KeepAlive :key="'System-' + observationGeneration"><Pages.SystemPage v-if="deferredSection === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :background-loading="backgroundLoading" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
             </template>
             <footer v-if="preview" class="preview-note">{{ t('开发预览 · 模拟数据', 'Development preview · Sample data') }}</footer>
             </template>

@@ -187,8 +187,8 @@ pub fn serve_with_package_submission(
         source.name()
     );
 
-    let connections = crate::http_transport::workers(Arc::new(move |connection| {
-        if let Err(error) = handle_connection(
+    crate::http_transport::serve(listener, move |connection| {
+        handle_connection(
             connection,
             source,
             network_gateway.as_ref(),
@@ -196,30 +196,8 @@ pub fn serve_with_package_submission(
             recovery.as_ref(),
             (preview.as_deref(), console.as_ref()),
             submission.as_deref(),
-        ) {
-            eprintln!("elysiumd request failed: {error}");
-        }
-    }))?;
-    for connection in listener.incoming() {
-        match connection {
-            Ok(stream) => {
-                // Full admission closes the unprocessed connection immediately;
-                // never block the accept loop on a client or spawn extra workers.
-                match connections.try_send(crate::http_transport::Connection::new(stream)) {
-                    Ok(()) | Err(std::sync::mpsc::TrySendError::Full(_)) => {}
-                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::BrokenPipe,
-                            "HTTP workers unavailable",
-                        ));
-                    }
-                }
-            }
-            Err(error) => eprintln!("elysiumd accept failed: {error}"),
-        }
-    }
-
-    Ok(())
+        )
+    })
 }
 
 pub fn package_preview_enabled(source: RuntimeSource, bind_address: &str) -> bool {
@@ -231,7 +209,7 @@ pub fn package_preview_enabled(source: RuntimeSource, bind_address: &str) -> boo
 }
 
 fn handle_connection(
-    connection: crate::http_transport::Connection,
+    connection: &mut crate::http_transport::Connection,
     source: RuntimeSource,
     network_gateway: &dyn NetworkBusinessGateway,
     authentication_service: &Arc<dyn AuthenticationService>,
@@ -241,23 +219,35 @@ fn handle_connection(
 ) -> io::Result<()> {
     let (preview, console) = local;
     let authentication = authentication_service.as_ref();
-    let crate::http_transport::Connection {
-        mut stream,
-        accepted,
-    } = connection;
+    let can_reuse = connection.may_reuse();
+    let stream = &mut connection.stream;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-
     let mut reader = BufReader::new(crate::http_transport::DeadlineReader::new(
-        &mut stream,
-        accepted,
+        stream,
+        connection.accepted,
     ));
-    let (mut request, length, encodings) = parse_headers(&mut reader)?;
+    // A browser may close an idle socket without sending another request.
+    if reader.fill_buf()?.is_empty() {
+        return Ok(());
+    }
+    let (mut request, length, encodings, persistent) = parse_headers(&mut reader)?;
+    // Only complete, bodyless, non-pipelined reads can return to the wait set.
+    // Never discard read-ahead and then interpret a suffix as a new request.
+    let reuse = can_reuse && persistent && reader.buffer().is_empty();
     let activity = crate::system_observability::activity::identify(&request.method, &request.path);
-    let respond = |stream: &mut TcpStream, response: Response| {
+    let mut respond = |stream: &mut TcpStream, response: Response| {
         if let Some(action) = &activity {
             action.record(response.status);
         }
-        write_response(stream, response)
+        let keep = reuse
+            && response.status == 200
+            && !response.headers.iter().any(|(name, _)| {
+                name.eq_ignore_ascii_case("content-disposition")
+                    || name.eq_ignore_ascii_case("connection")
+            });
+        write_response(stream, response, keep)?;
+        connection.reuse = keep;
+        Ok(())
     };
     #[cfg(target_os="linux")]
     if source==RuntimeSource::Openwrt && std::env::var_os("ELYSIUMD_OPENWRT_BASELINE").is_none(){
@@ -270,31 +260,31 @@ fn handle_connection(
             reader.get_mut().set_deadline(std::time::Instant::now()+Duration::from_secs(180));
             reader.get_mut().set_idle_timeout(Duration::from_secs(12));
             let reply=app_platform_http::route(&mut request,length,authentication,&mut reader);
-            return respond(&mut stream,reply)
+            return respond(stream,reply)
         }
         if path.starts_with("/api/v1/world/")||chat_http::handles(path){
-            if !authentication.enabled(){return respond(&mut stream,json_response(503,"Service Unavailable",json!({"error":"authentication_required"})))}
+            if !authentication.enabled(){return respond(stream,json_response(503,"Service Unavailable",json!({"error":"authentication_required"})))}
             let id=if path.starts_with("/api/v1/world/"){"world"}else{"chat"};
             let cap=app_rpc::capability(id,&request.method);
-            if let Err(e)=authentication.authorize(request.auth_at(path),cap){return respond(&mut stream,auth_response(e))}
+            if let Err(e)=authentication.authorize(request.auth_at(path),cap){return respond(stream,auth_response(e))}
             let limit=match path{
                 world_http::VALIDATE|world_http::IMPORT=>8*1024*1024,
                 chat_http::SEND_MEDIA_PATH|chat_http::LIBRARY_UPLOAD_PATH=>{
                     match chat_http::media_upload_length(request.auth_at(path),length,authentication){
-                        Ok(n)=>n,Err(e)=>return respond(&mut stream,e)
+                        Ok(n)=>n,Err(e)=>return respond(stream,e)
                     }
                 }
                 _=>MAX_BODY_BYTES,
             };
             let n=length.unwrap_or(0);
-            if n>limit as u64{return respond(&mut stream,json_response(413,"Payload Too Large",json!({"error":"upload_too_large"})))}
+            if n>limit as u64{return respond(stream,json_response(413,"Payload Too Large",json!({"error":"upload_too_large"})))}
             if limit>MAX_BODY_BYTES{
                 reader.get_mut().set_deadline(std::time::Instant::now()+Duration::from_secs(45));
                 reader.get_mut().set_idle_timeout(Duration::from_secs(5));
             }
             request.body.resize(n as usize,0);
             reader.read_exact(&mut request.body)?;
-            return app_rpc::proxy(id,request,&mut stream,authentication_service,respond);
+            return app_rpc::proxy(id,request,stream,authentication_service,respond);
         }
     }
     #[cfg(any(test,debug_assertions,not(target_os="linux")))]
@@ -306,7 +296,7 @@ fn handle_connection(
             authentication_service,
             &mut reader,
         );
-        return respond(&mut stream, response);
+        return respond(stream, response);
     }
     #[cfg(any(test,debug_assertions,not(target_os="linux")))]
     if request.path.split('?').next() == Some(world_http::IMPORT) {
@@ -317,7 +307,7 @@ fn handle_connection(
             authentication_service,
             &mut reader,
         );
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             let _ = start.send(());
         }
@@ -326,7 +316,7 @@ fn handle_connection(
     #[cfg(target_os = "linux")]
     if request.path == update_upload::PATH {
         let response = update_upload::route(&request, length, source, authentication, &mut reader);
-        return respond(&mut stream, response);
+        return respond(stream, response);
     }
     #[cfg(target_os = "linux")]
     {
@@ -340,7 +330,7 @@ fn handle_connection(
                 authentication,
                 &mut reader,
             );
-            return respond(&mut stream, response);
+            return respond(stream, response);
         }
         if matches!(
             path,
@@ -352,7 +342,7 @@ fn handle_connection(
                 length,
                 source,
                 authentication,
-                &mut stream,
+                stream,
             );
         }
     }
@@ -362,7 +352,7 @@ fn handle_connection(
             chat_http::media_upload_length(request.auth_at(&request.path), length, authentication);
         let size = match admission {
             Ok(size) => size,
-            Err(response) => return respond(&mut stream, response),
+            Err(response) => return respond(stream, response),
         };
         #[cfg(target_os = "linux")]
         {
@@ -374,7 +364,7 @@ fn handle_connection(
         request.body.resize(size, 0);
         if reader.read_exact(&mut request.body).is_err() {
             return respond(
-                &mut stream,
+                stream,
                 json_response(
                     400,
                     "Bad Request",
@@ -383,13 +373,13 @@ fn handle_connection(
             );
         }
         let response = chat_http::route(request.auth_at(&request.path), source, authentication);
-        return respond(&mut stream, response);
+        return respond(stream, response);
     }
     read_body(&mut request, length, &mut reader)?;
     #[cfg(any(test,debug_assertions,not(target_os="linux")))]
     if world_http::handles(request.path.split('?').next().unwrap_or(&request.path)) {
         let (response, start) = world_http::route(&request, source, authentication_service);
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             let _ = start.send(());
         }
@@ -406,7 +396,7 @@ fn handle_connection(
         if path == container_image_import::PATH {
             let (response, start) =
                 container_image_import::route(&request, query, source, authentication_service);
-            respond(&mut stream, response)?;
+            respond(stream, response)?;
             if let Some(start) = start {
                 let _ = start.send(());
             }
@@ -416,14 +406,14 @@ fn handle_connection(
     #[cfg(target_os = "linux")]
     if request.path.split('?').next() == Some(update_remote::PATH) {
         return respond(
-            &mut stream,
+            stream,
             update_remote::route(&request, source, authentication),
         );
     }
     #[cfg(target_os = "linux")]
     if request.path == storage_capacity::PATH {
         let (response, start) = storage_capacity::route(&request, source, authentication_service);
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             storage_capacity::release(&request, authentication, start);
         }
@@ -432,14 +422,14 @@ fn handle_connection(
     #[cfg(target_os = "linux")]
     if request.path == storage_repartition_http::PATH {
         return respond(
-            &mut stream,
+            stream,
             storage_repartition_http::route(&request, source, authentication_service),
         );
     }
     #[cfg(target_os = "linux")]
     if request.path == system_power::PATH {
         let (response, start) = system_power::route(&request, source, authentication_service);
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             system_power::release(&request, authentication, start);
         }
@@ -448,7 +438,7 @@ fn handle_connection(
     #[cfg(target_os = "linux")]
     if request.path == system_restart::PATH {
         let (response, start) = system_restart::route(&request, source, authentication);
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             system_restart::release(&request, authentication, start);
         }
@@ -460,7 +450,7 @@ fn handle_connection(
         update_tasks::PATH | update_tasks::RESTORE_PATH | update_tasks::RESTORE_STATUS_PATH
     ) {
         let (response, start) = update_tasks::route(&request, source, authentication);
-        respond(&mut stream, response)?;
+        respond(stream, response)?;
         if let Some(start) = start {
             update_tasks::release(&request, authentication, start);
         }
@@ -479,7 +469,7 @@ fn handle_connection(
                 preview,
             )
         });
-    respond(&mut stream, response)
+    respond(stream, response)
 }
 
 #[derive(Debug, Clone)]
@@ -514,7 +504,7 @@ impl Request {
 
 #[cfg(test)]
 fn parse_request(reader: &mut impl BufRead) -> io::Result<Request> {
-    let (mut request, length, _) = parse_headers(reader)?;
+    let (mut request, length, _, _) = parse_headers(reader)?;
     read_body(&mut request, length, reader)?;
     Ok(request)
 }
@@ -533,7 +523,7 @@ fn read_body(request: &mut Request, length: Option<u64>, reader: &mut impl Read)
 
 fn parse_headers(
     reader: &mut impl BufRead,
-) -> io::Result<(Request, Option<u64>, console_http::AcceptEncoding)> {
+) -> io::Result<(Request, Option<u64>, console_http::AcceptEncoding, bool)> {
     let request_line = crate::http_transport::line(reader, MAX_REQUEST_LINE_BYTES)?;
 
     let mut parts = request_line.split_whitespace();
@@ -547,6 +537,10 @@ fn parse_headers(
         ));
     }
 
+    let mut persistent = method == "GET"
+        && version == "HTTP/1.1"
+        && parts.next().is_none()
+        && request_line.ends_with("\r\n");
     let mut header_bytes = 0;
     let mut content_length = None;
     let mut content_type = None;
@@ -559,6 +553,7 @@ fn parse_headers(
     let mut encodings = console_http::AcceptEncoding::default();
     loop {
         let line = crate::http_transport::line(reader, (MAX_HEADER_BYTES - header_bytes).max(2))?;
+        persistent &= line.ends_with("\r\n");
         if line == "\r\n" || line == "\n" {
             break;
         }
@@ -575,7 +570,23 @@ fn parse_headers(
                 "invalid HTTP header",
             ));
         };
-        if name.eq_ignore_ascii_case("content-length") {
+        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid HTTP header name",
+            ));
+        }
+        if name.eq_ignore_ascii_case("connection") {
+            // Honor close in any field, including repeated and mixed-case lists.
+            persistent &= value
+                .split(',')
+                .all(|option| option.trim().eq_ignore_ascii_case("keep-alive"));
+        } else if name.eq_ignore_ascii_case("upgrade")
+            || name.eq_ignore_ascii_case("expect")
+            || name.eq_ignore_ascii_case("proxy-connection")
+        {
+            persistent = false;
+        } else if name.eq_ignore_ascii_case("content-length") {
             if content_length.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -616,6 +627,7 @@ fn parse_headers(
         }
     }
 
+    persistent &= host.is_some() && content_length.unwrap_or(0) == 0;
     Ok((
         Request {
             method,
@@ -633,6 +645,7 @@ fn parse_headers(
         },
         content_length,
         encodings,
+        persistent,
     ))
 }
 
@@ -817,6 +830,7 @@ fn route_request_with_recovery(
         }
         "/api/v1/system/snapshot"
         | "/api/v1/system/performance"
+        | "/api/v1/system/traffic"
         | "/api/v1/system/status"
         | "/api/v1/system/update/status"
         | "/api/v1/storage/pool"
@@ -1210,6 +1224,24 @@ fn route_request_with_recovery(
                 json!({ "error": "source_unavailable", "message": error.message() }),
             ),
         },
+        "/api/v1/system/traffic" => {
+            let since = match request.path.split_once('?') {
+                None => None,
+                Some((_, query)) => {
+                    let Some(cursor) = query.strip_prefix("since=")
+                        .filter(|v| v.bytes().all(|b| b.is_ascii_digit()))
+                        .and_then(|v| v.parse::<u64>().ok())
+                    else {
+                        return json_response(400, "Bad Request", json!({"error":"invalid_cursor"}));
+                    };
+                    Some(cursor)
+                }
+            };
+            match source.traffic(since) {
+                Some(traffic) => json_response(200, "OK", traffic),
+                None => json_response(503, "Service Unavailable", json!({"error":"traffic_unavailable"})),
+            }
+        }
         "/api/v1/system/performance" => match source.performance() {
             Ok(value) => json_response(200, "OK", value),
             Err(_) => json_response(
@@ -1436,25 +1468,30 @@ fn auth_response(value: AuthHttpResponse) -> Response {
     response
 }
 
-fn write_response(stream: &mut TcpStream, response: Response) -> io::Result<()> {
+fn write_response(stream: &mut TcpStream, response: Response, keep_alive: bool) -> io::Result<()> {
+    // Write headers and small JSON bodies together on a reused connection.
+    let mut stream = std::io::BufWriter::new(stream);
     write_response_headers(
-        stream,
+        &mut stream,
         response.status,
         response.reason,
         response.body.len() as u64,
         &response.headers,
+        keep_alive,
     )?;
     stream.write_all(&response.body)?;
     stream.flush()
 }
 
 fn write_response_headers(
-    stream: &mut TcpStream,
+    stream: &mut impl Write,
     status: u16,
     reason: &str,
     content_length: u64,
     headers: &[(String, String)],
+    keep_alive: bool,
 ) -> io::Result<()> {
+    let connection = if keep_alive { "keep-alive" } else { "close" };
     let content_type = headers
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
@@ -1467,11 +1504,16 @@ fn write_response_headers(
         .map_or("no-store", |(_, value)| value.as_str());
     write!(
         stream,
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: {connection}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
         status, reason, content_type, content_length, cache_control
     )?;
     for (name, value) in headers {
-        if name.eq_ignore_ascii_case("content-type") || name.eq_ignore_ascii_case("cache-control") {
+        if name.eq_ignore_ascii_case("content-type")
+            || name.eq_ignore_ascii_case("cache-control")
+            || name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("transfer-encoding")
+            || name.eq_ignore_ascii_case("connection")
+        {
             continue;
         }
         write!(stream, "{name}: {value}\r\n")?;
@@ -1482,6 +1524,52 @@ fn write_response_headers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_reuse_is_limited_to_single_bodyless_http11_reads() {
+        let reusable = |line: &str, headers: &str| {
+            let wire = format!("{line}\r\nHost: router.test\r\n{headers}\r\n");
+            parse_headers(&mut wire.as_bytes()).unwrap().3
+        };
+        let get = "GET /healthz HTTP/1.1";
+        assert!(reusable(get, ""));
+        assert!(reusable(get, "Connection: Keep-Alive\r\nContent-Length: 0\r\n"));
+        for headers in [
+            "Connection: close\r\n",
+            "Connection: keep-alive, CLOSE\r\n",
+            "Connection: close\r\nConnection: Keep-Alive\r\n",
+            "Upgrade: example\r\n",
+            "Proxy-Connection: Keep-Alive\r\n",
+            "Expect: 100-continue\r\n",
+            "Content-Length: 2\r\n",
+        ] {
+            assert!(!reusable(get, headers), "{headers}");
+        }
+        for line in ["GET /healthz HTTP/1.0", "POST /healthz HTTP/1.1"] {
+            assert!(!reusable(line, "Connection: keep-alive\r\n"));
+        }
+        assert!(!parse_headers(&mut b"GET / HTTP/1.1\r\n\r\n".as_slice()).unwrap().3);
+        assert!(!parse_headers(&mut b"GET / HTTP/1.1\nHost: router.test\n\n".as_slice()).unwrap().3);
+    }
+
+    #[test]
+    fn http_response_framing_is_owned_by_the_transport() {
+        for keep in [true, false] {
+            let mut wire = Vec::new();
+            write_response_headers(&mut wire, 200, "OK", 29, &[
+                ("Connection".into(), "ignored".into()),
+                ("Content-Length".into(), "12".into()),
+                ("Transfer-Encoding".into(), "chunked".into()),
+            ], keep).unwrap();
+            let headers = String::from_utf8(wire).unwrap();
+            assert_eq!(headers.matches("Connection:").count(), 1);
+            assert_eq!(headers.matches("Content-Length:").count(), 1);
+            assert!(headers.contains("Content-Length: 29\r\n"));
+            assert!(headers.contains("Cache-Control: no-store\r\n"));
+            assert!(!headers.contains("Transfer-Encoding:"));
+            assert!(headers.contains(if keep { "Connection: keep-alive\r\n" } else { "Connection: close\r\n" }));
+        }
+    }
 
     #[test]
     fn http_request_parser_bounds_lines_headers_and_body_before_dispatch() {
@@ -2482,6 +2570,21 @@ mod tests {
         let response = route("GET", "/api/v1/system/snapshot", RuntimeSource::Openwrt);
 
         assert_eq!(response.status, 503);
+    }
+
+    #[test]
+    fn live_traffic_is_read_only_and_never_uses_fixture_rates() {
+        let endpoint = "/api/v1/system/traffic";
+        let read = request("GET", &format!("{endpoint}?since=1234"));
+        assert_eq!(
+            route_request(&read, RuntimeSource::Mock, &Gateway, &RejectingAuthentication).status,
+            401
+        );
+        assert_eq!(route("POST", endpoint, RuntimeSource::Mock).status, 405);
+        assert_eq!(route("GET", endpoint, RuntimeSource::Mock).status, 503);
+        for cursor in ["?since=", "?since=-1", "?since=a", "?since=1&a=1", "?other=1"] {
+            assert_eq!(route("GET", &format!("{endpoint}{cursor}"), RuntimeSource::Mock).status, 400);
+        }
     }
 
     #[test]

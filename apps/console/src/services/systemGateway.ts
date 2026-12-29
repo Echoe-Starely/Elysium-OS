@@ -1,5 +1,7 @@
 import { t } from "./language";
 import {
+  isLiveTraffic,
+  type LiveTraffic,
   isSystemSnapshot,
   isSystemStatusSnapshot,
   type SystemSnapshot,
@@ -10,6 +12,7 @@ import { GatewayHttpError } from "./authGateway";
 
 export interface SystemGateway {
   readSnapshot(): Promise<SystemSnapshot>;
+  readTraffic(since: number | undefined, signal: AbortSignal): Promise<LiveTraffic>;
   readStatus(): Promise<SystemStatusSnapshot>;
 }
 
@@ -52,6 +55,18 @@ export class HttpSystemGateway implements SystemGateway {
     return payload;
   }
 
+  async readTraffic(since: number | undefined, signal: AbortSignal): Promise<LiveTraffic> {
+    const url = "/api/v1/system/traffic" + (since === undefined ? "" : "?since=" + since);
+    const response = await this.fetcher(url, {
+      credentials: "same-origin", cache: "no-store", signal,
+      headers: { Accept: "application/json" }, method: "GET",
+    });
+    if (!response.ok) throw await gatewayError(response);
+    const payload: unknown = await response.json();
+    if (!isLiveTraffic(payload)) throw new Error(t("无法识别网络速率数据", "Invalid network traffic sample"));
+    return payload;
+  }
+
   async readStatus(): Promise<SystemStatusSnapshot> {
     const response = await this.fetcher(this.statusEndpoint, {
       headers: { Accept: "application/json" },
@@ -79,6 +94,11 @@ export class DevelopmentFallbackSystemGateway implements SystemGateway {
       console.warn("elysiumd unavailable; using the explicit development fixture", error);
       return structuredClone(systemSnapshotFixture);
     }
+  }
+
+  readTraffic(since: number | undefined, signal: AbortSignal) {
+    // A development fixture cannot provide real counter readings.
+    return this.remote.readTraffic(since, signal);
   }
 
   async readStatus(): Promise<SystemStatusSnapshot> {

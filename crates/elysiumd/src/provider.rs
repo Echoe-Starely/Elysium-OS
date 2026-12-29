@@ -36,6 +36,13 @@ impl RuntimeSource {
         }
     }
 
+    pub(crate) fn traffic(self, since: Option<u64>) -> Option<crate::contract::LiveTraffic> {
+        if self != Self::Openwrt || std::env::var_os(OPENWRT_BASELINE_ENV).is_some() {
+            return None;
+        }
+        local::wan_window::traffic(since)
+    }
+
     pub fn performance(self) -> Result<Value, ProviderError> {
         if self != Self::Openwrt || std::env::var_os(OPENWRT_BASELINE_ENV).is_some() {
             return Err(ProviderError::Unavailable("实时性能采样不可用".into()));

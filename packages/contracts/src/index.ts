@@ -107,6 +107,10 @@ export interface NavigationSection {
 const cpuTemperatureSources = ["package", "hottestCore", "die", "soc"] as const;
 export type CpuTemperatureSource = typeof cpuTemperatureSources[number];
 
+export interface LiveTraffic extends WanTrafficHistory {
+  intervalMs: number | null;
+}
+
 export interface WanTrafficHistory {
   asOfUnixMs: number;
   points: Array<{
@@ -459,9 +463,9 @@ function isNullableNonNegativeInteger(value: unknown): boolean {
   return value === null || isNonNegativeInteger(value);
 }
 
-function isWanTrafficHistory(value: unknown): value is WanTrafficHistory {
+function isWanTrafficHistory(value: unknown, limit = 61): value is WanTrafficHistory {
   if (!isRecord(value) || !isNonNegativeInteger(value.asOfUnixMs) || value.asOfUnixMs > 8.64e15
-    || !Array.isArray(value.points) || value.points.length > 61) return false;
+    || !Array.isArray(value.points) || value.points.length > limit) return false;
   const end = value.asOfUnixMs;
   let previous = -1;
   for (const point of value.points) {
@@ -472,6 +476,15 @@ function isWanTrafficHistory(value: unknown): value is WanTrafficHistory {
     previous = point.timeUnixMs;
   }
   return true;
+}
+
+export function isLiveTraffic(value: unknown): value is LiveTraffic {
+  if (!isRecord(value) || !isWanTrafficHistory(value, 301)) return false;
+  const latest = value.points.at(-1);
+  const measured = latest && latest.downloadMbps !== null && latest.uploadMbps !== null;
+  return measured
+    ? isNonNegativeInteger(value.intervalMs) && value.intervalMs >= 1000 && value.intervalMs <= 7000
+    : value.intervalMs === null;
 }
 
 export function isSystemSnapshot(value: unknown): value is SystemSnapshot {

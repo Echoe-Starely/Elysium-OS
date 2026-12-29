@@ -66,6 +66,15 @@ pub struct TrafficHistory {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LiveTraffic {
+    #[serde(flatten)]
+    pub history: TrafficHistory,
+    /// Measured duration of the last pair of counters, not the poll period.
+    pub interval_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrafficPoint {
     pub time_unix_ms: u64,
     pub download_mbps: Option<f64>,
