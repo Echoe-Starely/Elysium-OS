@@ -90,6 +90,28 @@ def retire_chat_adapters(root, kit, key):
         (directory / (name + '.py')).unlink(missing_ok=True)
 
 
+# The previous system copies the live native apps into this fixed-size
+# filesystem *before* slot growth. A separately updated World can be much
+# larger than the bundled version. Allow for the 49,096,404-byte World core,
+# Chat, configuration files and ext4 allocation overhead.
+MIN_CARRY_BYTES = 52 * 1024**2
+
+
+def check_upgrade_room(root):
+    free = shutil.disk_usage(root).free
+    if free < MIN_CARRY_BYTES:
+        # This benchmark is independent of the runtime, CLI and shims.
+        tool = root / 'usr/bin/containerd-stress'
+        if tool.exists() or tool.is_symlink():
+            require(tool.resolve() == tool and tool.is_file() and tool.stat().st_nlink == 1,
+                    'unexpected containerd-stress path')
+            tool.unlink()
+            free = shutil.disk_usage(root).free
+    require(free >= MIN_CARRY_BYTES,
+            f'insufficient space to preserve installed applications: {free} < {MIN_CARRY_BYTES}')
+    print(f'Application migration space: {free} bytes available, {MIN_CARRY_BYTES} required')
+
+
 def install(root, a, key):
     image = root / 'etc/elysium/image.json'
     info = json.loads(image.read_bytes())
@@ -174,6 +196,7 @@ def main():
         run('mount', '-o', 'loop,nodev,nosuid,noexec', ext, root)
         try:
             package = install(root, a, key)
+            check_upgrade_room(root)
             subprocess.run(['fstrim', root], check=False)
         finally:
             run('umount', root)
