@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t } from "../services/language";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import type { ElysiumChangeDetail, ElysiumSegmentedElement } from "@elysium/ui";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { bindSelectionIndicator, type ElysiumChangeDetail, type ElysiumSegmentedElement } from "@elysium/ui";
 import type { AuthSession, AvailableSystemUpdate, SystemDownloadRoute, SystemReleaseSnapshot, SystemUpdateAction, SystemUpdateSnapshot, SystemUpdateTask } from "@elysium/os-contracts";
 import ActionButton from "../components/ActionButton.vue";
 import OsGlass from "../components/OsGlass.vue";
+import { timing } from "../integrations/elysium-ui/appearance";
+import { filledRail } from "../integrations/elysium-ui/rail";
 import { pickLocalUpload } from "../services/localUploadPicker";
 import { applicationPlatform } from "../services/applicationPlatform";
 import { type DownloadControl, downloadEta, installSubmissionError, systemTaskError, canManageSystemUpdate, systemUpdateDownloadProgress, systemUpdateErrorMessage, systemUpdateGateway as gateway } from "../services/systemUpdateGateway";
@@ -21,6 +23,21 @@ const onlineMessage = ref("");
 const checking = ref(false);
 const selectedRoute = ref<SystemDownloadRoute>("world");
 const switchingTo = ref<SystemDownloadRoute>();
+const displayedRoute = computed(() => switchingTo.value ?? selectedRoute.value);
+const routePicker = ref<ElysiumSegmentedElement>();
+const routeIndicator = ref<HTMLElement>();
+const indicatorConfig = () => ({
+  target: routePicker.value?.querySelector<HTMLButtonElement>(`button[value="${displayedRoute.value}"]`) ?? null,
+  timing: timing(240),
+  reducedMotion: "system" as const,
+});
+let selection: ReturnType<typeof bindSelectionIndicator> | undefined;
+onMounted(() => {
+  selection = bindSelectionIndicator({ root: routePicker.value!, indicator: routeIndicator.value! }, indicatorConfig());
+});
+watch(displayedRoute, () => selection?.update(indicatorConfig()), { flush: "post" });
+onBeforeUnmount(() => selection?.dispose());
+
 const pendingBundles = ref<string[]>([]);
 let latestTimer: number | undefined;
 async function readBundles() {
@@ -212,7 +229,7 @@ async function selectRoute(event: CustomEvent<ElysiumChangeDetail>) {
   const next = event.detail.value;
   const picker = event.currentTarget as ElysiumSegmentedElement;
   if (routeLocked.value || (next !== "world" && next !== "direct")) {
-    picker.select(switchingTo.value ?? selectedRoute.value, { emit: false });
+    picker.select(displayedRoute.value, { emit: false });
     return;
   }
   if (next === selectedRoute.value) return;
@@ -403,8 +420,11 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
         <span>{{ t('更新线路', 'Update route') }}</span>
         <small>{{ t('检查和下载更新时，线路不会自动切换。', 'Checks and downloads stay on the selected route.') }}</small>
       </div>
-      <eu-segmented :aria-label="t('更新线路', 'Update route')" :value="switchingTo ?? selectedRoute"
+      <eu-segmented ref="routePicker" :aria-label="t('更新线路', 'Update route')" :value="displayedRoute"
         :aria-busy="!!switchingTo" @eu-change="selectRoute">
+        <span ref="routeIndicator" class="route-selection" aria-hidden="true">
+          <OsGlass as="span" class="range-rail range-rail--filled" v-bind="filledRail" />
+        </span>
         <button type="button" value="world" :disabled="routeLocked">{{ t('World 代理', 'World proxy') }}</button>
         <button type="button" value="direct" :disabled="routeLocked">{{ t('直连', 'Direct') }}</button>
       </eu-segmented>
@@ -466,9 +486,15 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
 .online-update .service-line { margin-top:12px; }
 .update-route { padding-block:0.5rem 1rem; gap:0.75rem; }
 .update-route small { display:block; margin-top:0.25rem; }
-.update-route eu-segmented { display:flex; padding:3px; border-radius:2rem; background:var(--button-fill); }
-.update-route button { border:0; background:none; padding:0.5rem 1rem; min-height:44px; min-width:5rem; border-radius:2rem; font-size:0.875rem; }
-.update-route button[aria-checked=true] { background:var(--os-text); color:var(--os-canvas); font-weight:600; }
+.update-route eu-segmented { position:relative; display:flex; padding:3px; border-radius:2rem; background:var(--button-fill); }
+.route-selection { position:absolute; pointer-events:none; border-radius:inherit; }
+.route-selection .range-rail { display:block; width:100%; height:100%; border-radius:inherit; }
+.update-route button { position:relative; border:0; background:none; padding:0.5rem 1rem; min-height:44px; min-width:5rem; border-radius:2rem; font-size:0.875rem; }
+.update-route button[aria-checked=true] { color:var(--os-text); font-weight:600; }
+@media (forced-colors:active) {
+  .route-selection { display:none; }
+  .update-route button[aria-checked=true] { border:2px solid Highlight; }
+}
 @media (forced-colors:none) {
   .update-route button:focus-visible {
     outline-color:transparent;
