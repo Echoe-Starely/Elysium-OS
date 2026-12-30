@@ -11,7 +11,7 @@ const native = computed(() => props.kind === "traffic" ? props.trafficHistory : 
 const end = computed(() => native.value
   ? native.value.points.at(-1)?.timeUnixMs ?? 0
   : props.samples.at(-1)?.time ?? 0);
-const spanMs = computed(() => props.kind === "traffic" && props.minutes === 1 ? 60_000 : trendWindowMs);
+const spanMs = computed(() => props.minutes === 1 ? 60_000 : trendWindowMs);
 const timeFormat = computed(() => {
   const options: Intl.DateTimeFormatOptions = {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
@@ -39,7 +39,8 @@ const lines = computed(() => {
 const ready = computed(() => lines.value.some(line => line.connected));
 
 // Pin the selected measurement to its timestamp as the window slides.
-const choices = computed(() => props.kind === "traffic" ? visible.value : []);
+const choices = computed(() => props.kind === "cpu" && !visible.value.some(row => row.cpuPercent != null)
+  ? [] : visible.value);
 const picked = ref<number>();
 watch(spanMs, () => { picked.value = undefined; });
 const index = computed(() => choices.value.findIndex(p => p.time === picked.value));
@@ -68,66 +69,85 @@ function label(value: number | null) {
 }
 const inspected = computed(() => {
   const p = selection.value ?? choices.value.at(-1);
-  return p && { time: timeFormat.value.format(p.time), down: label(p.downloadMbps), up: label(p.uploadMbps) };
+  if (!p) return;
+  const time = timeFormat.value.format(p.time);
+  if (props.kind === "cpu") {
+    const cpu = p.cpuPercent == null ? t("暂无读数", "No reading") : p.cpuPercent + "%";
+    return { time, cpu, description: time + " CPU " + cpu };
+  }
+  const down = label(p.downloadMbps), up = label(p.uploadMbps);
+  return { time, down, up, description: time + " " + t("下行", "Download") + " " + down + " " + t("上行", "Upload") + " " + up };
+});
+const title = computed(() => {
+  if (props.kind === "cpu") return props.minutes === 1
+    ? t("最近一分钟处理器用量", "CPU usage over the last minute")
+    : t("最近五分钟处理器用量", "CPU usage over the last five minutes");
+  return props.minutes === 1 ? t("最近一分钟上下行速率", "Traffic over the last minute")
+    : t("最近五分钟上下行速率", "Traffic over the last five minutes");
 });
 </script>
 
 <template>
-  <figure class="trend" :class="{ 'traffic-trend': kind === 'traffic' }" :aria-label="kind === 'traffic' ? (minutes === 1 ? t('最近一分钟上下行速率', 'Traffic over the last minute') : t('最近五分钟上下行速率', 'Traffic over the last five minutes')) : t('最近五分钟处理器用量', 'CPU usage over the last five minutes')">
+  <figure class="trend" :class="kind === 'traffic' ? 'traffic-trend' : 'cpu-trend'" :aria-label="title">
     <div class="trend-plot">
       <div v-for="line in lines" :key="line.field" class="plot-lane" :class="{ 'plot-lane--up': line.field === 'uploadMbps' }" aria-hidden="true">
         <svg viewBox="0 0 640 112" preserveAspectRatio="none">
           <path class="plot-grid" d="M0 6H640M0 40H640M0 74H640M0 108H640" />
           <path class="plot-series" :class="{ 'plot-series--second': line.field === 'uploadMbps' }" :d="line.path" />
         </svg>
-        <i v-if="kind === 'traffic' && line.latest !== undefined" class="plot-tip" :style="{ top: line.latest + '%' }"></i>
+        <i v-if="line.latest !== undefined" class="plot-tip" :style="{ top: line.latest + '%' }"></i>
         <i v-if="selection && line.top(selection) !== undefined" class="plot-tip plot-tip--picked"
           :style="{ left: percent(selection.time) + '%', top: line.top(selection) + '%' }"></i>
         <div class="plot-scale">
           <span v-if="line.scale.unit" class="plot-unit">
-            {{ line.field === 'uploadMbps' ? t('上行', 'Up') : t('下行', 'Down') }} {{ line.scale.unit }}
+            {{ line.field === 'cpuPercent' ? 'CPU' : line.field === 'uploadMbps' ? t('上行', 'Up') : t('下行', 'Down') }} {{ line.scale.unit }}
           </span>
           <span v-for="(tick, i) in line.scale.ticks" :key="i">{{ tick }}</span>
         </div>
       </div>
       <span v-if="!ready" class="trend-empty">{{ t('等待更多采样', 'Waiting for more samples') }}</span>
       <div v-if="inspected" class="plot-probe" role="slider" tabindex="0"
-        :aria-label="t('查看上下行采样', 'Inspect traffic samples')" :aria-valuemin="0" :aria-valuemax="choices.length - 1"
+        :aria-label="kind === 'cpu' ? t('查看处理器采样', 'Inspect CPU samples') : t('查看上下行采样', 'Inspect traffic samples')" :aria-valuemin="0" :aria-valuemax="choices.length - 1"
         :aria-valuenow="index < 0 ? choices.length - 1 : index"
-        :aria-valuetext="inspected.time + ' ' + t('下行', 'Download') + ' ' + inspected.down + ' ' + t('上行', 'Upload') + ' ' + inspected.up"
+        :aria-valuetext="inspected.description"
         @pointermove="inspect" @pointerdown="inspect" @pointerleave="e => { if (e.pointerType !== 'touch') picked = undefined }"
         @pointercancel="picked = undefined" @focus="picked ??= choices.at(-1)?.time" @blur="picked = undefined" @keydown="move">
         <i v-if="selection" :style="{left: percent(selection.time) + '%'}"></i>
       </div>
     </div>
-    <figcaption v-if="kind === 'traffic'" class="trend-clock">
+    <figcaption class="trend-clock">
       <span v-if="selection && inspected" class="plot-reading">
         <time :datetime="new Date(selection.time).toISOString()">{{ inspected.time }}</time>
-        <span class="traffic-download">{{ t('下行', 'Down') }} {{ inspected.down }}</span>
-        <span class="traffic-upload">{{ t('上行', 'Up') }} {{ inspected.up }}</span>
+        <span v-if="kind === 'cpu'" class="cpu-reading">CPU {{ inspected.cpu }}</span>
+        <template v-else>
+          <span class="traffic-download">{{ t('下行', 'Down') }} {{ inspected.down }}</span>
+          <span class="traffic-upload">{{ t('上行', 'Up') }} {{ inspected.up }}</span>
+        </template>
       </span>
       <template v-else-if="end">
         <time v-for="mark in times" :key="mark.left" :class="{ middle: mark.left === 50 }" :datetime="new Date(mark.time).toISOString()"
           :style="{ left: mark.left + '%' }">{{ mark.label }}</time>
       </template>
     </figcaption>
-    <figcaption v-else><span>{{ t('5 分钟前', '5 min ago') }}</span><span>{{ t('现在', 'Now') }}</span></figcaption>
   </figure>
 </template>
 
 <style scoped>
 .plot-series { stroke-linecap: round; stroke-linejoin: round; }
 .plot-lane { position: relative; height: 100%; }
-.traffic-trend { --scale-width: 56px; padding-right: var(--scale-width); margin-top: 28px; }
+.cpu-trend { --scale-width: 44px; }
+.cpu-trend .trend-plot { height: 132px; }
+.cpu-reading { color: var(--os-text); }
+.traffic-trend { --scale-width: 56px; }
+.trend { container-type: inline-size; padding-right: var(--scale-width); margin-top: 28px; }
 .traffic-trend .trend-plot { display: grid; height: auto; row-gap: 26px; }
 .traffic-trend .plot-lane { height: 76px; }
-.traffic-trend .plot-scale { right: calc(-1 * var(--scale-width)); top: -3px; bottom: -4px; text-align: right; font-variant-numeric: tabular-nums; }
+.trend .plot-scale { right: calc(-1 * var(--scale-width)); top: -3px; bottom: -4px; text-align: right; font-variant-numeric: tabular-nums; }
 .plot-unit { position: absolute; right: 0; bottom: calc(100% + 2px); white-space: nowrap; color: var(--os-text); font-size: 11px; }
 .plot-tip { position: absolute; right: 0; width: 6px; height: 6px; border-radius: 50%; transform: translate(50%, -50%); background: var(--os-blue); }
 .plot-lane--up .plot-tip { background: var(--os-muted); }
 .plot-tip--picked { right: auto; transform: translate(-50%, -50%); width: 8px; height: 8px; }
 .plot-probe { position: absolute; inset: 0; cursor: crosshair; touch-action: pan-y; }
-.plot-probe:focus-visible { outline: 2px solid var(--os-blue); outline-offset: 2px; }
 .plot-probe i { position: absolute; top: 6px; bottom: 4px; border-left: 1px dashed var(--os-muted); }
 .plot-reading { display: flex; align-items: baseline; justify-content: space-between; margin-right: calc(-1 * var(--scale-width)); flex: 1; gap: 6px; font-size: 11px; }
 .plot-reading > * { white-space: nowrap; }
@@ -135,7 +155,6 @@ const inspected = computed(() => {
   .plot-reading { font-size: 10px; }
   .plot-reading span::before { display: none; }
 }
-.trend { container-type: inline-size; }
 .trend-clock { position: relative; min-height: 1.45em; font-variant-numeric: tabular-nums; }
 .trend-clock > time { position: absolute; transform: translateX(-50%); }
 .trend-clock > time:first-child { transform: none; }

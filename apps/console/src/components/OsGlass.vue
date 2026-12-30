@@ -64,9 +64,9 @@ const configuration = () => ({
     lens: { "border-radius": "inherit", overflow: "clip" },
   },
   edge: {
-    outerShadow: "0 0 1.8px .65px rgb(50 32 28 / 32%), 0 2px 3px -1px rgb(50 32 28 / 19%)",
+    outerShadow: "0 0 1.8px .65px var(--os-glass-shade,rgb(50 32 28 / 32%)), 0 2px 3px -1px rgb(50 32 28 / 19%)",
     innerShadow: [
-      "inset -.55px -.9px 2.2px .3px rgb(255 232 203 / 66%)",
+      "inset -.55px -.9px 2.2px .3px var(--os-glass-glint,rgb(255 232 203 / 66%))",
       "inset 0 0 3.3px .75px color-mix(in srgb,rgb(253 229 215 / 53%) var(--os-glass-wide-glow),transparent)",
     ].join(","),
     maskImage: [

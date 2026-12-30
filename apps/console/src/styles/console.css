@@ -21,6 +21,8 @@ small { color:var(--os-muted); font-size:13px; }
   --good:#28775a; --warn:#845618; --soft-ink:#17171711; --control-fill:#00000018; --button-fill:#00000010;
   --os-control-tint:#c8c8c8;
   --os-glass-opacity-step:12%;
+  --os-glass-glint:rgb(255 232 203 / 66%);
+  --os-glass-shade:rgb(50 32 28 / 32%);
   --os-child-opacity:min(100%,calc(var(--os-glass-opacity,58%) + var(--os-glass-opacity-step)));
   --os-control-opacity:var(--os-child-opacity);
   --elysium-semantic-color-content-primary:var(--os-text);
@@ -48,7 +50,29 @@ small { color:var(--os-muted); font-size:13px; }
 .workspace-placeholder__lines span:nth-child(3) { width:60%; }
 @media (max-width:600px) { .os-notice { top:78px; right:16px; } }
 .console[data-eu-resolved-theme=dark] { --design-wallpaper:url("./pixso-dark.svg"); --good:#a0d1b7; --warn:#e5be79; --soft-ink:#ffffff12; --control-fill:#00000050; --button-fill:#00000030; --os-control-tint:#101010; }
-.console :is(a,button,summary,.login-input):focus-visible { outline:2px solid var(--os-blue); outline-offset:2px; }
+/* Native inputs cannot contain OsGlass. Use the rail tint and glass edges
+   on the control itself, or on the joined surface of an open select. */
+.range-rail, .console :focus-visible, .os-select__joined {
+  --range-rail-tint:color-mix(in srgb,var(--os-text) 44%,var(--os-tint));
+}
+:where(.console :focus-visible) { border-radius:8px; }
+/* Keep the host ring above the fallback outlines shipped by standalone apps. */
+.console :is(:focus-visible, .os-select:has(:where(.os-select__value:focus-visible)) .os-select__joined) {
+  outline:2px solid var(--os-muted);
+  outline-offset:var(--focus-gap,1px);
+  @media (forced-colors:none) {
+    outline-color:color-mix(in srgb,var(--range-rail-tint) 62%,var(--os-text) 25%);
+    box-shadow:
+      .55px .9px 1.7px calc(var(--focus-gap,1px) + 1px) var(--os-glass-glint),
+      0 0 2px calc(var(--focus-gap,1px) + 2px) var(--os-glass-shade);
+  }
+  @media (forced-colors:active) { outline-color:Highlight; }
+}
+/* Keep the entire ring inside clipped tab strips and scrolling rows. */
+.console :is(.page-tabs button,.reading-tabs button,.world-log-timeout summary):focus-visible {
+  outline-offset:-3px;
+  box-shadow:inset 0 1px 2px 3px var(--os-glass-glint),inset 0 0 2px 4px var(--os-glass-shade);
+}
 .console-layout { padding:16px 32px 28px; display:grid; gap:0 32px; align-items:start; }
 .console-layout--left { --sidebar-width:192px; grid-template-columns:var(--sidebar-width) minmax(0,1fr); padding-left:16px; }
 .console-layout--top { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
@@ -162,7 +186,7 @@ button.brand { border:0; background:none; text-align:left; }
 .pill.os-glass { border:0; background:none; }
 .pill.primary { background:var(--os-text); color:var(--os-canvas); }
 .pill[aria-busy=true] { opacity:.65; }
-.text-action { padding:4px 2px; min-height:32px; border:0; background:none; color:var(--os-muted); }
+.text-action { --focus-gap:3px; padding:4px 2px; min-height:32px; border:0; border-radius:10px; background:none; color:var(--os-muted); }
 .text-action:hover { color:var(--os-text); }
 .page-message { margin:0 0 14px; color:var(--os-muted); }
 .home-traffic,.home-connections { min-height:334px; }
@@ -267,7 +291,6 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
   position:relative; width:100%; height:24px; margin:4px 0; padding:0; border:0; background:transparent; cursor:pointer;
 }
 @media (forced-colors:none) {
-  .range-rail { --range-rail-tint:color-mix(in srgb,var(--os-text) 44%,var(--os-tint)); }
   .range-field {
     --range-thumb-tint:color-mix(in srgb,var(--os-text) 62%,var(--os-tint));
     --range-thumb-size:24px;
@@ -285,6 +308,8 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
   }
   .range-rail--remaining {
     --os-solid:color-mix(in srgb,var(--range-rail-tint) 32%,var(--os-tint));
+  }
+  .range-control > .range-rail--remaining {
     inset-inline-end:0; width:calc((100% - var(--range-thumb-size)) * (1 - var(--range-progress)));
   }
   .range-field input {
@@ -292,7 +317,7 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
     --range-thumb:linear-gradient(155deg,color-mix(in srgb,var(--range-thumb-tint),white var(--range-thumb-light)),var(--range-thumb-tint) 73%);
     appearance:none;
   }
-  .range-field input:focus-visible { outline:2px solid var(--os-muted); outline-offset:3px; border-radius:6px; }
+  .range-field input:focus-visible { border-radius:6px; }
   .range-field input:hover { --range-thumb-light:37%; }
   .range-field input::-webkit-slider-runnable-track { height:var(--range-thumb-size); background:transparent; }
   .range-field input::-moz-range-track { height:var(--range-thumb-size); background:transparent; }
@@ -315,9 +340,8 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
   .range-rail { display:none; }
   .range-field input { accent-color:Highlight; }
 }
-.field input:not([type=checkbox]):not([type=range]) { width:100%; min-height:40px; border:1px solid var(--os-divider); border-radius:14px; padding:7px 13px; background:var(--control-fill); color:var(--os-text); outline:none; }
-.field textarea { width:100%; min-height:104px; border:1px solid var(--os-divider); border-radius:14px; padding:9px 13px; background:var(--control-fill); color:var(--os-text); outline:none; resize:vertical; }
-.field textarea:focus-visible,.field input:not([type=checkbox]):not([type=range]):focus-visible { border-color:var(--os-divider); }
+.field input:not([type=checkbox]):not([type=range]) { width:100%; min-height:40px; border:1px solid var(--os-divider); border-radius:14px; padding:7px 13px; background:var(--control-fill); color:var(--os-text); }
+.field textarea { width:100%; min-height:104px; border:1px solid var(--os-divider); border-radius:14px; padding:9px 13px; background:var(--control-fill); color:var(--os-text); resize:vertical; }
 .field input[readonly] { cursor:default; }
 .form-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:6px; }
 .service-line input[type=checkbox] { width:18px; height:18px; accent-color:var(--os-blue); }
@@ -332,14 +356,13 @@ hr { width:100%; border:0; border-top:1px solid var(--os-divider); margin-block:
 .os-select__value { position:relative; display:flex; justify-content:space-between; align-items:center; width:100%; min-height:38px; padding:7px 13px; background:none; border:0; border-radius:14px; text-align:left; }
 .os-select__arrow { flex:none; width:7px; height:7px; margin-inline-end:2px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
 .os-select[data-eu-open] .os-select__arrow { transform:rotate(-135deg); }
-.os-select:has(.os-select__popup:not([hidden])) .os-select__control > .os-select__value { color:transparent; outline:none; }
+.os-select:has(.os-select__popup:not([hidden])) .os-select__control > .os-select__value { color:transparent; outline:none; box-shadow:none; }
 .os-select:has(.os-select__popup:not([hidden])) .os-select__control > .os-select__material { visibility:hidden; }
 .os-select__popup { position:fixed; inset:auto; margin:0; padding:0; border:0; background:none; overflow:visible; }
 .os-select__joined { inset:calc(-1 * var(--os-select-control-height)) 0 0; }
 .os-select__preview { position:absolute; top:calc(-1 * var(--os-select-control-height)); height:var(--os-select-control-height); padding-inline:14px; pointer-events:none; }
 .os-select__popup[data-eu-placement=top] .os-select__joined { inset:0 0 calc(-1 * var(--os-select-control-height)); }
 .os-select__popup[data-eu-placement=top] .os-select__preview { top:100%; }
-.os-select:has(.os-select__value:focus-visible) .os-select__joined { outline:2px solid var(--os-blue); outline-offset:1px; }
 .os-select__clip { position:relative; height:100%; max-height:inherit; overflow:hidden; mask-image:linear-gradient(transparent,black 8px,black calc(100% - 8px),transparent); }
 .os-select__options { position:relative; max-height:inherit; overflow:auto; margin:0 10px; padding:5px 0; }
 .os-select__options [role=option] { padding:8px; border-radius:8px; cursor:pointer; }

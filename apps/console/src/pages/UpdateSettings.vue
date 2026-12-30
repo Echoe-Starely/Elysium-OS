@@ -495,13 +495,6 @@ onBeforeUnmount(() => { closed = true; window.clearTimeout(latestTimer); if (tim
   .route-selection { display:none; }
   .update-route button[aria-checked=true] { border:2px solid Highlight; }
 }
-@media (forced-colors:none) {
-  .update-route button:focus-visible {
-    outline-color:transparent;
-    text-decoration:underline 2px;
-    text-underline-offset:0.25em;
-  }
-}
 .online-update .update-repository { gap:0.25rem; }
 .update-feedback { display:flex; flex-wrap:wrap; gap:0.5rem 0.75rem; align-items:center; }
 .update-feedback p { margin:0; font-size:0.875rem; flex:1 1 14rem; }

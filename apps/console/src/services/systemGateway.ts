@@ -24,7 +24,7 @@ export class HttpSystemGateway implements SystemGateway {
   constructor(
     private readonly fetcher: SnapshotFetcher = defaultSnapshotFetcher,
     private readonly snapshotEndpoint = "/api/v1/system/snapshot",
-    private readonly statusEndpoint = "/api/v1/system/status",
+    private readonly statusEndpoint = "/api/v1/system/status?coverage=1",
   ) {}
 
   async readSnapshot(): Promise<SystemSnapshot> {

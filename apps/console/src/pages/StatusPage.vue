@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
-import type { SystemSnapshot, SystemStatusSnapshot } from "@elysium/os-contracts";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import type { AuthSession, SystemSnapshot, SystemStatusSnapshot } from "@elysium/os-contracts";
 import PageHeading from "../components/PageHeading.vue";
 import OsGlass from "../components/OsGlass.vue";
-import OsSelect from "../components/OsSelect.vue";
+import StatusEvents from "../components/StatusEvents.vue";
+import { diagnoseNetwork, diagnosticHint, outcomeText, type NetworkDiagnosis } from "../services/networkDiagnostics";
+import { recentWarnings } from "../services/statusEvents";
+import { GatewayHttpError } from "../services/authGateway";
 import TrendPlot from "../components/TrendPlot.vue";
 import type { TrendSample } from "../services/trendHistory";
 import { t, formatDateTime } from "../services/locale";
@@ -17,9 +20,9 @@ import {
 } from "../services/statusReadings";
 
 const props = defineProps<{
-  snapshot?: SystemSnapshot; status?: SystemStatusSnapshot; samples: TrendSample[]; error: string; visible?: boolean;
+  session?: AuthSession; snapshot?: SystemSnapshot; status?: SystemStatusSnapshot; samples: TrendSample[]; error: string; visible?: boolean;
 }>();
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; "session-expired": [] }>();
 const world = ref<WorldReading>(), chat = ref<ChatReading>();
 const refreshing = ref(false);
 let active = false;
@@ -47,6 +50,7 @@ function visibilityChanged() {
   if (enabled()) {
     for (const poll of polls) void poll.refresh();
   } else {
+    cancelTest();
     for (const poll of polls) poll.invalidate();
     world.value = undefined;
     chat.value = undefined;
@@ -66,13 +70,84 @@ onActivated(activate);
 watch(() => props.visible, visibilityChanged);
 onDeactivated(() => { active = false; visibilityChanged(); });
 onBeforeUnmount(() => {
+  cancelTest();
   for (const poll of polls) poll.stop();
   document.removeEventListener("visibilitychange", visibilityChanged);
 });
 
 const allServices = ref(false);
+const serviceListElement = ref<HTMLElement>();
+async function toggleServices() {
+  allServices.value = !allServices.value;
+  await nextTick();
+  const list = serviceListElement.value;
+  if (!list) return;
+  const firstExtra = list.querySelector<HTMLElement>("[data-extra=true]");
+  // Reveal the newly added rows even when the scroll bar is hidden by the OS.
+  list.scrollTop = firstExtra ? firstExtra.offsetTop - list.offsetTop : 0;
+}
 const resources = computed(() => props.snapshot?.resources);
-const checks = computed(() => checkRows(props.status, props.snapshot));
+const minutes = ref<1 | 5>(5);
+const readings = computed(() => checkRows(props.status, props.snapshot));
+const checks = computed(() => readings.value.filter(row => row.id !== "internet" && row.id !== "dns"));
+const simulated = computed(() => props.status?.source === "mock" || props.snapshot?.source === "mock");
+const token = computed(() => props.session?.capabilities.includes("network.read") ? props.session.csrfToken : null);
+const canTest = computed(() => !!token.value && props.status?.source === "openwrt" && !simulated.value);
+const testing = ref(false);
+const diagnosis = ref<NetworkDiagnosis>();
+const testError = ref("");
+const alerts = computed(() => recentWarnings(props.status));
+const timeline = ref<InstanceType<typeof StatusEvents>>();
+const alertCount = computed(() => alerts.value.reduce((sum, row) => sum + row.occurrences, 0));
+const stale = computed(() => !!diagnosis.value && (!props.status || !!testError.value ||
+  Math.abs(props.status.observedAtEpochSeconds - diagnosis.value.observedAtEpochSeconds) > 300));
+let request: AbortController | undefined;
+
+function cancelTest() {
+  request?.abort();
+  request = undefined;
+  testing.value = false;
+}
+watch([token, simulated], () => {
+  cancelTest();
+  diagnosis.value = undefined;
+  testError.value = "";
+});
+
+async function runTest() {
+  if (!enabled() || testing.value || !canTest.value || !token.value) return;
+  const controller = new AbortController();
+  request = controller;
+  testing.value = true;
+  testError.value = "";
+  const timer = window.setTimeout(() => controller.abort(), 8500);
+  try {
+    const result = await diagnoseNetwork(token.value, controller.signal);
+    if (request === controller && enabled()) diagnosis.value = result;
+  } catch (error) {
+    if (request !== controller) return;
+    const code = error instanceof GatewayHttpError ? error.status : 0;
+    if (code === 401) emit("session-expired");
+    testError.value = code === 429 ? t("请稍候再试，两次检测至少间隔 5 秒。", "Allow at least 5 seconds between checks.")
+      : code === 403 ? t("当前会话没有网络检测权限。", "Network checks are not permitted in this session.")
+      : [404, 405, 503].includes(code) ? t("当前设备暂不支持网络检测。", "Network checks are unavailable on this device.")
+      : controller.signal.aborted ? t("等待设备响应超时，请重试。", "The device took too long to respond. Try again.")
+      : t("未取得检测结果，请重试。", "Could not get a result. Try again.");
+  } finally {
+    window.clearTimeout(timer);
+    if (request === controller) { request = undefined; testing.value = false; }
+  }
+}
+function networkValue(key: "internet" | "dns") {
+  if (testing.value) return t("检测中…", "Testing…");
+  if (simulated.value) return readings.value.find(row => row.id === key)?.value ?? t("未检测", "Not tested");
+  return outcomeText(diagnosis.value?.[key], key === "dns");
+}
+const latency = computed(() => simulated.value ? props.snapshot?.network.latencyMs : diagnosis.value?.latencyMs);
+async function showAlerts() {
+  await nextTick();
+  timeline.value?.showRecent();
+}
 const warnings = computed(() => checks.value.filter(row => row.condition === "attention").length);
 const missing = computed(() => checks.value.filter(row => ["unavailable", "unknown"].includes(row.condition)).length);
 const serviceList = computed(() => serviceRows(props.status, world.value, chat.value));
@@ -82,24 +157,10 @@ const conditionLabel = computed(() => ({
 }));
 const tempLabel = computed(() => cpuTemperatureLabel(resources.value?.cpuTemperatureSource));
 
-const filter = ref("all");
-const limit = ref(10);
-const events = computed(() => props.status?.events ?? []);
-const filters = computed(() => [
-  { value: "all", label: t("全部记录", "All entries") },
-  { value: "alerts", label: t("仅警告与错误", "Warnings and errors") },
-  ...Array.from(new Set(events.value.map(row => row.category)), value => ({ value, label: eventCategory(value) })),
-]);
-watch(filters, items => { if (!items.some(item => item.value === filter.value)) filter.value = "all"; });
-watch(filter, () => { limit.value = 10; });
-const filtered = computed(() => events.value.filter(row =>
-  filter.value === "all" || (filter.value === "alerts" ? row.severity !== "info" : row.category === filter.value)));
-const severity = computed(() => ({ danger: t("错误", "Error"), warning: t("警告", "Warning"), info: t("信息", "Info") }));
-
 function exportDiagnostics() {
   if (!props.status) return;
   const link = document.createElement("a");
-  const data = { ...props.status, applicationReadings: { world: world.value, chat: chat.value } };
+  const data = { ...props.status, networkDiagnostics: diagnosis.value, applicationReadings: { world: world.value, chat: chat.value } };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   link.href = url;
   link.download = "elysium-diagnostics.json";
@@ -114,13 +175,13 @@ function exportDiagnostics() {
       <h1>{{ t("状态", "Status") }}</h1>
       <p v-if="status">
         <span v-if="status.source === 'mock'">{{ t("模拟数据", "Simulated data") }} · </span>
-        {{ t("上次检查", "Last checked") }} {{ formatDateTime(status.observedAtEpochSeconds * 1000) }}
+        {{ t("本机更新于", "Local readings updated") }} {{ formatDateTime(status.observedAtEpochSeconds * 1000) }}
       </p>
       <p v-else-if="!error" role="status">{{ t("正在读取系统状态…", "Reading system status…") }}</p>
     </div>
     <div class="status-actions">
       <button class="text-action" type="button" :disabled="refreshing" @click="refresh">
-        {{ refreshing ? t("检查中…", "Checking…") : t("重新检查", "Check again") }}
+        {{ refreshing ? t("检查中…", "Checking…") : t("刷新本机", "Refresh device") }}
       </button>
       <button class="pill" type="button" :disabled="!status" @click="exportDiagnostics">{{ t("导出诊断", "Export diagnostics") }}</button>
     </div>
@@ -129,12 +190,18 @@ function exportDiagnostics() {
   <div class="page-grid status-layout">
     <OsGlass class="card wide status-check">
       <div class="card-head">
-        <h2>{{ t("系统检查", "System checks") }}</h2>
-        <span v-if="status" class="badge" :class="{ warn: warnings, good: !warnings && !missing && !error }">
-          <template v-if="warnings">{{ t(warnings + " 项需留意", warnings + " need attention") }}</template>
-          <template v-else-if="missing || error">{{ t("部分读数不可用", "Partial readings") }}</template>
-          <template v-else>{{ t("已检查 " + checks.length + " 项", checks.length + " checks completed") }}</template>
-        </span>
+        <div class="status-summary">
+          <h2>{{ t("系统检查", "System checks") }}</h2>
+          <span v-if="status" class="badge" :class="{ warn: warnings, good: !warnings && !missing && !error }">
+            <template v-if="warnings">{{ t("本机 " + warnings + " 项需留意", warnings + " local issues") }}</template>
+            <template v-else-if="missing || error">{{ t("部分读数不可用", "Partial readings") }}</template>
+            <template v-else>{{ t("本机 " + checks.length + " 项正常", checks.length + " local checks passed") }}</template>
+          </span>
+        </div>
+        <button v-if="alerts.length" type="button" class="text-action status-alert" @click="showAlerts">
+          {{ t("近 5 分钟", "Last 5 min") }} · {{ eventCategory(alerts[0].category) }} {{ eventTitle(alerts[0]) }}
+          {{ t("（已记录 " + alertCount + " 条告警）", "(" + alertCount + " alerts recorded)") }} ›
+        </button>
       </div>
       <dl v-if="checks.length" class="status-readings">
         <div v-for="row in checks" :key="row.id">
@@ -143,12 +210,44 @@ function exportDiagnostics() {
         </div>
       </dl>
       <p v-else>{{ error ? t("未能取得检查结果", "Check results unavailable") : t("正在读取检查结果…", "Reading checks…") }}</p>
-      <p v-if="snapshot && (snapshot.network.internet === 'unknown' || snapshot.network.dns === 'unknown')" class="status-note">
-        {{ t("地址和进程状态来自本机，不能证明网站可访问或域名可解析。", "Local address and process checks do not verify Internet access or DNS resolution.") }}
+      <div class="diagnostic-strip">
+        <dl class="network-readings" aria-live="polite">
+          <div v-for="key in (['internet', 'dns'] as const)" :key="key">
+            <dt>{{ key === 'internet' ? t('互联网', 'Internet') : t('域名解析', 'DNS lookup') }}</dt>
+            <dd :data-state="!stale && !testing && diagnosis?.[key]"><strong>{{ networkValue(key) }}</strong></dd>
+          </div>
+          <div><dt>{{ t('TCP 连接耗时', 'TCP connect time') }}</dt>
+            <dd><strong>{{ testing || latency == null ? '—' : latency + ' ms' }}</strong></dd>
+          </div>
+        </dl>
+        <button v-if="canTest" type="button" class="pill network-test" :disabled="testing" @click="runTest">
+          {{ testing ? t('检测中…', 'Testing…') : diagnosis ? t('重新检测网络', 'Retest network') : t('检测网络', 'Test network') }}
+        </button>
+      </div>
+      <p v-if="testError" role="alert" class="test-error">{{ testError }}</p>
+      <p class="status-note" role="status">
+        <template v-if="simulated">{{ t("模拟读数，未发起网络检测。", "Simulated readings. No test was run.") }}</template>
+        <template v-else-if="testing">{{ t("正在从路由器检查 HTTPS 连接和域名解析…", "Checking HTTPS and DNS from the router…") }}</template>
+        <template v-else-if="diagnosis">
+          {{ stale ? t("上次结果", "Previous result") : t("检测于", "Tested") }}
+          {{ formatDateTime(diagnosis.observedAtEpochSeconds * 1000) }} · {{ diagnosis.endpoint ?? "HTTPS" }} · DNS example.com
+          {{ stale ? t("请重新检测以确认当前状态。", "Retest to check the current state.") : diagnosticHint(diagnosis) }}
+        </template>
+        <template v-else-if="canTest">{{ t("路由器将通过 HTTPS 连接阿里 DNS，失败时尝试 Cloudflare，同时用本机 DNS 解析 example.com。", "The router will test HTTPS to AliDNS with Cloudflare as a fallback, and resolve example.com using local DNS.") }}</template>
+        <template v-else-if="status">{{ t("当前会话无法检测外网，仅显示本机读数。", "This session can only show local readings.") }}</template>
       </p>
     </OsGlass>
     <OsGlass class="card status-performance">
-      <div class="card-head"><h2>{{ t("实时性能", "Performance") }}</h2><small>{{ t("最近 5 分钟", "Last 5 minutes") }}</small></div>
+      <div class="card-head">
+        <h2>{{ t("实时性能", "Performance") }}</h2>
+        <div class="traffic-period">
+          <eu-segmented :aria-label="t('性能图时间范围', 'Performance time range')" :value="String(minutes)"
+            @eu-change="minutes = $event.detail.value === '1' ? 1 : 5">
+            <button type="button" value="1">{{ t('1 分钟', '1 min') }}</button>
+            <button type="button" value="5">{{ t('5 分钟', '5 min') }}</button>
+          </eu-segmented>
+        </div>
+      </div>
       <div class="three-columns">
         <div><strong>{{ resources?.cpuPercent == null ? '—' : resources.cpuPercent + '%' }}</strong>
           <small>{{ resources?.cpuUsageWindowSeconds === 5 ? t("CPU · 5 秒平均", "CPU · 5 s average") : t("CPU 使用率", "CPU usage") }}</small>
@@ -156,79 +255,71 @@ function exportDiagnostics() {
         <div><strong>{{ resources?.memoryTotalBytes ? Math.round(resources.memoryUsedBytes * 100 / resources.memoryTotalBytes) + '%' : '—' }}</strong><small>{{ t("内存", "Memory") }}</small></div>
         <div><strong>{{ resources?.cpuTemperatureCelsius == null ? '—' : resources.cpuTemperatureCelsius + '°C' }}</strong><small>{{ tempLabel }}</small></div>
       </div>
-      <TrendPlot :samples="samples" kind="cpu" />
+      <TrendPlot :samples="samples" :minutes="minutes" kind="cpu" />
     </OsGlass>
     <OsGlass class="card status-services">
       <div class="card-head">
         <h2>{{ t("服务状态", "Services") }}</h2>
-        <button v-if="serviceList.some(row => !row.primary)" type="button" class="text-action" :aria-expanded="allServices" @click="allServices = !allServices">
-          {{ allServices ? t("收起", "Show less") : t("查看全部", "Show all") }}
+        <button v-if="serviceList.some(row => !row.primary)" type="button" class="text-action" :aria-expanded="allServices" aria-controls="service-list" @click="toggleServices">
+          {{ allServices ? t("收起", "Show less") : t("查看全部 " + serviceList.length + " 项", "Show all " + serviceList.length) }}
         </button>
       </div>
-      <div v-for="row in serviceList.filter(item => allServices || item.primary)" :key="row.id" class="service-line">
-        <span>{{ row.label }}<small v-if="row.detail">{{ row.detail }}</small></span>
-        <span :data-running="row.state === 'running'">{{ stateLabel(row.state) }}</span>
-      </div>
-    </OsGlass>
-    <OsGlass class="card wide status-events">
-      <div class="card-head">
-        <div>
-          <h2>{{ t("事件与诊断", "Events and diagnostics") }}</h2>
-          <p v-if="status?.eventsAvailable === undefined && status">{{ t("此版本仅提供分类汇总，未记录单次动作与时间。", "This version reports grouped counts without individual actions or times.") }}</p>
-          <p v-else-if="status">{{ t("从新到旧，最多 200 条。仅显示系统日志和本次管理服务启动后的部分操作。", "Newest first, up to 200 entries from system logs and selected actions since the management service started.") }}</p>
+      <div id="service-list" ref="serviceListElement" class="service-list" tabindex="0"
+        role="region" :aria-label="t('服务列表', 'Service list')">
+        <div v-for="row in serviceList.filter(item => allServices || item.primary)" :key="row.id"
+          class="service-line" :data-extra="!row.primary">
+          <span>{{ row.label }}<small v-if="row.detail">{{ row.detail }}</small></span>
+          <span :data-running="row.state === 'running'">{{ stateLabel(row.state) }}</span>
         </div>
-        <OsSelect v-if="events.length" v-model="filter" class="status-filter" :label="t('筛选事件', 'Filter events')" :options="filters" />
-      </div>
-      <p v-if="status?.eventsAvailable === false" class="status-note">{{ t("系统日志暂时无法读取。", "System log unavailable.") }}</p>
-      <ol v-if="filtered.length" class="status-timeline">
-        <li v-for="row in filtered.slice(0,limit)" :key="row.id">
-          <time v-if="row.recordedAt" :datetime="row.recordedAt">{{ formatDateTime(row.recordedAt) }}</time>
-          <span v-else class="status-time">{{ t("时间未知", "Time unavailable") }}</span>
-          <span class="status-origin">{{ eventCategory(row.category) }}<small v-if="row.titleEn && row.detail && row.detail !== eventCategory(row.category)">{{ row.detail }}</small></span>
-          <strong>{{ eventTitle(row) }}<template v-if="row.occurrences > 1"> · {{ t(row.occurrences + " 次", row.occurrences + " occurrences") }}</template></strong>
-          <span class="badge" :class="{ warn: row.severity !== 'info' }">{{ severity[row.severity] }}</span>
-        </li>
-      </ol>
-      <p v-else-if="filter !== 'all'">{{ t("没有符合条件的事件。", "No matching events.") }}</p>
-      <p v-else-if="status && status.eventsAvailable !== false">{{ t("当前未收到事件记录。", "No events reported.") }}</p>
-      <p v-else-if="!status">{{ error ? t("事件列表不可用。", "Events unavailable.") : t("正在读取事件…", "Reading events…") }}</p>
-      <div v-if="filtered.length > 10" class="status-more">
-        <span>{{ Math.min(filtered.length,limit) }} / {{ filtered.length }}</span>
-        <button v-if="limit < filtered.length" class="text-action" type="button" @click="limit += 20">{{ t("查看更多", "Show more") }}</button>
-        <button v-else class="text-action" type="button" @click="limit = 10">{{ t("收起", "Show less") }}</button>
       </div>
     </OsGlass>
+    <StatusEvents ref="timeline" :status="status" :error="error" />
   </div>
 </template>
 
 <style scoped>
-.status-heading, .status-layout .card-head { flex-wrap: wrap; }
-.status-heading { padding-bottom: 20px; }
-.status-actions, .status-more { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.status-actions .text-action, .status-more .text-action { min-height: 40px; }
-.status-readings { display: grid; gap: 22px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr)); margin: 22px 0 0; }
-.status-readings dd { display: flex; align-items: baseline; margin: 6px 0 0; flex-wrap: wrap; gap: 4px 10px; }
-.status-readings dt, .status-note, .status-more, .status-time, .status-timeline time { color: var(--os-muted); font-size: 13px; }
-.status-readings small[data-condition="attention"] { color: var(--warn); }
-.status-note { margin-top: 16px; }
-.status-layout .status-performance .three-columns strong { font-size: clamp(18px, 2.2vw, 28px); font-variant-numeric: tabular-nums; }
+.status-heading, .status-layout { width: 100%; max-width: 1480px; margin-inline: auto; }
+.status-heading, .status-layout .card-head { align-items: center; flex-wrap: wrap; }
+.status-heading { padding-block: 8px 22px; min-height: 96px; }
+.status-actions, .status-summary { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.status-actions .text-action { min-height: 40px; }
+.status-layout { align-items: start; }
+.status-summary .badge { font-size: 12px; }
+.status-alert, .test-error { color: var(--warn); }
+.status-check .status-alert { min-height: 32px; text-align: start; }
+.status-readings, .network-readings { display: grid; margin: 0; gap: 16px 20px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.status-readings dd, .network-readings dd { display: flex; align-items: baseline; margin: 5px 0 0; flex-wrap: wrap; gap: 3px 8px; font-variant-numeric: tabular-nums; }
+.status-readings dt, .network-readings dt, .status-note { color: var(--os-muted); font-size: 13px; }
+.status-readings small[data-condition="attention"], .network-readings dd:is([data-state=failed],[data-state=tlsError],[data-state=timeout]) { color: var(--warn); }
+.network-readings dd[data-state=ok] { color: var(--good); }
+.diagnostic-strip { display: flex; align-items: center; gap: 16px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--os-divider); }
+.network-readings { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.diagnostic-strip .pill { min-width: 112px; }
+.status-note, .test-error { margin-top: 12px; overflow-wrap: anywhere; }
+.status-layout .status-performance .three-columns { gap: 12px; }
+.status-layout .status-performance .three-columns strong { font-size: clamp(19px, 2.2vw, 28px); font-variant-numeric: tabular-nums; }
+.status-performance .traffic-period { margin: 0; }
 .service-line { padding-block: 8px; overflow-wrap: anywhere; }
-.service-line small, .status-origin small { display: block; margin-top: 3px; }
-.status-events .card-head > div:first-child { flex: 1 1 285px; }
-.status-filter { flex: 0 1 212px; width: 100%; }
-.status-timeline { padding: 0; margin: 0; list-style: none; }
-.status-timeline li { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(112px, .7fr) minmax(0, 2.3fr) auto; gap: 16px; align-items: center; padding: 13px 0; border-top: 1px solid var(--os-divider); font-size: 14px; overflow-wrap: anywhere; }
-.status-timeline strong { font-weight: 550; }
-.status-timeline time, .status-more { font-variant-numeric: tabular-nums; }
-.status-more { justify-content: flex-end; padding-top: 12px; }
-@media (max-width: 760px) {
-  .status-timeline li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
-  .status-timeline li > strong { grid-column: 1 / -1; grid-row: 2; }
-  .status-timeline time, .status-time { grid-column: 1 / -1; grid-row: 3; }
-  .status-origin small { display: inline; margin-inline-start: 8px; }
-  .status-filter { flex-basis: 100%; }
+.service-line small { display: block; margin-top: 3px; }
+@media (max-width: 950px) {
+  .status-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 951px) {
+  .status-services { align-self: stretch; display: flex; flex-direction: column; }
+  .status-services .card-head { margin-bottom: 6px; }
+  .service-list { height: 0; flex: 1 1 0; overflow: auto; padding-inline-end: 6px; }
+  .service-line { min-height: 46px; }
+}
+.status-services .text-action { min-height: 32px; }
+@media (max-width: 1250px) {
+  .status-readings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
   .status-readings { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px 12px; }
-  .status-readings dd { display: grid; }
-  .status-actions { justify-content: space-between; width: 100%; }
+  .diagnostic-strip { display: grid; }
+  .network-readings { gap: 8px; }
+  .network-readings dd { font-size: 13px; }
+  .status-heading { padding-bottom: 14px; }
+
 }
 </style>

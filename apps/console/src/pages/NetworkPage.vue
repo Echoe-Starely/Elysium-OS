@@ -2,14 +2,15 @@
 import { t } from "../services/language";
 import PageHeading from "../components/PageHeading.vue";
 import EthernetPortIcon from "../components/EthernetPortIcon.vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { HomeNetworkSettings, NetworkChangeSnapshot, NetworkPortInventory, PortRole, SystemSnapshot, UplinkConnection, UplinkRuntimeSnapshot, NetworkAccessSnapshot } from "@elysium/os-contracts";
 import OsGlass from "../components/OsGlass.vue";
 import OsSelect from "../components/OsSelect.vue";
 import ActionButton from "../components/ActionButton.vue";
+import { remainingRail } from "../integrations/elysium-ui/rail";
 import { networkGateway } from "../services/networkGateway";
 import { createVisiblePoller } from "../services/visiblePoller";
-import { portName, linkLabel, negotiatedSpeed, observedLink, portAddresses, portCounters, portNegotiation, portRoleLabel as roleLabel, type PortFact } from "../services/networkPortDisplay";
+import { portName, linkLabel, portOverview, observedLink, portAddresses, portCounters, portNegotiation, portRoleLabel as roleLabel, type PortFact } from "../services/networkPortDisplay";
 const props = defineProps<{ snapshot?:SystemSnapshot; writable:boolean; visible?:boolean }>();
 const inventory = ref<NetworkPortInventory>(), home = ref<HomeNetworkSettings>(), access = ref<NetworkAccessSnapshot>(), uplinks = ref<UplinkRuntimeSnapshot>();
 const configuredAccess = computed(() => {
@@ -29,6 +30,7 @@ const change = ref<NetworkChangeSnapshot>();
 const roles = ref<Record<string,PortRole>>({});
 const selected = ref("");
 const address = ref("");
+const showHomeOptions = ref(false);
 const dhcp = ref("automatic");
 const prefix = ref("24");
 const rangeStart = ref(""), rangeEnd = ref(""), lease = ref("24");
@@ -170,10 +172,17 @@ function connection(): UplinkConnection | undefined {
     return { type:"staticIpv4", address:fixed.value.address.trim(), netmask:fixed.value.netmask.trim(), gateway:fixed.value.gateway.trim(), dnsServers:parseServers(fixed.value.dnsServers) };
   }
 }
-function portLink(hardware: NetworkPortInventory["ports"][number]) {
-  const metric = props.snapshot?.ports.find(item => item.id === hardware.kernelName);
-  const runtime = uplinks.value?.uplinks.find(item => item.stableHardwareId === hardware.hardwareId);
-  return [linkLabel[observedLink(metric, runtime)], negotiatedSpeed(metric)].filter(Boolean).join(" · ");
+const portSummaries = computed(() => ports.value.map(item =>
+  portOverview(item, props.snapshot?.ports, uplinks.value?.uplinks)));
+const settingsHeading = ref<HTMLElement>();
+async function openPort(id: string) {
+  choosePort(id);
+  await nextTick();
+  const heading = settingsHeading.value;
+  if (!heading || selected.value !== id) return;
+  heading.focus({ preventScroll: true });
+  const rect = heading.getBoundingClientRect();
+  if (rect.top < 120 || rect.bottom + 120 > window.innerHeight) heading.scrollIntoView({ block: "center" });
 }
 async function reconnect() {
   const id = activeLine.value?.stableHardwareId;
@@ -255,16 +264,43 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
       <OsGlass class="card wide port-strip">
         <div class="card-head"><div><h2>{{ t('端口与线路', 'Ports and connections') }}</h2><p>{{ t('连接状态实时更新；端口用途由你分配。', 'Live link status and port assignments.') }}</p></div><span class="badge">{{ ports.length }} {{ t('个物理端口', 'physical ports') }}</span></div>
         <div class="port-grid">
-          <OsGlass v-for="item in ports" :key="item.hardwareId" as="article" class="port">
-            <div class="port-heading"><EthernetPortIcon /><div><strong>{{ portName(item.label) }}</strong><small>{{ roleLabel[roles[item.hardwareId] ?? item.currentRole] }}{{ roles[item.hardwareId] !== item.currentRole ? t(' · 待应用', ' · Pending') : '' }}</small></div></div>
-            <div class="port-bottom"><span :data-connected="portLink(item).startsWith(linkLabel.up)">{{ portLink(item) }}</span><button class="text-action" type="button" :aria-label="t('查看和设置 ', 'Configure ') + portName(item.label)" :aria-pressed="selected === item.hardwareId" :disabled="lineChanged && lineDraftId !== item.hardwareId" @click="choosePort(item.hardwareId)">{{ t('查看和设置 ›', 'Configure ›') }}</button></div>
-          </OsGlass>
+          <article v-for="{ hardware: item, link, speed, facts, counters } in portSummaries"
+            :key="item.hardwareId" class="port" :data-selected="selected === item.hardwareId">
+            <OsGlass v-if="selected === item.hardwareId" as="span" aria-hidden="true"
+              class="port-selection range-rail range-rail--remaining" v-bind="remainingRail" />
+            <div class="port-heading">
+              <EthernetPortIcon />
+              <div>
+                <h3>{{ portName(item.label) }}</h3>
+                <small>{{ roleLabel[item.currentRole] }} · {{ item.kernelName }}</small>
+              </div>
+              <button class="text-action" type="button" :aria-label="t('查看和设置 ', 'Configure ') + portName(item.label)"
+                :aria-pressed="selected === item.hardwareId" aria-controls="port-settings"
+                :disabled="lineChanged && lineDraftId !== item.hardwareId" @click="openPort(item.hardwareId)">
+                {{ t('查看和设置 ›', 'Configure ›') }}
+              </button>
+            </div>
+            <small v-if="roles[item.hardwareId] && roles[item.hardwareId] !== item.currentRole" class="port-pending">
+              {{ t('待应用', 'Pending') }} · {{ roleLabel[roles[item.hardwareId]!] }}
+            </small>
+            <p class="port-link"><span class="link-state" :data-link="link">{{ linkLabel[link] }}</span><span v-if="speed"> · {{ speed }}</span></p>
+            <dl v-if="facts.length" class="port-facts">
+              <div v-for="fact in facts" :key="fact.label">
+                <dt>{{ fact.label }}</dt>
+                <dd v-for="value in fact.values" :key="value">{{ value }}</dd>
+              </div>
+            </dl>
+            <dl v-if="counters.length" class="port-counters">
+              <div v-for="fact in counters" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.values[0] }}</dd></div>
+            </dl>
+          </article>
         </div>
       </OsGlass>
-      <OsGlass class="card network-detail">
-        <div class="card-head"><div><h2>{{ role === 'WAN' ? lineName : (port ? portName(port.label) : undefined) ?? t('宽带', 'Internet') }}</h2><p>{{ port ? portName(port.label) + (role === 'WAN' ? t(' · 用于访问互联网', ' · Internet access') : t(' · 端口用途', ' · Port assignment')) : t('等待读取端口', 'Loading ports') }}</p></div><span v-if="role === 'WAN'" :class="['badge', line?.state === 'online' ? 'good' : '']">{{ lineStatus }}</span></div>
+      <OsGlass id="port-settings" class="card network-detail">
+        <div class="card-head"><div><h2 ref="settingsHeading" tabindex="-1">{{ role === 'WAN' ? lineName : (port ? portName(port.label) : undefined) ?? t('宽带', 'Internet') }}</h2><p>{{ port ? portName(port.label) + (role === 'WAN' ? t(' · 用于访问互联网', ' · Internet access') : t(' · 端口用途', ' · Port assignment')) : t('等待读取端口', 'Loading ports') }}</p></div><span v-if="role === 'WAN'" :class="['badge', line?.state === 'online' ? 'good' : '']">{{ lineStatus }}</span></div>
         <div v-if="port" class="network-detail__form">
           <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="lineType" :options="lineOptions" :disabled="lineLocked" @update:model-value="lineType = $event; editLine()" />
+          <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked" @update:model-value="setRole" />
           <template v-if="role === 'WAN' && lineType === 'pppoe'">
             <div class="network-credentials-stack">
               <label class="field">{{ t('拨号账号', 'PPPoE account') }}<input v-model="credentials.username" autocomplete="off" :disabled="lineLocked" @input="editLine"></label>
@@ -279,7 +315,6 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
               <label class="field">DNS<input v-model="fixed.dnsServers" :disabled="lineLocked" @input="editLine"></label>
             </div>
           </template>
-          <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked" @update:model-value="setRole" />
         </div>
         <p v-if="role === 'WAN'" class="field-note">{{ t('线路中断时自动尝试恢复连接。', 'Automatically reconnect if the link drops.') }}</p>
       </OsGlass>
@@ -288,19 +323,26 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
         <div v-if="home" class="form-stack">
           <label class="field">{{ t('路由器地址', 'Router address') }}<input v-model="address" inputmode="decimal" :disabled="houseLocked"></label>
           <OsSelect :label="t('自动分配地址', 'DHCP server')" :model-value="dhcp" :options="homeOptions.dhcp" :disabled="houseLocked" @update:model-value="dhcp = $event" />
-          <details class="form-link"><summary>{{ t('地址范围、DNS 与 IPv6 ›', 'Address range, DNS and IPv6 ›') }}</summary>
-            <OsSelect :label="t('网络大小', 'Network size')" :model-value="prefix" :options="homeOptions.prefix" :disabled="houseLocked" @update:model-value="prefix = $event" />
-            <template v-if="dhcp === 'automatic'">
-              <label class="field">{{ t('起始地址', 'Start address') }}<input v-model="rangeStart" :disabled="houseLocked"></label>
-              <label class="field">{{ t('结束地址', 'End address') }}<input v-model="rangeEnd" :disabled="houseLocked"></label>
-              <OsSelect :label="t('保留时间', 'Lease time')" :model-value="lease" :options="homeOptions.lease" :disabled="houseLocked" @update:model-value="lease = $event" />
-            </template>
-            <OsSelect label="DNS" :model-value="dns" :options="homeOptions.dns" :disabled="houseLocked" @update:model-value="dns = $event" />
-            <label v-if="dns === 'custom'" class="field">{{ t('DNS 地址', 'DNS servers') }}<input v-model="dnsServers" :disabled="houseLocked"></label>
-            <OsSelect label="IPv6" :model-value="ipv6" :options="homeOptions.ipv6" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
-          </details>
+          <button type="button" class="text-action network-more" :aria-controls="showHomeOptions ? 'home-options' : undefined"
+            :aria-expanded="showHomeOptions" @click="showHomeOptions = !showHomeOptions">
+            {{ showHomeOptions ? t('收起地址范围、DNS 与 IPv6', 'Hide address range, DNS and IPv6') : t('地址范围、DNS 与 IPv6 ›', 'Address range, DNS and IPv6 ›') }}
+          </button>
         </div>
         <p v-else>{{ t('家庭网络设置暂不可用。', 'Home network settings are unavailable.') }}</p>
+      </OsGlass>
+      <OsGlass v-if="home && showHomeOptions" id="home-options" class="card wide network-options" aria-labelledby="home-options-title">
+        <h2 id="home-options-title">{{ t('地址范围、DNS 与 IPv6', 'Address range, DNS and IPv6') }}</h2>
+        <div class="network-options-grid">
+          <OsSelect :label="t('网络大小', 'Network size')" :model-value="prefix" :options="homeOptions.prefix" :disabled="houseLocked" @update:model-value="prefix = $event" />
+          <template v-if="dhcp === 'automatic'">
+            <label class="field">{{ t('起始地址', 'Start address') }}<input v-model="rangeStart" :disabled="houseLocked"></label>
+            <label class="field">{{ t('结束地址', 'End address') }}<input v-model="rangeEnd" :disabled="houseLocked"></label>
+            <OsSelect :label="t('保留时间', 'Lease time')" :model-value="lease" :options="homeOptions.lease" :disabled="houseLocked" @update:model-value="lease = $event" />
+          </template>
+          <OsSelect label="DNS" :model-value="dns" :options="homeOptions.dns" :disabled="houseLocked" @update:model-value="dns = $event" />
+          <label v-if="dns === 'custom'" class="field">{{ t('DNS 地址', 'DNS servers') }}<input v-model="dnsServers" :disabled="houseLocked"></label>
+          <OsSelect label="IPv6" :model-value="ipv6" :options="homeOptions.ipv6" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
+        </div>
       </OsGlass>
       <OsGlass class="card wide network-feedback" aria-live="polite">
         <template v-if="pending"><strong>{{ t('正在保存网络设置', 'Saving network settings') }}</strong><span>{{ t('保存后立即生效。设置有误时，请重新连接并手动修改。', 'Changes take effect immediately. Reconnect to correct any errors.') }}</span></template>
@@ -328,3 +370,60 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
     </div>
   </section>
 </template>
+
+<style scoped>
+.network-more { justify-self: start; text-align: start; min-height: 32px; }
+.network-options-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; margin-top: 20px; }
+@media (width > 720px) {
+  .network-advanced { grid-row: 1; }
+  .network-advanced:only-child { grid-column: 1 / -1; }
+  .network-credentials-stack { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .network-credentials-stack .field + .field { margin-top: 0; }
+}
+@media (max-width: 950px) {
+  .network-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .network-options-grid { grid-template-columns: minmax(0, 1fr); }
+  .network-detail { min-height: 0; }
+}
+.port-strip { container-type: inline-size; }
+.port-grid { gap: 16px; margin-top: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.port { position: relative; container-type: inline-size; display: flex; flex-direction: column; min-width: 0; padding: 16px; gap: 12px; border: 1px solid var(--os-divider); border-radius: 16px; }
+.port[data-selected=true] { border-color: var(--os-text); }
+.port-selection { display: none; }
+@media (forced-colors: none) {
+  @supports (mask-composite: exclude) {
+    .port[data-selected=true] { border-color: color-mix(in srgb,var(--os-text) 40%,transparent); }
+    .port-selection {
+      position: absolute; inset: 0; display: block; padding: 3px;
+      border-radius: inherit; pointer-events: none;
+      mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+      mask-composite: exclude;
+    }
+  }
+}
+@media (forced-colors: active) {
+  .port[data-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.port-heading { gap: 8px; flex-wrap: wrap; }
+.port-heading small { font-size: 12px; }
+.port-heading button { --focus-gap: 1px; margin-inline: auto -8px; min-height: 40px; padding: 4px 8px; border-radius: 24px; }
+.port-heading button[aria-pressed=true] { color: var(--os-text); }
+.port-pending { color: var(--warn); }
+.port-link { color: var(--os-muted); font-size: 12px; }
+.port-facts, .port-counters { display: grid; gap: 8px; }
+.port-counters { margin-top: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--os-divider); padding-top: 12px; }
+.port dt { font-size: 12px; color: var(--os-muted); }
+.port dd { font-size: 13px; overflow-wrap: anywhere; user-select: text; font-variant-numeric: tabular-nums; }
+@container (min-width: 400px) {
+  .port-facts > div { display: grid; grid-template-columns: 34% minmax(0, 1fr); column-gap: 8px; align-items: baseline; }
+  .port-facts dd { grid-column: 2; }
+}
+@container (max-width: 991px) {
+  .port-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 487px) {
+  .port-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

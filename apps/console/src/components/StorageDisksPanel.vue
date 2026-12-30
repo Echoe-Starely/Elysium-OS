@@ -72,43 +72,49 @@ async function inspect(partition: StoragePartition) {
 <template>
   <OsGlass class="card storage-disks" aria-labelledby="storage-disks-title">
     <div class="card-head">
-      <h2 id="storage-disks-title">{{ t("磁盘", "Disks") }}</h2>
+      <h2 id="storage-disks-title">{{ t("磁盘", "Disks") }}<span v-if="disks.length > 1"> · {{ disks.length }}</span></h2>
       <ActionButton :disabled="loading" :action="() => emit('refresh')">{{ t("刷新磁盘", "Refresh disks") }}</ActionButton>
     </div>
     <p v-if="loading" role="status">{{ t("正在读取磁盘…", "Reading disks…") }}</p>
     <p v-else-if="!snapshot" role="status">{{ t("磁盘信息暂时无法读取，请刷新重试。", "Disk details unavailable. Refresh to retry.") }}</p>
     <p v-else-if="!snapshot.complete" role="status">{{ t("设备只返回了部分磁盘信息，可刷新后再查看。", "Some disk information is missing. Refresh to retry.") }}</p>
     <p v-else-if="!disks.length">{{ t("未检测到磁盘。", "No disks detected.") }}</p>
-    <section v-for="disk in disks" :key="disk.id" class="inventory-disk">
-      <div class="disk-summary">
-        <h3>{{ disk.label }}</h3><strong>{{ formatBytes(disk.capacityBytes) }}</strong>
-      </div>
-      <p class="disk-meta">{{ disk.removable ? t("可移除介质", "Removable") : t("固定介质", "Fixed") }} · {{ disk.readOnly ? t("只读", "Read-only") : t("可写", "Writable") }} · {{ disk.mounted ? t("已挂载", "Mounted") : t("未挂载", "Unmounted") }}</p>
-      <table v-if="disk.partitions.length" class="disk-partitions" :aria-label="t(disk.label + '的分区', 'Partitions on ' + disk.label)">
-        <thead><tr><th scope="col">{{ t("分区用途", "Partition") }}</th><th scope="col">{{ t("挂载状态", "Status") }}</th><th scope="col">{{ t("容量", "Capacity") }}</th></tr></thead>
-        <tbody>
-          <tr v-for="part in disk.partitions" :key="part.id">
-            <th scope="row">{{ roles[part.role] }}<template v-if="disk.partitions.length > 1 && disk.partitions.some(other => other !== part && other.role === part.role)"> {{ part.number }}</template></th>
-            <td>
-              <span>{{ part.mounted ? t("已挂载", "Mounted") : t("未挂载", "Unmounted") }}</span>
-              <button v-if="canInspect && !disk.systemDisk && !disk.mounted && !part.mounted" class="text-action volume-inspect"
-                type="button" :disabled="loading || checking" @click="inspect(part)">{{ t("查看卷状态", "Check volume") }}</button>
-              <p v-if="selection === part.id" class="volume-status" role="status">
-                <template v-if="volumeCapacity !== undefined">{{ t("卷容量", "Volume size") }} {{ formatBytes(volumeCapacity) }} · </template>
-                {{ storageText(inspection) }}
-              </p>
-            </td>
-            <td>{{ formatBytes(part.capacityBytes) }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="disk-meta">{{ snapshot?.complete ? t("未检测到分区。", "No partitions detected.") : t("设备暂未返回此盘的分区。", "Partition details unavailable.") }}</p>
-    </section>
+    <div v-if="disks.length" class="inventory-list" :tabindex="disks.length > 1 || disks[0].partitions.length > 4 ? 0 : undefined"
+      role="group" :aria-label="t('磁盘与分区', 'Disks and partitions')">
+      <section v-for="disk in disks" :key="disk.id" class="inventory-disk">
+        <div class="disk-summary">
+          <h3>{{ disk.label }}</h3><strong>{{ formatBytes(disk.capacityBytes) }}</strong>
+        </div>
+        <p class="disk-meta">{{ disk.removable ? t("可移除介质", "Removable") : t("固定介质", "Fixed") }} · {{ disk.readOnly ? t("只读", "Read-only") : t("可写", "Writable") }} · {{ disk.mounted ? t("已挂载", "Mounted") : t("未挂载", "Unmounted") }}</p>
+        <table v-if="disk.partitions.length" class="disk-partitions" :aria-label="t(disk.label + '的分区', 'Partitions on ' + disk.label)">
+          <thead><tr><th scope="col">{{ t("分区用途", "Partition") }}</th><th scope="col">{{ t("挂载状态", "Status") }}</th><th scope="col">{{ t("容量", "Capacity") }}</th></tr></thead>
+          <tbody>
+            <tr v-for="part in disk.partitions" :key="part.id">
+              <th scope="row">{{ roles[part.role] }}<template v-if="disk.partitions.length > 1 && disk.partitions.some(other => other !== part && other.role === part.role)"> {{ part.number }}</template></th>
+              <td>
+                <span>{{ part.mounted ? t("已挂载", "Mounted") : t("未挂载", "Unmounted") }}</span>
+                <button v-if="canInspect && !disk.systemDisk && !disk.mounted && !part.mounted" class="text-action volume-inspect"
+                  type="button" :disabled="loading || checking" @click="inspect(part)">{{ t("查看卷状态", "Check volume") }}</button>
+                <p v-if="selection === part.id" class="volume-status" role="status">
+                  <template v-if="volumeCapacity !== undefined">{{ t("卷容量", "Volume size") }} {{ formatBytes(volumeCapacity) }} · </template>
+                  {{ storageText(inspection) }}
+                </p>
+              </td>
+              <td>{{ formatBytes(part.capacityBytes) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="disk-meta">{{ snapshot?.complete ? t("未检测到分区。", "No partitions detected.") : t("设备暂未返回此盘的分区。", "Partition details unavailable.") }}</p>
+      </section>
+    </div>
   </OsGlass>
 </template>
 
 <style scoped>
-.storage-disks { min-width:0; }
+.storage-disks { min-width:0; align-self:start; }
+@media (width > 1000px) {
+  .inventory-list { max-block-size:clamp(310px,35dvh,440px); overflow:auto; scrollbar-width:thin; }
+}
 .storage-disks .card-head,.disk-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
 .disk-summary h3 { margin:0; font-size:1rem; font-weight:550; }
 .disk-summary strong { font-size:1.1rem; font-weight:600; }

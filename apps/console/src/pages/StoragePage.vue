@@ -2,11 +2,13 @@
 import { t } from "../services/locale";
 import { storageText } from "../services/storageText";
 import PageHeading from "../components/PageHeading.vue";
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { AuthSession, StoragePoolSnapshot, StorageDisksSnapshot, SystemSnapshot } from "@elysium/os-contracts";
 import OsGlass from "../components/OsGlass.vue";
 import OsSelect from "../components/OsSelect.vue";
 import ActionButton from "../components/ActionButton.vue";
+import OsDialog from "../components/OsDialog.vue";
+import PartitionAllocation from "../components/PartitionAllocation.vue";
 import NativeCapacity from "../components/NativeCapacity.vue";
 import StorageUsageDetails from "../components/StorageUsageDetails.vue";
 import StorageDisksPanel from "../components/StorageDisksPanel.vue";
@@ -33,7 +35,9 @@ const disksLoading = ref(false);
 const systemAllocation = computed(() => systemStorageAllocation(disks.value));
 const maintenanceToken = computed(() => canExpandApplications(props.session) ? props.session?.csrfToken : null);
 const poolError = ref("");
+const editorDialog = ref<InstanceType<typeof OsDialog>>();
 const partitionEditor = ref(false);
+const checkingPlan = ref(false);
 const selectedRegion = ref<"system" | "applications">("applications");
 const allocationTarget = ref<"system" | "applications">("applications");
 const compressionGiB = ref(0);
@@ -64,6 +68,15 @@ const gptDescription = computed(() => {
   return detail ? t(`${summary}（${detail}）。`, `${summary} (${detail}).`) : t(`${summary}。`, `${summary}.`);
 });
 const confirming = ref(false);
+const confirmPanel = ref<HTMLElement>();
+const alertPanel = ref<HTMLElement>();
+watch(alertPanel, panel => panel?.scrollIntoView({ block: "nearest" }), { flush: "post" });
+const pendingInput = computed(() => !!compressionGiB.value || !!allocationGiB.value);
+watch(confirmPanel, panel => {
+  if (!panel) return;
+  panel.focus({ preventScroll: true });
+  panel.scrollIntoView({ block: "nearest" });
+}, { flush: "post" });
 const restartRequested = ref(false);
 let readGeneration = 0;
 let maintenanceRead: Promise<void> | undefined;
@@ -124,19 +137,17 @@ const outdatedDraft = computed(() => originalPartitionDraft.value?.geometry !== 
 const restoringLayout = computed(() => !disksLoaded.value || !maintenanceLoaded.value ? previousLayout : undefined);
 const partitionCardStyle = computed(() => {
   const layout = restoringLayout.value;
-  if (layout && layout.viewportWidth === globalThis.innerWidth) return { minHeight: `${layout.cardHeight}px` };
+  if (layout?.grouped && layout.viewportWidth === globalThis.innerWidth) return { minHeight: `${layout.cardHeight}px` };
 });
 const displayDiskCapacity = computed(() => disk.value?.capacityBytes ?? restoringLayout.value?.capacityBytes);
-const partitionLayout = computed(() => {
-  const current = partitionDraft.value ?? restoringLayout.value;
-  if (!current) return [];
-  const total = current.systemBytes + current.applicationsBytes + current.unallocatedBytes;
-  return [
-    { id: "system", label: t('系统空间', 'System'), bytes: current.systemBytes, color: "system" },
-    { id: "applications", label: t('应用空间', 'Apps'), bytes: current.applicationsBytes, color: "applications" },
-    { id: "unallocated", label: t('未分配', 'Unallocated'), bytes: current.unallocatedBytes, color: "unallocated" },
-  ].map(item => ({ ...item, percent: total ? item.bytes / total * 100 : 0 }));
-});
+// Only the dialog previews pending edits. Keep the overview tied to device readings.
+const overview = computed(() => observedPartition.value ?? restoringLayout.value);
+const armed = computed(() => maintenance.value?.task?.state === "armed");
+const canMigrate = computed(() => maintenance.value?.canMigrateToSingle && !draftChanged.value && !armed.value && !!maintenanceToken.value);
+const partitionOptions = computed(() => ([
+  { value: "system", label: t("系统空间", "System") },
+  { value: "applications", label: t("应用空间", "Apps") },
+]));
 const selectedCurrentBytes = computed(() => selectedRegion.value === "system" ? partitionDraft.value?.systemBytes ?? 0 : partitionDraft.value?.applicationsBytes ?? 0);
 const systemQuantum = computed(() => systemAllocation.value?.layoutMode === "single" ? 2**20 : 2**21);
 const selectedMinimumBytes = computed(() => selectedRegion.value === "system" ? maintenance.value?.minimumSystemBytes ?? (systemAllocation.value?.layoutMode === "single" ? gibibytes / 2 : gibibytes)
@@ -161,6 +172,7 @@ const nativeExpansionTarget = computed(() => {
   const original = originalPartitionDraft.value;
   const data = disk.value?.partitions.find(partition => partition.role === "data");
   if (outdatedDraft.value || !plan || !original || !data || !disk.value || plan.status !== "EXPANSION_AVAILABLE"
+    || (maintenance.value && maintenance.value.diskGuid !== plan.diskGuid)
     || data.startBytes !== plan.dataStartSector * disk.value.logicalSectorBytes
     || plan.currentPartitionBytes !== original.applicationsBytes
     || plan.targetPartitionBytes <= original.applicationsBytes
@@ -219,7 +231,6 @@ function adoptObservedPartition() {
   const observed = observedPartition.value;
   originalPartitionDraft.value = observed;
   partitionDraft.value = observed && {...observed};
-  if (!observed) partitionEditor.value = false;
   partitionNotice.value = undefined;
 }
 const diskGuid = computed(() => {
@@ -238,7 +249,6 @@ watch([observedPartition, diskGuid], ([observed, guid]) => {
       originalPartitionDraft.value = {...saved.original, diskId:observed.diskId};
       partitionDraft.value = saved.target;
       rejectedPlanId.value = saved.rejectedPlanId;
-      partitionEditor.value = true;
       partitionNotice.value = () => t("已恢复本标签页的分区草案。", "Restored the partition draft for this tab.");
     }
   }
@@ -280,12 +290,56 @@ async function loadMaintenance(generation: number) {
     if (generation === readGeneration) maintenanceLoaded.value = true;
   }
 }
-async function openPartitionEditor() {
-  partitionEditor.value = true;
+const draftWarning = computed(() => {
+  if (!draftChanged.value || !outdatedDraft.value) return "";
+  return observedPartition.value
+    ? t("磁盘布局已变化。草案已保留，请撤销调整后按当前容量重新分配。", "Disk layout changed. Your draft is saved. Discard it before reallocating space.")
+    : t("暂时无法核对磁盘布局。草案已保留，请重新检查。", "Disk layout unavailable. Your draft is saved. Check again.");
+});
+const gptWarning = computed(() => {
+  if (armed.value || !(gptDescription.value || rejectedPlanId.value)) return "";
+  const check = gptCheck.value, migration = maintenance.value?.canMigrateToSingle;
+  const parts = [gptDescription.value || t("磁盘分区表（GPT）与设备布局不一致。", "The GPT does not match the disk layout.")];
+  if (rejectedPlanId.value || (gptBlocksDraft.value && check?.status === "mismatch"))
+    parts.push(t("本次计划未提交，无需重启。", "Plan not submitted. No restart needed."));
+  if (gptBlocksDraft.value && migration && maintenanceToken.value)
+    parts.push(t("请先撤销调整，再选择「迁移到单系统」。", "Discard changes, then select “Migrate to a single system”."));
+  else if (check?.status === "unavailable")
+    parts.push(t("请点击「重新检查」重试读取。", "Select “Check again” to retry."));
+  else if (!migration) parts.push(check?.location === "physicalTail"
+    ? t("请先核对这块磁盘末尾的备份分区表。", "Check the backup partition table at the end of the disk.")
+    : t("请核对磁盘分区表后再重新检查。", "Verify the partition table before trying again."));
+  return parts.join(t("", " "));
+});
+
+function closePartitionEditor() {
+  editorDialog.value?.close();
+  partitionEditor.value = false;
+  confirmMigrationFor.value = "";
+  confirming.value = false;
+}
+watch([diskGuid, pendingInput, () => maintenance.value?.planId, () => nativeCapacity.value?.plan?.planId,
+  () => partitionDraft.value?.systemBytes, () => partitionDraft.value?.applicationsBytes, maintenanceToken],
+  () => { confirming.value = false; });
+watch([armed, partitionDraft, canMigrate, () => maintenance.value?.planId, diskGuid],
+  ([pending, draft, migration, planId, guid], [, , , , previousGuid]) => {
+    if (pending || !draft || (previousGuid && guid !== previousGuid)
+      || (confirmMigrationFor.value && (!migration || planId !== confirmMigrationFor.value))) closePartitionEditor();
+  });
+
+async function openPartitionEditor(migrationPlanId = "") {
+  if (!partitionDraft.value || armed.value || maintenanceBusy.value || restartRequested.value) return;
+  confirming.value = false;
+  confirmMigrationFor.value = migrationPlanId;
+  partitionEditor.value = !migrationPlanId;
   compressionGiB.value = 0;
   allocationGiB.value = 0;
-  partitionNotice.value = undefined;
-  await readMaintenance();
+  if (!draftChanged.value) partitionNotice.value = undefined;
+  checkingPlan.value = true;
+  await nextTick();
+  if (partitionEditor.value || confirmMigrationFor.value) editorDialog.value?.showModal();
+  try { await readMaintenance(); }
+  finally { checkingPlan.value = false; }
 }
 function compressRegion() {
   if (!partitionDraft.value || !validAmount(compressionGiB.value,maxCompressionGiB.value,selectedRegion.value==="system")) return;
@@ -309,11 +363,12 @@ function allocateSpace() {
   const region = allocationTarget.value;
   partitionNotice.value = () => t(`草案将为${regionLabel(region)}增加 ${capacityLimit(amount / gibibytes)}。`, `Draft adds ${capacityLimit(amount / gibibytes)} to ${regionLabel(region)}.`);
 }
-function resetPartitionDraft() { adoptObservedPartition(); partitionNotice.value = () => t("已撤销本次调整。", "Changes discarded."); }
+function resetPartitionDraft() { compressionGiB.value = allocationGiB.value = 0; adoptObservedPartition(); partitionNotice.value = () => t("已撤销本次调整。", "Changes discarded."); }
 function previewNativeExpansion() {
   const original = originalPartitionDraft.value;
   const target = nativeExpansionTarget.value;
   if (!original || target === undefined) return;
+  compressionGiB.value = allocationGiB.value = 0;
   confirming.value=false;
   partitionDraft.value = {
     systemBytes: original.systemBytes,
@@ -323,10 +378,12 @@ function previewNativeExpansion() {
   partitionNotice.value = () => t(`扩展计划将应用空间从 ${bytes(original.applicationsBytes)} GiB 增至 ${bytes(target)} GiB。`, `App storage will grow from ${bytes(original.applicationsBytes)} GiB to ${bytes(target)} GiB.`);
 }
 async function applyPartitionDraft() {
-  if (matchesExpansionPlan.value) {
+  if (partitionEditor.value && confirming.value && matchesExpansionPlan.value && !checkingPlan.value && !armed.value) {
     if (!nativeCapacity.value?.canSubmit || !partitionDraft.value) return;
     const target = partitionDraft.value.applicationsBytes;
     partitionNotice.value = undefined;
+    // The existing monitor owns progress, failed requests and follow-up reads.
+    closePartitionEditor();
     await nativeCapacity.value.expand(target === nativeExpansionTarget.value ? undefined : target);
   }
 }
@@ -335,15 +392,15 @@ async function refreshCapacity() {
 }
 async function maintenanceAction(action:"prepare"|"convert"|"cancel"|"restart") {
   const plan=maintenance.value, draft=partitionDraft.value, token=maintenanceToken.value;
-  if (!plan || !draft || !token || maintenanceBusy.value || restartRequested.value) return;
+  if (!plan || !draft || !token || checkingPlan.value || maintenanceBusy.value || restartRequested.value) return;
   ++readGeneration;
   maintenanceRead = undefined;
   maintenanceBusy.value=true; maintenanceError.value="";
   try {
-    if (action==="prepare" && confirming.value && maintenanceMatches.value) {
+    if (action==="prepare" && partitionEditor.value && confirming.value && maintenanceMatches.value) {
       maintenance.value=await storageMaintenanceGateway.prepare(plan.planId,draft.systemBytes,draft.applicationsBytes,token);
       confirming.value=false; partitionNotice.value = undefined;
-    } else if (action==="convert" && confirmMigrationFor.value === plan.planId && plan.canMigrateToSingle && !draftChanged.value) {
+    } else if (action==="convert" && confirmMigrationFor.value === plan.planId && canMigrate.value) {
       maintenance.value=await storageMaintenanceGateway.prepareSingleSystem(plan.planId,token);
       confirmMigrationFor.value="";
     } else if (action==="cancel" && plan.task?.state==="armed") {
@@ -357,6 +414,7 @@ async function maintenanceAction(action:"prepare"|"convert"|"cancel"|"restart") 
       if(error instanceof GatewayHttpError && [401,403].includes(error.status)) emit("sessionExpired");
       return;
     }
+    confirming.value = false;
     await readMaintenance();
     if ((action === "prepare" || action === "convert") && error instanceof GatewayHttpError && error.code === "maintenance_gpt_mismatch") {
       confirming.value = false;
@@ -400,16 +458,19 @@ function rememberVisibleStorage() {
       diskId: observed.diskId, capacityBytes: currentDisk.capacityBytes, systemBytes: observed.systemBytes,
       applicationsBytes: observed.applicationsBytes, unallocatedBytes: observed.unallocatedBytes,
       lastTask: state === "succeeded" || state === "cancelled" ? state : undefined,
-      viewportWidth: globalThis.innerWidth, cardHeight,
+      viewportWidth: globalThis.innerWidth, cardHeight, grouped: true,
     });
   }
 }
 function listenForReload() { globalThis.addEventListener?.("pagehide", rememberVisibleStorage); }
-function stopListeningForReload() { globalThis.removeEventListener?.("pagehide", rememberVisibleStorage); }
+function leaveStorage() {
+  globalThis.removeEventListener?.("pagehide", rememberVisibleStorage);
+  closePartitionEditor();
+}
 onMounted(() => { listenForReload(); void loadPool(); void loadDisks(); });
 onActivated(listenForReload);
-onDeactivated(stopListeningForReload);
-onBeforeUnmount(stopListeningForReload);
+onDeactivated(leaveStorage);
+onBeforeUnmount(leaveStorage);
 </script>
 
 <template>
@@ -425,7 +486,7 @@ onBeforeUnmount(stopListeningForReload);
       <template v-if="displayedPool">
         <div class="storage-number"><strong>{{ bytes(displayedPool.usedBytes) }}</strong><span>GiB {{ t('已使用 / 共', 'used of') }} {{ bytes(displayedPool.capacityBytes) }} GiB</span><span class="storage-available">{{ bytes(displayedPool.availableBytes) }} GiB {{ t('可用', 'available') }}</span></div>
         <progress :value="displayedPool.usedBytes" :max="displayedPool.capacityBytes" :aria-label="t('共享空间使用量', 'Shared storage usage')" />
-        <small>{{ poolError ? t('用量暂时无法更新，显示上次读数。', 'Unable to update. Showing the last reading.') : t('应用、个人文件、缓存和持久日志共用此空间。', 'Shared by apps, personal files, cache and persistent logs.') }}</small>
+        <small>{{ poolError ? t('用量暂时无法更新，显示上次读数。', 'Unable to update. Showing the last reading.') : t('应用、个人文件、容器和持久日志共用此空间。', 'Shared by apps, personal files, containers and persistent logs.') }}</small>
       </template>
       <p v-else role="status">{{ storageText(poolError) || t('正在读取应用与文件用量…', 'Reading app and file usage…') }}</p>
     </OsGlass>
@@ -448,81 +509,139 @@ onBeforeUnmount(stopListeningForReload);
       </template>
       <p v-else role="status">{{ disksLoaded ? t('系统空间暂时无法读取。', 'System storage unavailable.') : t('正在读取系统空间…', 'Reading system storage…') }}</p>
     </OsGlass>
-    <OsGlass ref="partitionCard" class="card wide partition-tool" :style="partitionCardStyle">
+    <OsGlass ref="partitionCard" class="card partition-tool" :style="partitionCardStyle">
       <div class="card-head"><div><h2>{{ t('容量分配', 'Disk allocation') }}</h2><p>{{ t('在系统、应用与文件之间分配磁盘空间。', 'Divide space between the system and app data.') }}</p></div>
-        <div class="partition-tools"><ActionButton :disabled="maintenanceBusy || restartRequested" :action="refreshCapacity">{{ t('重新检查', 'Check again') }}</ActionButton><ActionButton v-if="(partitionDraft || restoringLayout) && !partitionEditor && maintenance?.task?.state !== 'armed'" :disabled="!partitionDraft" :action="openPartitionEditor">{{ t('调整分区', 'Resize partitions') }}</ActionButton></div></div>
+        <div class="partition-tools">
+          <ActionButton :disabled="maintenanceBusy || restartRequested" :action="refreshCapacity">{{ t("重新检查", "Check again") }}</ActionButton>
+          <button v-if="(partitionDraft || restoringLayout) && !armed" type="button" class="pill partition-open" aria-haspopup="dialog"
+            :disabled="!partitionDraft || maintenanceBusy || restartRequested" @click="openPartitionEditor()">
+            <span :class="{ concealed: draftChanged }">{{ t("调整分区", "Resize partitions") }}</span>
+            <span :class="{ concealed: !draftChanged }">{{ t("继续草案", "Edit draft") }}</span>
+          </button>
+        </div>
+      </div>
       <NativeCapacity ref="nativeCapacity" embedded :class="{ 'partition-restoring': restoringLayout }" :session="session" @session-expired="emit('sessionExpired')" @expanded="refreshExpandedStorage" @inspected="readMaintenance" />
-      <p v-if="(gptDescription || rejectedPlanId) && maintenance?.task?.state !== 'armed'" role="alert">
-        {{ gptDescription || t('磁盘分区表（GPT）与设备布局不一致。', 'The GPT does not match the disk layout.') }}
-        <template v-if="rejectedPlanId || (gptBlocksDraft && gptCheck?.status === 'mismatch')">{{ t('本次计划未提交，无需重启。', 'Plan not submitted. No restart needed.') }}</template>
-        <template v-if="gptBlocksDraft && maintenance?.canMigrateToSingle && maintenanceToken">{{ t('请先撤销调整，再选择「迁移到单系统」。', 'Discard changes, then select “Migrate to a single system”.') }}</template>
-        <template v-else-if="gptCheck?.status === 'unavailable'">{{ t('请点击「重新检查」重试读取。', 'Select “Check again” to retry.') }}</template>
-        <template v-else-if="gptCheck?.location === 'physicalTail' && !maintenance?.canMigrateToSingle">{{ t('请先核对这块磁盘末尾的备份分区表。', 'Check the backup partition table at the end of the disk.') }}</template>
-        <template v-else-if="!maintenance?.canMigrateToSingle">{{ t('请核对磁盘分区表后再重新检查。', 'Verify the partition table before trying again.') }}</template>
-      </p>
-      <template v-if="partitionLayout.length">
-      <div class="partition-disk-meta"><span>{{ draftChanged && partitionDraft ? (maintenance?.task?.state === 'armed' && maintenance.task.systemBytes === partitionDraft.systemBytes && maintenance.task.applicationsBytes === partitionDraft.applicationsBytes ? t('待重启应用的分配', 'Pending restart') : t('分配草案（尚未生效）', 'Draft allocation')) : partitionDraft ? t('当前分配', 'Current layout') : t('上次分配', 'Last known layout') }} · {{ originalPartitionDraft?.diskId ?? restoringLayout?.diskId }}</span><span v-if="displayDiskCapacity">{{ bytes(displayDiskCapacity) }} GiB {{ t('总容量', 'total') }}</span></div>
-      <div class="partition-bar" role="img" :aria-label="t('系统空间、应用空间和未分配空间的容量比例', 'System, app and unallocated space')"><span v-for="item in partitionLayout" :key="item.id" :class="['partition-segment', `partition-segment--${item.color}`]" :style="{ width: `${item.percent}%` }" :title="`${item.label} ${bytes(item.bytes)} GiB`"></span></div>
-      <div class="partition-legend"><div v-for="item in partitionLayout" :key="item.id" class="partition-legend-item"><span :class="['partition-dot', `partition-dot--${item.color}`]"></span><span>{{ item.label }}</span><strong>{{ bytes(item.bytes) }} GiB</strong></div></div>
-      </template>
-      <p v-else>{{ t('等待设备提供完整磁盘布局。', 'Waiting for the complete disk layout.') }}</p>
+      <p v-if="gptWarning" role="alert">{{ gptWarning }}</p>
+      <PartitionAllocation v-if="overview" :sizes="overview" :capacity="displayDiskCapacity">
+        {{ observedPartition ? t("当前分配", "Current layout") : t("上次分配", "Last known layout") }} · {{ overview.diskId }}
+      </PartitionAllocation>
+      <p v-else>{{ t("等待设备提供完整磁盘布局。", "Waiting for the complete disk layout.") }}</p>
       <p v-if="restoringLayout?.lastTask === 'succeeded' && !maintenanceLoaded" role="status">{{ t('上次分区调整已完成，容量已由设备重新读取。', 'Partition changes complete. Capacity updated.') }}</p>
       <p v-else-if="restoringLayout?.lastTask === 'cancelled' && !maintenanceLoaded" role="status">{{ t('维护计划已取消。', 'Maintenance cancelled.') }}</p>
       <template v-if="partitionDraft">
-      <p v-if="draftChanged && observedPartition" class="partition-notice">{{ t(`磁盘实际分配为系统 ${bytes(observedPartition.systemBytes)} GiB、应用 ${bytes(observedPartition.applicationsBytes)} GiB。`, `Current allocation is ${bytes(observedPartition.systemBytes)} GiB for the system and ${bytes(observedPartition.applicationsBytes)} GiB for apps.`) }}</p>
-      <p v-if="draftChanged && outdatedDraft" role="alert">{{ observedPartition ? t('磁盘布局已变化。草案已保留，请撤销调整后按当前容量重新分配。', 'Disk layout changed. Your draft is saved. Discard it before reallocating space.') : t('暂时无法核对磁盘布局。草案已保留，请重新检查。', 'Disk layout unavailable. Your draft is saved. Check again.') }}</p>
-      <p v-if="partitionNotice" class="partition-notice" role="status">{{ partitionNotice() }}</p>
-      <section v-if="maintenance?.canMigrateToSingle && !draftChanged && maintenance.task?.state !== 'armed' && maintenanceToken" class="partition-editor" :aria-label="t('迁移到单系统', 'Migrate to a single system')">
-        <template v-if="confirmMigrationFor === maintenance.planId">
-          <h3>{{ t('确认迁移到单系统', 'Confirm single-system migration') }}</h3>
-          <p>{{ t('重启后合并两个系统分区，保留当前系统的配置和应用数据。备用系统将被移除。准备完成后可以选择重启时间。', 'Restarting merges the two system partitions and removes the standby system. Current settings and app data are kept. Choose when to restart after preparation.') }}</p>
-          <p v-if="maintenance.gptCheck?.location === 'physicalTail' && maintenance.gptCheck.field === 'signature'">{{ t('检测到磁盘末尾有旧内容。迁移时会先把末尾 33 个扇区备份到启动分区，校验后再写入新的分区表。', 'Old data detected at the end of the disk. Migration backs up the last 33 sectors to the boot partition and verifies them before writing the new partition table.') }}</p>
-          <div class="partition-editor-actions"><ActionButton :disabled="maintenanceBusy" :action="() => {confirmMigrationFor=''}">{{ t('返回', 'Back') }}</ActionButton><ActionButton class="primary" :disabled="maintenanceBusy" :action="() => maintenanceAction('convert')">{{ t('确认准备迁移', 'Prepare migration') }}</ActionButton></div>
-        </template>
-        <ActionButton v-else :action="() => {confirmMigrationFor=maintenance!.planId}">{{ t('迁移到单系统', 'Migrate to a single system') }}</ActionButton>
-      </section>
-      <section v-if="maintenance?.task?.state === 'armed'" class="partition-editor" :aria-label="t('待执行的维护计划', 'Pending maintenance')">
-        <h3>{{ maintenance.task.operation === 'convertToSingle' ? t('单系统迁移已就绪', 'Single-system migration ready') : t('分区计划已就绪', 'Partition plan ready') }}</h3>
-        <p>{{ t(`重启后将系统空间调整至 ${bytes(maintenance.task.systemBytes!)} GiB，应用空间调整至 ${bytes(maintenance.task.applicationsBytes!)} GiB。`, `After restart, the system will have ${bytes(maintenance.task.systemBytes!)} GiB and apps will have ${bytes(maintenance.task.applicationsBytes!)} GiB.`) }}</p>
-        <p>{{ t('设备会离线复制和校验分区。大分区可能需要数分钟或更久，请保持通电。完成后设备会自动启动。', 'The device copies and verifies partitions offline, then starts automatically. Large partitions may take several minutes or longer. Keep the device powered on.') }}</p>
-        <p v-if="restartRequested" role="status">{{ t('设备已受理重启请求。恢复联网后，可以在此页查看结果。', 'Restart accepted. Return here once the device reconnects.') }}</p>
-        <div v-else class="partition-editor-actions">
-          <ActionButton :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('cancel')">{{ t('取消维护计划', 'Cancel maintenance') }}</ActionButton>
-          <ActionButton class="primary" :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('restart')">{{ t('重启并应用分区', 'Restart and apply changes') }}</ActionButton>
+        <p v-if="draftWarning" role="alert">{{ draftWarning }}</p>
+        <div v-if="maintenance?.canMigrateToSingle && !armed && maintenanceToken" class="partition-editor">
+          <button type="button" class="pill" aria-haspopup="dialog" :disabled="maintenanceBusy || !canMigrate"
+            @click="openPartitionEditor(maintenance?.planId)">{{ t("迁移到单系统", "Migrate to a single system") }}</button>
         </div>
-      </section>
-      <p v-else-if="maintenance?.task?.state === 'succeeded'" role="status">{{ t('上次分区调整已完成，容量已由设备重新读取。', 'Partition changes complete. Capacity updated.') }}</p>
-      <p v-else-if="maintenance?.task?.state === 'refused' || maintenance?.task?.state === 'failed'" role="status">{{ t('上次分区调整未完成。', 'The last partition change did not finish.') }} {{ refusalReason }}</p>
-      <p v-else-if="maintenance?.task?.state === 'cancelled'" role="status">{{ t('维护计划已取消。', 'Maintenance cancelled.') }}</p>
-      <p v-if="maintenanceError && (partitionEditor || confirmMigrationFor || maintenance?.task)" role="alert">{{ storageText(maintenanceError) }}</p>
-      <div v-if="partitionEditor && maintenance?.task?.state !== 'armed'" class="partition-editor">
-        <div class="partition-editor-grid">
-          <section><h3>{{ t('压缩空间', 'Shrink a partition') }}</h3><p>{{ t('释放的容量可以保留，也可以重新分配。', 'Keep the freed space or assign it to another partition.') }}</p><OsSelect :label="t('区域', 'Partition')" v-model="selectedRegion" :options="[{value:'system',label:t('系统空间', 'System')},{value:'applications',label:t('应用空间', 'Apps')}]" /><label class="partition-number">{{ t('压缩容量（GiB）', 'Shrink by (GiB)') }}<input v-model.number="compressionGiB" type="number" min="0" :max="maxCompressionGiB" step="any"><small>{{ t('最多可压缩', 'Shrink by up to') }} {{ capacityLimit(maxCompressionGiB) }}</small></label><button class="pill" type="button" :disabled="maintenanceBusy || !validAmount(compressionGiB,maxCompressionGiB,selectedRegion==='system')" @click="compressRegion">{{ t('生成未分配空间', 'Free up space') }}</button></section>
-          <section><h3>{{ t('分配未分配空间', 'Assign free space') }}</h3><p>{{ t('选择目标区域和要增加的容量。', 'Choose a partition and how much space to add.') }}</p><OsSelect :label="t('目标区域', 'Destination')" v-model="allocationTarget" :options="[{value:'system',label:t('系统空间', 'System')},{value:'applications',label:t('应用空间', 'Apps')}]" /><label class="partition-number">{{ t('分配容量（GiB）', 'Add (GiB)') }}<input v-model.number="allocationGiB" type="number" min="0" :max="maxAllocationGiB" step="any"><small>{{ t('当前可分配', 'Available') }} {{ capacityLimit(maxAllocationGiB) }}</small></label><button class="pill" type="button" :disabled="maintenanceBusy || !validAmount(allocationGiB,maxAllocationGiB,allocationTarget==='system')" @click="allocateSpace">{{ t('分配空间', 'Assign space') }}</button></section>
-        </div>
-        <p v-if="scratch" class="partition-notice">{{ t(`维护副本预计需要 ${bytes(scratch.estimated)} GiB，当前可暂存 ${bytes(scratch.available)} GiB。`, `The copy needs about ${bytes(scratch.estimated)} GiB. ${bytes(scratch.available)} GiB is available.`) }} {{ scratch.rootsMove ? t('调整系统时，请在盘尾保留未分配空间。', 'Leave free space at the end of the disk when resizing the system.') : t('缩小应用时可借用系统分区的可用空间。', 'Shrinking apps can use free space on the system partition.') }} {{ t("设备会先验证副本容量和内容。", "The device checks the size and contents of the copy first.") }}</p>
-        <div v-if="confirming && maintenanceMatches && originalPartitionDraft" role="status" class="partition-confirm">
-          <strong>{{ t('确认离线分区计划', 'Confirm offline changes') }}</strong>
-          <p>{{ t("系统", "System") }} {{ bytes(originalPartitionDraft.systemBytes) }} → {{ bytes(partitionDraft.systemBytes) }} GiB · {{ t("应用", "Apps") }} {{ bytes(originalPartitionDraft.applicationsBytes) }} → {{ bytes(partitionDraft.applicationsBytes) }} GiB. {{ t("确认后可选择重启时间。", "Choose when to restart after confirming.") }}</p>
-        </div>
-        <div class="partition-editor-actions"><ActionButton plain class="text-action" :disabled="maintenanceBusy" :action="resetPartitionDraft">{{ t('撤销调整', 'Discard changes') }}</ActionButton>
-          <ActionButton v-if="nativeExpansionTarget !== undefined && partitionDraft.applicationsBytes !== nativeExpansionTarget" :disabled="maintenanceBusy" :action="previewNativeExpansion">{{ t('全部分给应用', 'Assign all to apps') }}</ActionButton>
-          <ActionButton v-if="maintenanceMatches && !confirming" class="primary" :action="() => {confirming = true}">{{ t('准备离线调整', 'Prepare offline changes') }}</ActionButton>
-          <ActionButton v-else-if="maintenanceMatches && confirming" class="primary" :disabled="maintenanceBusy" :action="() => maintenanceAction('prepare')">{{ t('确认准备', 'Confirm preparation') }}</ActionButton>
-          <button v-else-if="offlineChange" type="button" class="pill" disabled>{{ gptBlocksDraft ? t('无法提交分区调整', 'Cannot submit changes') : t('准备离线调整', 'Prepare offline changes') }}</button>
-          <ActionButton v-else class="primary" :disabled="!matchesExpansionPlan || !nativeCapacity?.canSubmit" :action="applyPartitionDraft">{{ t('提交应用空间扩展', 'Expand app storage') }}</ActionButton></div>
-      </div>
+        <section v-if="maintenance?.task?.state === 'armed'" class="partition-editor" :aria-label="t('待执行的维护计划', 'Pending maintenance')">
+          <h3>{{ maintenance.task.operation === 'convertToSingle' ? t('单系统迁移已就绪', 'Single-system migration ready') : t('分区计划已就绪', 'Partition plan ready') }}</h3>
+          <p>{{ t(`重启后将系统空间调整至 ${bytes(maintenance.task.systemBytes!)} GiB，应用空间调整至 ${bytes(maintenance.task.applicationsBytes!)} GiB。`, `After restart, the system will have ${bytes(maintenance.task.systemBytes!)} GiB and apps will have ${bytes(maintenance.task.applicationsBytes!)} GiB.`) }}</p>
+          <p>{{ t('设备会离线复制和校验分区。大分区可能需要数分钟或更久，请保持通电。完成后设备会自动启动。', 'The device copies and verifies partitions offline, then starts automatically. Large partitions may take several minutes or longer. Keep the device powered on.') }}</p>
+          <p v-if="restartRequested" role="status">{{ t('设备已受理重启请求。恢复联网后，可以在此页查看结果。', 'Restart accepted. Return here once the device reconnects.') }}</p>
+          <div v-else class="partition-editor-actions">
+            <ActionButton :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('cancel')">{{ t('取消维护计划', 'Cancel maintenance') }}</ActionButton>
+            <ActionButton class="primary" :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('restart')">{{ t('重启并应用分区', 'Restart and apply changes') }}</ActionButton>
+          </div>
+        </section>
+        <p v-else-if="maintenance?.task?.state === 'succeeded'" role="status">{{ t('上次分区调整已完成，容量已由设备重新读取。', 'Partition changes complete. Capacity updated.') }}</p>
+        <p v-else-if="maintenance?.task?.state === 'refused' || maintenance?.task?.state === 'failed'" role="status">{{ t('上次分区调整未完成。', 'The last partition change did not finish.') }} {{ refusalReason }}</p>
+        <p v-else-if="maintenance?.task?.state === 'cancelled'" role="status">{{ t('维护计划已取消。', 'Maintenance cancelled.') }}</p>
+        <p v-if="maintenanceError" role="alert">{{ storageText(maintenanceError) }}</p>
       </template>
     </OsGlass>
     <StorageDisksPanel :snapshot="disks" :loading="disksLoading" @refresh="loadDisks" @session-expired="emit('sessionExpired')" />
     <StorageUsageDetails ref="usageDetails" :system-used-bytes="displayedSystem?.used" :session="session" :initial-observation="previousUsage" @refresh-system="readMaintenance" @session-expired="emit('sessionExpired')" />
   </div>
+
+  <OsDialog v-if="(partitionEditor || confirmMigrationFor) && partitionDraft" ref="editorDialog"
+    :width="partitionEditor ? '900px' : '560px'" class="partition-modal" aria-labelledby="partition-title" @close="closePartitionEditor">
+    <div class="edit-heading">
+      <h2 id="partition-title">{{ partitionEditor ? t("调整分区", "Resize partitions") : t("确认迁移到单系统", "Confirm single-system migration") }}</h2>
+      <button type="button" class="pill" @click="closePartitionEditor">{{ t("关闭", "Close") }}</button>
+    </div>
+    <p v-if="checkingPlan" role="status">{{ t("正在核对维护计划…", "Checking the maintenance plan…") }}</p>
+    <template v-if="confirmMigrationFor && maintenance">
+      <p v-if="maintenanceError" role="alert">{{ storageText(maintenanceError) }}</p>
+      <p>{{ t('重启后合并两个系统分区，保留当前系统的配置和应用数据。备用系统将被移除。准备完成后可以选择重启时间。', 'Restarting merges the two system partitions and removes the standby system. Current settings and app data are kept. Choose when to restart after preparation.') }}</p>
+      <p v-if="maintenance.gptCheck?.location === 'physicalTail' && maintenance.gptCheck.field === 'signature'">{{ t('检测到磁盘末尾有旧内容。迁移时会先把末尾 33 个扇区备份到启动分区，校验后再写入新的分区表。', 'Old data detected at the end of the disk. Migration backs up the last 33 sectors to the boot partition and verifies them before writing the new partition table.') }}</p>
+      <div class="partition-editor-actions">
+        <ActionButton class="primary" :disabled="checkingPlan || maintenanceBusy || !canMigrate" :action="() => maintenanceAction('convert')">{{ t("确认准备迁移", "Prepare migration") }}</ActionButton>
+      </div>
+    </template>
+    <template v-else-if="partitionEditor">
+      <p class="edit-intro">{{ t("先预览容量变化。关闭窗口不会应用调整。", "Preview the changes first. Closing this window won’t apply them.") }}</p>
+      <PartitionAllocation :sizes="partitionDraft" :capacity="displayDiskCapacity" compact>
+        {{ draftChanged ? t("分配草案（尚未生效）", "Draft allocation") : t("当前分配", "Current layout") }}
+      </PartitionAllocation>
+      <p v-if="draftChanged && observedPartition" class="partition-notice">{{ t(
+        `磁盘实际分配为系统 ${bytes(observedPartition.systemBytes)} GiB、应用 ${bytes(observedPartition.applicationsBytes)} GiB。`,
+        `Current allocation is ${bytes(observedPartition.systemBytes)} GiB for the system and ${bytes(observedPartition.applicationsBytes)} GiB for apps.`) }}</p>
+      <p v-if="partitionNotice" class="partition-notice" role="status">{{ partitionNotice() }}</p>
+      <div class="partition-editor partition-editor-grid">
+        <section>
+          <h3>{{ t("压缩空间", "Shrink a partition") }}</h3>
+          <p>{{ t("释放的容量可以保留，也可以重新分配。", "Keep the freed space or assign it to another partition.") }}</p>
+          <OsSelect :label="t('区域', 'Partition')" v-model="selectedRegion" :options="partitionOptions" :disabled="maintenanceBusy" />
+          <label class="partition-number">{{ t("压缩容量（GiB）", "Shrink by (GiB)") }}
+            <input v-model.number="compressionGiB" type="number" min="0" :max="maxCompressionGiB" step="any" :disabled="maintenanceBusy">
+            <small>{{ t("最多可压缩", "Shrink by up to") }} {{ capacityLimit(maxCompressionGiB) }}</small>
+          </label>
+          <button class="pill" type="button" :disabled="checkingPlan || maintenanceBusy || outdatedDraft || !validAmount(compressionGiB,maxCompressionGiB,selectedRegion==='system')"
+            @click="compressRegion">{{ t("预览压缩", "Preview shrink") }}</button>
+        </section>
+        <section>
+          <h3>{{ t("分配空间", "Assign free space") }}</h3>
+          <p>{{ t("选择目标区域和要增加的容量。", "Choose a partition and how much space to add.") }}</p>
+          <OsSelect :label="t('目标区域', 'Destination')" v-model="allocationTarget" :options="partitionOptions" :disabled="maintenanceBusy" />
+          <label class="partition-number">{{ t("分配容量（GiB）", "Add (GiB)") }}
+            <input v-model.number="allocationGiB" type="number" min="0" :max="maxAllocationGiB" step="any" :disabled="maintenanceBusy">
+            <small>{{ t("当前可分配", "Available") }} {{ capacityLimit(maxAllocationGiB) }}</small>
+          </label>
+          <button class="pill" type="button" :disabled="checkingPlan || maintenanceBusy || outdatedDraft || !validAmount(allocationGiB,maxAllocationGiB,allocationTarget==='system')"
+            @click="allocateSpace">{{ t("预览分配", "Preview allocation") }}</button>
+        </section>
+      </div>
+      <p v-if="scratch" class="partition-notice">{{ t(`维护副本预计需要 ${bytes(scratch.estimated)} GiB，当前可暂存 ${bytes(scratch.available)} GiB。`, `The copy needs about ${bytes(scratch.estimated)} GiB. ${bytes(scratch.available)} GiB is available.`) }} {{ scratch.rootsMove ? t('调整系统时，请在盘尾保留未分配空间。', 'Leave free space at the end of the disk when resizing the system.') : t('缩小应用时可借用系统分区的可用空间。', 'Shrinking apps can use free space on the system partition.') }} {{ t("设备会先验证副本容量和内容。", "The device checks the size and contents of the copy first.") }}</p>
+      <div v-if="draftWarning || gptWarning || maintenanceError || !maintenanceToken" ref="alertPanel" role="alert" class="partition-alert">
+        <p v-if="draftWarning">{{ draftWarning }}</p>
+        <p v-if="gptWarning">{{ gptWarning }}</p>
+        <p v-if="maintenanceError">{{ storageText(maintenanceError) }}</p>
+        <p v-if="!maintenanceToken">{{ t("当前账号没有系统维护权限。", "Your account lacks maintenance permission.") }}</p>
+      </div>
+      <div v-if="confirming && originalPartitionDraft && (maintenanceMatches || matchesExpansionPlan)" ref="confirmPanel" tabindex="-1" role="status" class="partition-confirm">
+        <strong>{{ offlineChange ? t("确认离线分区计划", "Confirm offline changes") : t("确认扩展应用空间", "Confirm app storage expansion") }}</strong>
+        <p>{{ t("系统", "System") }} {{ bytes(originalPartitionDraft.systemBytes) }} → {{ bytes(partitionDraft.systemBytes) }} GiB ·
+          {{ t("应用", "Apps") }} {{ bytes(originalPartitionDraft.applicationsBytes) }} → {{ bytes(partitionDraft.applicationsBytes) }} GiB.
+          {{ offlineChange ? t("确认后可选择重启时间。", "Choose when to restart after confirming.") : t("确认后设备将开始扩展。", "Expansion starts when you confirm.") }}</p>
+      </div>
+      <p v-if="pendingInput && draftChanged" class="partition-notice" role="status">{{ t("请先预览新输入的容量，或清空输入后继续。", "Preview the new amount or clear the input before continuing.") }}</p>
+      <div class="partition-editor-actions">
+        <ActionButton plain class="text-action" :disabled="maintenanceBusy" :action="resetPartitionDraft">{{ t("撤销调整", "Discard changes") }}</ActionButton>
+        <ActionButton v-if="nativeExpansionTarget !== undefined && partitionDraft.applicationsBytes !== nativeExpansionTarget"
+          :disabled="checkingPlan || maintenanceBusy" :action="previewNativeExpansion">{{ t("全部分给应用", "Assign all to apps") }}</ActionButton>
+        <button v-if="!confirming" type="button" class="pill primary"
+          :disabled="checkingPlan || maintenanceBusy || pendingInput || (offlineChange ? !maintenanceMatches : !matchesExpansionPlan || !nativeCapacity?.canSubmit)"
+          @click="confirming = true">{{ offlineChange
+            ? (gptBlocksDraft ? t("无法提交分区调整", "Cannot submit changes") : t("准备离线调整", "Prepare offline changes"))
+            : t("提交应用空间扩展", "Expand app storage") }}</button>
+        <ActionButton v-else-if="offlineChange" class="primary" :disabled="maintenanceBusy || !maintenanceMatches"
+          :action="() => maintenanceAction('prepare')">{{ t("确认准备", "Confirm preparation") }}</ActionButton>
+        <ActionButton v-else class="primary" :disabled="!matchesExpansionPlan || !nativeCapacity?.canSubmit"
+          :action="applyPartitionDraft">{{ t("确认扩展", "Confirm expansion") }}</ActionButton>
+      </div>
+    </template>
+  </OsDialog>
 </template>
 
 <style scoped>
 .storage-heading { padding-bottom:16px; }
 .storage-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .storage-grid > * { min-width:0; }
+@media (width > 1000px) {
+  .storage-grid .storage-disks { grid-column:1; grid-row:3; align-self:stretch; }
+  .storage-grid .storage-usage { grid-column:2; grid-row:2 / 4; }
+}
 .storage-grid .storage-pool,.storage-grid .storage-system { min-height:0; }
 .storage-grid .storage-number { margin-top:16px; gap:4px 10px; font-variant-numeric:tabular-nums; }
 .storage-number strong { font-size:clamp(28px,3vw,34px); }
@@ -533,38 +652,48 @@ onBeforeUnmount(stopListeningForReload);
   .storage-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
 }
 .partition-restoring { display:none; }
+/* Reserve the same button width in both languages while a draft is being edited. */
+.partition-tools .partition-open { display:inline-grid; }
+.partition-open span { grid-area:1/1; }
+.partition-open .concealed { visibility:hidden; }
 .partition-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.partition-disk-meta { margin-top:16px; }
-.partition-disk-meta,.partition-legend,.partition-editor-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
-.partition-disk-meta { color:var(--os-muted); font-size:13px; }
-.partition-bar { display:flex; width:100%; height:14px; margin:16px 0 12px; overflow:hidden; border-radius:999px; background:var(--os-surface-muted,rgba(255,255,255,.08)); }
-.partition-segment { min-width:0; }
-.partition-segment--system { background:#a992ff; }
-.partition-segment--applications { background:#7ec8ff; }
-.partition-segment--unallocated { background:color-mix(in srgb,var(--os-muted) 40%,transparent); }
-.partition-legend { justify-content:flex-start; gap:12px 22px; }
-.partition-legend-item { display:flex; align-items:center; gap:8px; }
-.partition-legend-item strong { margin-left:4px; font-variant-numeric:tabular-nums; }
-.partition-dot { width:9px; height:9px; border-radius:50%; }
-.partition-dot--system { background:#a992ff; }.partition-dot--applications { background:#7ec8ff; }.partition-dot--unallocated { background:#9a9aa4; }
-.partition-notice { margin:18px 0 0; color:var(--os-muted); }
-.partition-preview-state { display:flex; align-items:center; gap:10px; margin:18px 0 0; color:var(--os-muted); font-size:13px; }
-.partition-editor { margin-top:22px; padding-top:20px; border-top:1px solid var(--os-border); }
-.partition-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
-.partition-editor-grid section { display:flex; flex-direction:column; align-items:flex-start; gap:10px; }
-.partition-editor-grid h3 { margin:0; font-size:16px; }
-.partition-editor-grid p { margin:0 0 4px; color:var(--os-muted); font-size:13px; }
-.partition-editor-grid .os-select { width:100%; }
-.partition-editor-grid label.partition-number { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,1fr); align-items:center; gap:12px; width:100%; }
-.partition-editor-grid input,.partition-editor-grid select { width:100%; min-height:36px; padding:6px 10px; color:inherit; border:1px solid var(--os-border); border-radius:10px; background:transparent; }
-.partition-editor-grid small { grid-column:2; color:var(--os-muted); margin-top:-6px; }
-.partition-editor-actions { justify-content:flex-end; margin-top:22px; }
-.partition-confirm { margin-top:18px; padding:14px 16px; border:1px solid var(--os-border); border-radius:12px; }
+.os-dialog :deep(.partition-modal)::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blur(5px); }
+.edit-heading { display:flex; align-items:center; gap:12px; justify-content:space-between; }
+.edit-heading h2 { font-size:22px; }
+.edit-heading button { flex:none; }
+.edit-intro { font-size:14px; color:var(--os-muted); line-height:1.55; margin:4px 0 20px; }
+.partition-notice { margin:14px 0 0; color:var(--os-muted); font-size:13px; }
+.partition-editor { margin-top:20px; padding-top:20px; border-top:1px solid var(--os-divider); }
+.partition-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:42px; }
+.partition-editor-grid section { display:flex; flex-direction:column; align-items:flex-start; gap:12px; min-width:0; }
+.partition-editor-grid h3 { font-size:16px; }
+.partition-editor-grid p { margin-bottom:4px; color:var(--os-muted); font-size:13px; }
+.partition-editor-grid .os-select { width:100%; margin-top:auto; }
+.partition-editor-grid section button.pill { margin-top:3px; align-self:flex-end; }
+.partition-number { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,1fr); align-items:center; gap:12px; width:100%; }
+.partition-number input { width:100%; min-height:36px; padding:6px 10px; color:inherit; border:1px solid var(--os-divider); border-radius:10px; background:var(--button-fill); }
+.partition-number small { grid-column:2; color:var(--os-muted); margin-top:-6px; font-size:12px; }
+.partition-editor-actions { display:flex; align-items:center; justify-content:flex-end; gap:14px; flex-wrap:wrap; margin-top:22px; border-top:1px solid var(--os-divider); padding-top:18px; }
+.partition-editor-actions > .text-action { margin-inline-end:auto; }
+.partition-alert { margin-top:14px; color:var(--warn); line-height:1.6; }
+.partition-alert,.partition-confirm { scroll-margin-block:78px 150px; }
+.partition-confirm { margin-top:18px; padding:14px 16px; border:1px solid var(--os-divider); border-radius:12px; }
 .partition-confirm p { margin:6px 0 0; font-variant-numeric:tabular-nums; }
-@media (max-width:1000px) { .partition-editor-grid { grid-template-columns:minmax(0,1fr); } }
+@media (max-height:540px), (max-width:750px) {
+  .edit-heading {
+    --inset:clamp(14px,3vw,24px);
+    position:sticky; top:calc(-1 * var(--inset)); z-index:2; background:var(--os-solid);
+    margin:calc(-1 * var(--inset)) calc(-1 * var(--inset)) 0; padding:var(--inset);
+  }
+}
+@media (max-width:750px) {
+  .partition-editor-grid { grid-template-columns:minmax(0,1fr); gap:20px; }
+  .partition-editor-grid section { gap:9px; }
+  .partition-editor-grid section+section { border-top:1px solid var(--os-divider); padding-top:16px; }
+  .partition-editor-grid section button.pill,.partition-editor-actions > :last-child { width:100%; }
+  .partition-editor-actions { gap:8px; }
+}
 @media (max-width:540px) {
-  .partition-legend { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
-  .partition-legend-item strong { margin-left:auto; }
   .storage-heading { min-height:0; }
   .storage-heading p { display:none; }
 }

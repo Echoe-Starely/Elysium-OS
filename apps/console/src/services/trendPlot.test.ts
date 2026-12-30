@@ -47,9 +47,27 @@ it("retains zeros, breaks on missing samples or long gaps, and never invents liv
   expect(plotSeries([], "uploadMbps", end, 60_000, 7000).path).toBe("");
 });
 
-it("keeps CPU on its fixed percentage range", () => {
-  const rows = [{ ...burst, cpuPercent: 50 }];
-  const cpu = plotSeries(rows, "cpuPercent", end, 300_000, 15_000);
-  expect(cpu.scale).toEqual({ ceiling: 100, ticks: ["100", "67", "33", "0"], unit: "" });
-  expect(cpu.latest).toBeCloseTo(57 / 112 * 100);
+const cpuSample = (s: number, cpuPercent: number | null) => ({ ...row(s, null, null), cpuPercent });
+
+it("shows low CPU usage on a zero-based percentage scale driven by the visible window", () => {
+  const samples = [cpuSample(61, 99), cpuSample(10, 0), cpuSample(5, 1.4), cpuSample(0, 1.6)];
+  const cpu = plotSeries(plotWindow(samples, end, 60_000), "cpuPercent", end, 60_000, 15_000);
+  expect(cpu.scale).toEqual({ ceiling: 6, ticks: ["6", "4", "2", "0"], unit: "%" });
+  expect(cpu.top(samples[1])).toBeCloseTo(108 / 112 * 100);
+  expect(cpu.latest).toBeCloseTo((108 - 102 * 1.6 / 6) / 112 * 100);
+  expect(cpu.connected).toBe(true);
+  const five = plotSeries(samples, "cpuPercent", end, 300_000, 15_000);
+  expect(five.scale.ceiling).toBe(100);
+  expect(five.top(cpuSample(0, 100))).toBeCloseTo(6 / 112 * 100);
+});
+
+it("keeps CPU gaps and unavailable samples distinct from zero", () => {
+  const samples = [cpuSample(40, 25), cpuSample(15, 0), cpuSample(10, null), cpuSample(5, 2), cpuSample(0, null)];
+  const cpu = plotSeries(samples, "cpuPercent", end, 60_000, 15_000);
+  expect(cpu.scale.ceiling).toBe(30);
+  expect(cpu.path.match(/M/g)).toHaveLength(3);
+  expect(cpu.connected).toBe(false);
+  expect(cpu.latest).toBeUndefined();
+  expect(cpu.top(samples[2])).toBeUndefined();
+  expect(plotSeries([], "cpuPercent", end, 60_000, 15_000).path).toBe("");
 });

@@ -219,6 +219,15 @@ export interface SystemStatusSnapshot {
     titleEn?: string;
   }>;
   eventsAvailable?: boolean;
+  /** Bounded logread sample and in-memory replies. Omitted by older servers. */
+  eventCoverage?: {
+    logLines: number;
+    parsedLines: number;
+    logWindowFull: boolean;
+    managementAvailable: boolean;
+    managementTruncated: boolean;
+    displayTruncated: boolean;
+  };
 }
 
 export interface NetworkPortInventory {
@@ -557,9 +566,23 @@ export function isSystemSnapshot(value: unknown): value is SystemSnapshot {
       && typeof alert.detail === "string");
 }
 
+function isEventCoverage(value: unknown, logAvailable: unknown): boolean {
+  return typeof logAvailable === "boolean"
+    && isRecord(value)
+    && hasOnlyKeys(value, ["logLines", "parsedLines", "logWindowFull", "managementAvailable", "managementTruncated", "displayTruncated"])
+    && isNonNegativeInteger(value.logLines) && value.logLines <= 2_000
+    && (logAvailable || value.logLines === 0)
+    && isNonNegativeInteger(value.parsedLines) && value.parsedLines <= value.logLines
+    && value.logWindowFull === (value.logLines === 2_000)
+    && typeof value.managementAvailable === "boolean"
+    && typeof value.managementTruncated === "boolean"
+    && (value.managementAvailable || !value.managementTruncated)
+    && typeof value.displayTruncated === "boolean";
+}
+
 export function isSystemStatusSnapshot(value: unknown): value is SystemStatusSnapshot {
   return isRecord(value)
-    && hasOnlyKeys(value, ["schemaVersion", "source", "observedAtEpochSeconds", "condition", "summary", "uptimeSeconds", "checks", "services", "events", "eventsAvailable"])
+    && hasOnlyKeys(value, ["schemaVersion", "source", "observedAtEpochSeconds", "condition", "summary", "uptimeSeconds", "checks", "services", "events", "eventsAvailable", "eventCoverage"])
     && value.schemaVersion === 1
     && (value.source === "mock" || value.source === "openwrt")
     && isNonNegativeInteger(value.observedAtEpochSeconds)
@@ -585,6 +608,7 @@ export function isSystemStatusSnapshot(value: unknown): value is SystemStatusSna
       && typeof service.essential === "boolean")
     && Array.isArray(value.events)
     && (value.eventsAvailable === undefined || typeof value.eventsAvailable === "boolean")
+    && (value.eventCoverage === undefined || isEventCoverage(value.eventCoverage, value.eventsAvailable))
     && value.events.length <= 200
     && value.events.every((event) => isRecord(event)
       && hasOnlyKeys(event, ["id", "severity", "category", "title", "detail", "occurrences", "recordedAt", "titleEn"])

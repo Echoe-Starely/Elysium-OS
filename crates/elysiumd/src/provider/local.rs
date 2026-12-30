@@ -185,15 +185,6 @@ pub(super) fn system_status() -> Result<SystemStatusSnapshot, ProviderError> {
             ManagedServiceState::Unknown
         };
     }
-    // Ask only this child for UTC. The UI applies the configured time zone once.
-    let log_output = Command::new("logread")
-        .args(["-l", "200"])
-        .env("TZ", "UTC0")
-        .env("LC_ALL", "C")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
     let observed_at_epoch_seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -206,10 +197,9 @@ pub(super) fn system_status() -> Result<SystemStatusSnapshot, ProviderError> {
         observed_at_epoch_seconds,
         cpu_count,
         services,
-        log_output.as_deref().unwrap_or_default(),
+        "",
     );
-    status.events_available = log_output.is_some();
-    crate::system_observability::activity::append_to(&mut status.events);
+    status.read_live_events();
     Ok(status)
 }
 

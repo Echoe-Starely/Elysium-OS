@@ -209,6 +209,7 @@ onDeactivated(() => {
 }
 .native-apps {
   display: grid;
+  align-items: start;
   gap: 1.25rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr));
 }

@@ -16,7 +16,7 @@ const gateway = new HttpStorageGateway();
 const categories = computed(() => [
   { key: "userFiles", label: t("用户文件", "User files"), scope: t("个人文件和最近删除的项目", "Personal files and recently deleted items") },
   { key: "applications", label: t("应用数据", "App data"), scope: t("应用运行库、账号资料与持久数据", "App libraries, profiles and saved data") },
-  { key: "cache", label: t("缓存", "Cache"), scope: t("设备保留的应用组件安装包", "App installers kept on this device") },
+  { key: "cache", label: t("Chat 组件", "Chat components"), scope: t("QQ 和浏览器安装包，以及浏览器运行所需的辅助程序", "QQ and browser installers plus the browser helper used at runtime") },
   { key: "logs", label: t("日志", "Logs"), scope: t("写入数据卷的启动诊断记录", "Startup diagnostics on the data volume") },
   { key: "containers", label: t("容器数据", "Containers"), scope: t("容器镜像与运行数据", "Container images and runtime data") },
   { key: "updates", label: t("升级暂存", "Updates"), scope: t("系统升级包和待安装镜像", "System updates and images awaiting installation") },
@@ -74,7 +74,7 @@ const rows = computed(() => {
     bytes: rest != null && rest >= 0 ? rest : undefined,
     unavailable: rest === null || (rest !== undefined && rest < 0) ? t("无法核对", "Unavailable") : undefined,
     scope: legacy
-      ? t("设备未单列应用、缓存、日志和容器占用", "This device does not report app, cache, log and container usage separately")
+      ? t("设备未单列应用数据、Chat 组件、日志和容器占用", "This device does not report app data, Chat components, logs and containers separately")
       : t("共享数据卷中尚未归入以上类别的用量", "Space on the shared data volume outside the listed categories"),
   });
   // A partial scan is a lower bound. The longest bar is the largest observed value, not disk capacity.
@@ -173,48 +173,46 @@ defineExpose({ refresh, refreshAfterChange, rememberObservation });
       <ActionButton :action="() => { emit('refreshSystem'); return refresh(); }" :disabled="loading">{{ t("刷新明细", "Refresh usage") }}</ActionButton>
     </div>
     <p v-if="message" class="usage-status" role="status">{{ message }}</p>
-    <div class="usage-list">
-      <details v-for="row in rows" :key="row.key" class="usage-row">
-        <summary>
-          <span class="usage-name">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
-            {{ row.label }}
-          </span>
-          <span aria-hidden="true" class="usage-track" :class="{ 'usage-unknown': row.width === undefined }">
-            <span :style="{ width: row.width }"></span>
-          </span>
-          <span class="usage-amount">{{ row.amount }}</span>
-        </summary>
-        <p>{{ row.scope }}</p>
-      </details>
-    </div>
+    <dl class="usage-list">
+      <div v-for="row in rows" :key="row.key" class="usage-row">
+        <dt>{{ row.label }}</dt>
+        <dd class="usage-scope">{{ row.scope }}</dd>
+        <dd aria-hidden="true" class="usage-track" :class="{ 'usage-unknown': row.width === undefined }">
+          <span :style="{ width: row.width }"></span>
+        </dd>
+        <dd class="usage-amount">{{ row.amount }}</dd>
+      </div>
+    </dl>
   </OsGlass>
 </template>
 
 <style scoped>
-.storage-usage { container-type:inline-size; min-width:0; }
+.storage-usage { container-type:inline-size; min-width:0; align-self:start; }
 .storage-usage .card-head { align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-.usage-status,.usage-row p { color:var(--os-muted); font-size:13px; }
+.usage-status,.usage-scope { color:var(--os-muted); font-size:13px; line-height:1.5; }
 .usage-status { margin:0 0 8px; }
 .usage-row + .usage-row { border-top:1px solid var(--os-divider); }
-.usage-row summary {
-  display:grid; grid-template-columns:minmax(7.5em,1fr) minmax(0,1.4fr) minmax(6.5em,.9fr);
-  align-items:center; gap:12px; min-height:44px; padding-block:8px;
-  cursor:pointer; font-size:14px; list-style:none; overflow-wrap:anywhere;
+.usage-row {
+  display:grid; grid-template-columns:minmax(7.5em,1fr) minmax(0,1.6fr) minmax(7em,.9fr);
+  align-items:center; gap:4px 12px; padding-block:12px;
+  font-size:14px; overflow-wrap:anywhere;
 }
-.usage-row summary::-webkit-details-marker { display:none; }
-.usage-name { display:flex; align-items:center; gap:6px; }
-.usage-name svg { flex:none; color:var(--os-muted); }
-.usage-row[open] svg { transform:rotate(90deg); }
-.usage-row[open] .usage-name,.usage-row summary:hover .usage-name { font-weight:550; }
-.usage-row p { margin:0 0 12px 20px; }
-.usage-amount { font-variant-numeric:tabular-nums; text-align:end; font-weight:550; }
-.usage-track { display:block; height:6px; border-radius:4px; background:var(--os-divider); overflow:hidden; }
+.usage-row dt,.usage-amount { font-weight:550; }
+.usage-scope { grid-column:1/-1; grid-row:2; }
+.usage-amount { font-variant-numeric:tabular-nums; text-align:end; }
+.usage-track { height:6px; border-radius:4px; background:var(--os-divider); overflow:hidden; }
 .usage-track span { display:block; height:100%; border-radius:inherit; background:color-mix(in srgb, var(--os-text) 45%, #7ec8ff); }
 .usage-unknown { visibility:hidden; }
-@container (max-width: 330px) {
-  .usage-row summary { grid-template-columns:1fr 1fr; gap:6px 12px; padding-block:10px; }
+@media (width > 1000px) {
+  .storage-usage { align-self:stretch; display:flex; flex-direction:column; }
+  .usage-list { flex:1; display:grid; }
+  .usage-row { padding-block:6px; align-content:center; }
+  .usage-row:first-child { padding-top:4px; }
+  .usage-row:last-child { padding-bottom:3px; }
+}
+@container (max-width: 360px) {
+  .usage-row { grid-template-columns:1fr 1fr; }
   .usage-amount { grid-column:2; grid-row:1; }
-  .usage-track { grid-column:1/-1; height:4px; }
+  .usage-track { grid-column:1/-1; height:4px; margin-top:4px; }
 }
 </style>

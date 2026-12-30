@@ -68,6 +68,8 @@ mod storage_repartition_http;
 mod storage_upload_reserve;
 #[path = "storage_usage_http.rs"]
 mod storage_usage;
+#[path = "network_diagnostics.rs"]
+mod network_diagnostics;
 #[path = "system_boot_http.rs"]
 mod system_boot;
 #[cfg(target_os = "linux")]
@@ -717,6 +719,9 @@ fn route_request_with_recovery(
     if path.starts_with(app_update::PREFIX) {
         return app_update::route(auth_request, source, authentication);
     }
+    if path == network_diagnostics::PATH {
+        return network_diagnostics::route(auth_request, source, authentication, request.path != path);
+    }
     if path == system_locale::PATH {
         return system_locale::route(auth_request, source, authentication);
     }
@@ -1251,7 +1256,13 @@ fn route_request_with_recovery(
             ),
         },
         "/api/v1/system/status" => match source.system_status() {
-            Ok(status) => json_response(200, "OK", status),
+            Ok(mut status) => {
+                // Existing consoles validate a closed set of response keys.
+                if request.path != "/api/v1/system/status?coverage=1" {
+                    status.event_coverage = None;
+                }
+                json_response(200, "OK", status)
+            }
             Err(error) => json_response(
                 503,
                 "Service Unavailable",

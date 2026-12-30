@@ -1,12 +1,30 @@
 //! Bounded, process-local record of selected management replies. No URLs,
 //! parameters, account data, headers, payloads or arbitrary text are retained.
-use super::{AlertSeverity, MAX_NORMALIZED_EVENTS, NormalizedSystemEvent};
+use super::{AlertSeverity, NormalizedSystemEvent};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_REPLIES: usize = 48;
-static RECENT: Mutex<VecDeque<NormalizedSystemEvent>> = Mutex::new(VecDeque::new());
+struct Recent {
+    replies: VecDeque<NormalizedSystemEvent>,
+    truncated: bool,
+}
+
+impl Recent {
+    fn push(&mut self, event: NormalizedSystemEvent) {
+        if self.replies.len() == MAX_REPLIES {
+            self.replies.pop_back();
+            self.truncated = true;
+        }
+        self.replies.push_front(event);
+    }
+}
+
+static RECENT: Mutex<Recent> = Mutex::new(Recent {
+    replies: VecDeque::new(),
+    truncated: false,
+});
 
 pub(crate) struct Action(&'static str, &'static str);
 
@@ -23,6 +41,7 @@ pub(crate) fn identify(method: &str, path: &str) -> Option<Action> {
         "auth/login" => Action("登录控制台", "Sign in to console"),
         "auth/logout" => Action("退出控制台", "Sign out of console"),
         "auth/credentials" => Action("修改登录信息", "Change login settings"),
+        "network/diagnostics" => Action("网络检测", "Network diagnostics"),
         "network/change" => Action("修改端口分配", "Assign ports"),
         "network/change/connection" => Action("修改上网方式", "Change connection"),
         "network/change/uplinks" => Action("调整多线路设置", "Change uplinks"),
@@ -99,28 +118,51 @@ impl Action {
             return;
         };
         if let Ok(mut recent) = RECENT.lock() {
-            recent.push_front(self.event(status, format!("{at}Z"), now.as_nanos()));
-            recent.truncate(MAX_REPLIES);
+            recent.push(self.event(status, format!("{at}Z"), now.as_nanos()));
         }
     }
 }
 
-pub(crate) fn append_to(events: &mut Vec<NormalizedSystemEvent>) {
-    if let Ok(recent) = RECENT.lock() {
-        events.extend(recent.iter().cloned());
-    }
-    events.sort_by(|a, b| b.recorded_at.cmp(&a.recorded_at));
-    events.truncate(MAX_NORMALIZED_EVENTS);
+pub(super) fn snapshot() -> Option<(Vec<NormalizedSystemEvent>, bool)> {
+    let recent = RECENT.lock().ok()?;
+    Some((recent.replies.iter().cloned().collect(), recent.truncated))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn reports_management_eviction_only_after_an_actual_drop() {
+        let mut recent = Recent {
+            replies: VecDeque::new(),
+            truncated: false,
+        };
+        let login = identify("POST", "/api/v1/auth/login").unwrap();
+        for id in 0..MAX_REPLIES {
+            recent.push(login.event(200, "2026-12-22T01:00:02Z".into(), id as u128));
+        }
+        assert!(!recent.truncated);
+        recent.push(login.event(403, "2026-12-22T01:00:03Z".into(), 99));
+        assert!(recent.truncated);
+        assert_eq!(recent.replies.len(), MAX_REPLIES);
+        assert_eq!(recent.replies.front().unwrap().id, "admin-99");
+        assert_eq!(recent.replies.back().unwrap().id, "admin-1");
+    }
+
+    #[test]
     fn requests_never_expose_user_fields_or_claim_tasks_are_done() {
         assert!(identify("GET", "/api/v1/network/change").is_none());
         assert!(identify("POST", "/api/v1/chat/website").is_none());
         assert!(identify("POST", "/api/v1/unrecognized").is_none());
+        assert!(identify("GET", "/api/v1/network/diagnostics").is_none());
+        let diagnostic = identify("POST", "/api/v1/network/diagnostics")
+            .unwrap()
+            .event(200, "2026-12-22T01:00:02Z".into(), 40);
+        assert_eq!(
+            diagnostic.title_en,
+            "Network diagnostics · request succeeded"
+        );
+        assert_eq!(diagnostic.detail, "HTTP 200");
         assert_eq!(
             identify("POST", "/api/v1/ecosystem/updates/jobs/cancel")
                 .unwrap()

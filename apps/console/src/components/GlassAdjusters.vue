@@ -2,7 +2,7 @@
 import { t } from "../services/language";
 import { computed } from "vue";
 import OsGlass from "./OsGlass.vue";
-import { filledRail } from "../integrations/elysium-ui/rail";
+import { filledRail, remainingRail } from "../integrations/elysium-ui/rail";
 import { DEFAULT_GLASS_OPACITY, type GlassTheme, type LiquidGlassPreferences } from "../services/glassPreferences";
 
 const props = withDefaults(defineProps<{ theme?: GlassTheme; defaultOpacity?: number }>(), { defaultOpacity: DEFAULT_GLASS_OPACITY });
@@ -34,8 +34,7 @@ function update(key: (typeof fields)[number]["key"], event: Event) {
     <span class="range-label">{{ field.label }} <output>{{ values[field.key] }}{{ field.unit }}</output></span>
     <span class="range-control" :style="{ '--range-progress': values[field.key] / field.max }">
       <OsGlass v-show="values[field.key] > 0" as="span" class="range-rail range-rail--filled" aria-hidden="true" v-bind="filledRail" />
-      <OsGlass v-show="values[field.key] < field.max" as="span" class="range-rail range-rail--remaining" aria-hidden="true"
-        tint="var(--range-rail-tint)" :opacity="18" :blur="2" :optical="false" />
+      <OsGlass v-show="values[field.key] < field.max" as="span" class="range-rail range-rail--remaining" aria-hidden="true" v-bind="remainingRail" />
       <input type="range" :aria-label="field.label" min="0" :max="field.max" :value="values[field.key]"
         @input="update(field.key, $event)">
     </span>

@@ -1,5 +1,5 @@
 import { t } from "./language";
-import type { LinkState, PortRole, SystemSnapshot, UplinkRuntimeLine } from "@elysium/os-contracts";
+import type { LinkState, NetworkPortInventory, PortRole, SystemSnapshot, UplinkRuntimeLine } from "@elysium/os-contracts";
 
 export type PortReading = SystemSnapshot["ports"][number];
 export type PortFact = { label: string; values: string[] };
@@ -60,6 +60,25 @@ export function portAddresses(role: PortRole, port?: PortReading, legacyIpv4?: s
     facts.push({ label: t('IPv6 委派前缀', 'IPv6 delegated prefix'), values: prefixes?.length ? prefixes : [addresses ? t('暂无前缀', 'No prefix') : t('未读取', 'Unavailable')] });
   }
   return facts;
+}
+
+// Keep readings tied to the applied role, even while a new role is being edited.
+export function portOverview(hardware: NetworkPortInventory["ports"][number],
+  readings: readonly PortReading[] = [], lines: readonly UplinkRuntimeLine[] = []) {
+  const role = hardware.currentRole;
+  const port = readings.find(item => item.id === hardware.kernelName);
+  const line = role === "WAN" ? lines.find(item => item.stableHardwareId === hardware.hardwareId) : undefined;
+  const addressPort = port?.role === role ? port : undefined;
+  const scope = role === "LAN" ? "lan" : "wan";
+  const addresses = addressPort?.addresses?.scope === scope ? addressPort.addresses : undefined;
+  const facts: PortFact[] = [];
+  if (role !== "UNASSIGNED") {
+    const label = role === "LAN" ? t("共享内网接口", "Shared LAN interface") : t("外网接口", "WAN interface");
+    const names = [addresses?.interfaceName ?? line?.interfaceName, addresses?.deviceName].filter(Boolean);
+    facts.push({ label, values: [names.join(" · ") || t("未读取", "Unavailable")] });
+    facts.push(...portAddresses(role, addressPort, line?.ipv4Address));
+  }
+  return { hardware, link: observedLink(port, line), speed: portNegotiation(port), facts, counters: portCounters(port) };
 }
 
 export function portName(label: string) {

@@ -78,6 +78,20 @@ pub struct SystemStatusSnapshot {
     pub services: Vec<ManagedServiceSnapshot>,
     pub events: Vec<NormalizedSystemEvent>,
     pub events_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_coverage: Option<EventCoverage>,
+}
+
+/// Counts refer to the current logread sample, not the lifetime of the device.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventCoverage {
+    pub log_lines: usize,
+    pub parsed_lines: usize,
+    pub log_window_full: bool,
+    pub management_available: bool,
+    pub management_truncated: bool,
+    pub display_truncated: bool,
 }
 
 pub fn build_system_status(
@@ -146,6 +160,7 @@ pub fn build_system_status(
         services,
         events: normalize_log_events(log_output),
         events_available: true,
+        event_coverage: None,
     }
 }
 

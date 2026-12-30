@@ -9,10 +9,17 @@ export function plotWindow(rows: readonly Row[], end: number, span: number) {
   return rows.filter(row => row.time >= end - span && row.time <= end);
 }
 
+// Zoom only the visible range. Keep zero anchored and label the absolute
+// percentages, so an idle router's small changes remain legible.
+function cpuScale(peak: number) {
+  const ceiling = [6, 15, 30, 60, 90].find(limit => peak <= limit) ?? 100;
+  const ticks = [3, 2, 1, 0].map(i => String(Math.round(i * ceiling / 3)));
+  return { ceiling, ticks, unit: "%" };
+}
+
 export function plotSeries(rows: readonly Row[], field: Field, end: number, span: number, maxGap: number) {
-  const scale = field === "cpuPercent"
-    ? { ceiling: 100, ticks: ["100", "67", "33", "0"], unit: "" }
-    : trafficScale(rows.reduce((peak, row) => Math.max(peak, row[field] ?? 0), 0));
+  const peak = rows.reduce((peak, row) => Math.max(peak, row[field] ?? 0), 0);
+  const scale = field === "cpuPercent" ? cpuScale(peak) : trafficScale(peak);
 
   // The SVG's four grid lines are at 6, 40, 74 and 108 in its 112-unit view box.
   const y = (value: number) => 108 - 102 * value / scale.ceiling;

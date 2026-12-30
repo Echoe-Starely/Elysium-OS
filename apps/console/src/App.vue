@@ -400,7 +400,7 @@ onBeforeUnmount(() => {
             <template v-if="Pages">
               <KeepAlive :key="'Ecosystem-' + observationGeneration"><Pages.EcosystemPage :theme="theme" v-if="deferredSection === 'ecosystem'" :preview="preview" @open="openApplication" @session-expired="initialize" /></KeepAlive>
               <KeepAlive :key="'Storage-' + observationGeneration"><Pages.StoragePage v-if="deferredSection === 'storage'" :snapshot="snapshot" :session="session" @session-expired="initialize" /></KeepAlive>
-              <KeepAlive :key="'Status-' + observationGeneration"><Pages.StatusPage :visible="deferredSection === 'status'" @refresh="readSystem" v-if="deferredSection === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
+              <KeepAlive :key="'Status-' + observationGeneration"><Pages.StatusPage :session="session" @session-expired="initialize" :visible="deferredSection === 'status'" @refresh="readSystem" v-if="deferredSection === 'status'" :snapshot="snapshot" :status="status" :samples="samples" :error="sampleError" /></KeepAlive>
               <KeepAlive :key="'System-' + observationGeneration"><Pages.SystemPage v-if="deferredSection === 'system'" v-model:tab="systemTab" :snapshot="snapshot" :theme="theme" :placement="placement" :glass="glass" :background="background" :background-error="backgroundError" :background-loading="backgroundLoading" :session="session" @theme="theme = $event" @placement="moveNavigation" @glass="glass = $event" @background="changeBackground" @session="setSession" /></KeepAlive>
             </template>
             <footer v-if="preview" class="preview-note">{{ t('开发预览 · 模拟数据', 'Development preview · Sample data') }}</footer>

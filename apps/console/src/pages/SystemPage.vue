@@ -155,6 +155,7 @@ async function saveLogin() {
 </template>
 
 <style scoped>
+.system-grid { align-items: start; }
 .tab-short { display: none; }
 @media (max-width: 660px) {
   .page-tabs { gap: 0.25rem; justify-content: space-between; }

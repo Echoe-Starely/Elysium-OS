@@ -1,4 +1,5 @@
-// Share the filled slider material with the selected update route.
-export const filledRail = {
-  tint: "var(--range-rail-tint)", opacity: 58, blur: 2, displacement: 10,
-} as const;
+// Appearance sliders and selection indicators share the same glass treatments.
+const rail = { tint: "var(--range-rail-tint)", blur: 2 } as const;
+
+export const filledRail = { ...rail, opacity: 58, displacement: 10 } as const;
+export const remainingRail = { ...rail, opacity: 18, optical: false } as const;
