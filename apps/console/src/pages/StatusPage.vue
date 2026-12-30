@@ -278,9 +278,8 @@ function exportDiagnostics() {
 </template>
 
 <style scoped>
-.status-heading, .status-layout { width: 100%; max-width: 1480px; margin-inline: auto; }
-.status-heading, .status-layout .card-head { align-items: center; flex-wrap: wrap; }
-.status-heading { padding-block: 8px 22px; min-height: 96px; }
+.status-heading { flex-wrap: wrap; padding-bottom: 16px; }
+.status-layout .card-head { align-items: center; flex-wrap: wrap; }
 .status-actions, .status-summary { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .status-actions .text-action { min-height: 40px; }
 .status-layout { align-items: start; }
@@ -319,7 +318,5 @@ function exportDiagnostics() {
   .diagnostic-strip { display: grid; }
   .network-readings { gap: 8px; }
   .network-readings dd { font-size: 13px; }
-  .status-heading { padding-bottom: 14px; }
-
 }
 </style>
