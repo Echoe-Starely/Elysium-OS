@@ -22,18 +22,39 @@ export function probePhase(phase: UplinkProbe["phase"]) {
     idle: "", preparing: t("正在检查原线路", "Checking the original connection"),
     baseline: t("正在单路测速", "Measuring one session"), dialing: t("正在建立第二路拨号", "Starting a second session"),
     checking: t("正在验证两路能否同时在线", "Checking both sessions together"),
-    combined: t("正在双路测速", "Measuring both sessions"), restoring: t("正在清理临时拨号", "Removing the temporary session"),
+    combined: t("正在双路测速", "Measuring both sessions"), restoring: t("正在清理临时拨号并检查主线上网状态", "Removing the temporary session and checking internet access on the primary"),
     finished: t("检测结束", "Test finished"),
   }[phase];
 }
 
 export function probeResult(task: UplinkProbe) {
   switch (task.outcome) {
-    case "verified": return t("本次已验证 2 路同时在线，未测试更多路数。", "Two simultaneous sessions verified. No additional sessions were tested.");
-    case "displaced": return t("检测时原线路掉线，未能保持两路同时在线。", "The original session dropped during the test. Both sessions could not stay online.");
-    case "rejected": return t("未能在规定时间内验证 2 路同时在线。", "Could not verify two simultaneous sessions in time.");
+    case "verified": return t("本次已验证 2 路能同时上网。", "Two simultaneous sessions verified.");
+    case "displaced": return t("检测时主线连接异常，已停止测试。请保持单拨，避免再次断网。", "The primary connection was disrupted. Testing stopped. Keep one session to avoid another interruption.");
+    case "rejected": return t("第二路未能连上。运营商可能拒绝了重复拨号，也可能是连接超时。请保持单拨，避免反复尝试。", "The second session failed. Your provider may have rejected a second login, or it may have timed out. Keep one session and avoid repeated attempts.");
     case "cancelled": return t("已停止检测。", "Test stopped.");
-    default: return t("检测未完成，请检查线路状态。", "Test incomplete. Check the original connection.");
+    default: return t("未能确认两路都能上网。请保持单拨，先检查主线。", "Could not confirm internet access on both sessions. Keep one session and check the primary connection.");
+  }
+}
+
+export function permitMatches(task: UplinkProbe | undefined, snapshot: UplinkRuntimeSnapshot | undefined, portId: string) {
+  return !!task && task.stableHardwareId === portId && task.phase === "finished" && task.outcome === "verified"
+    && task.primaryOnline && task.restored && !!task.secondaryIp && (task.permitSeconds ?? 0) > 0
+    && !probeEligibility(snapshot, portId, false) && snapshot?.uplinks[0]?.ipv4Address === task.primaryIp;
+}
+
+export function dialApplyError(reason: unknown) {
+  switch (reason instanceof Error ? reason.message : "") {
+    case "a recent successful dual PPPoE check on the same primary connection is required":
+      return t("检测结果已失效。请检查主线，确认网络空闲后再检测。", "The test result is no longer valid. Check the primary connection and test again when the network is idle.");
+    case "secondary PPPoE failed; restored primary configuration":
+      return t("第二路连接失败，已恢复主线配置。请保持单拨。", "The second session failed. Primary settings restored. Keep one session.");
+    case "secondary PPPoE failed; waiting for primary internet":
+      return t("第二路连接失败，尚未确认主线能上网。请先查看主线状态，暂勿重试。", "The second session failed. Internet access on the primary is unconfirmed. Check the connection before retrying.");
+    case "remove additional PPPoE sessions before changing the primary connection":
+      return t("请先移除所有副拨并应用更改，再调整主线。", "Remove all extra sessions and apply before changing the primary connection.");
+    default:
+      return t("未能确认多拨设置是否生效。请先核对当前线路，暂勿重试。", "Could not confirm the session settings. Check the current connections before retrying.");
   }
 }
 
@@ -64,6 +85,12 @@ export function createProbeController(gateway: UplinkProbeGateway, visible: () =
   const active = computed(() => !!task.value && task.value.phase !== "idle" && task.value.phase !== "finished");
   const uncertain = ref(false);
   const locked = computed(() => active.value || !!operation.value || uncertain.value);
+  const permitId = ref<number>();
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function clearPermit() {
+    clearTimeout(expiry);
+    permitId.value = undefined;
+  }
   let closed = false;
   let nextRead = 0;
   function accept(value: UplinkProbe) {
@@ -72,6 +99,12 @@ export function createProbeController(gateway: UplinkProbeGateway, visible: () =
       error.value = "";
     }
     task.value = value;
+    clearPermit();
+    // Only use the router's remaining lifetime. Its clock may differ from the browser's.
+    if (value.permitSeconds && value.phase === "finished" && value.outcome === "verified") {
+      permitId.value = value.id;
+      expiry = setTimeout(clearPermit, value.permitSeconds * 1000);
+    }
     unavailable.value = false;
     uncertain.value = false;
     nextRead = active.value ? 0 : Date.now() + 10_000;
@@ -80,7 +113,7 @@ export function createProbeController(gateway: UplinkProbeGateway, visible: () =
     intervalMs: 1_200,
     enabled: () => !closed && !operation.value && visible() && Date.now() >= nextRead,
     read: () => gateway.readProbe(), accept,
-    failed: () => { unavailable.value = true; nextRead = Date.now() + 3000; },
+    failed: () => { clearPermit(); unavailable.value = true; nextRead = Date.now() + 3000; },
   });
   function refresh() {
     nextRead = 0;
@@ -89,6 +122,7 @@ export function createProbeController(gateway: UplinkProbeGateway, visible: () =
   async function send(action: "start" | "cancel", request: () => Promise<UplinkProbe>) {
     if (closed || operation.value) return;
     operation.value = action;
+    clearPermit();
     poll.invalidate();
     error.value = "";
     try {
@@ -109,10 +143,10 @@ export function createProbeController(gateway: UplinkProbeGateway, visible: () =
     }
   }
   return {
-    task, active, locked, operation, unavailable, error, cancelling, refresh,
+    task, active, locked, operation, unavailable, error, cancelling, refresh, permitId, clearPermit,
     mount() { poll.start(); void refresh(); },
     invalidate() { poll.invalidate(); },
-    dispose() { closed = true; poll.stop(); },
+    dispose() { closed = true; clearPermit(); poll.stop(); },
     start(id: string, speedTest: boolean) {
       if (!id || !task.value || locked.value || unavailable.value) return;
       return send("start", () => gateway.startProbe(id, speedTest));

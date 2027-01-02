@@ -96,6 +96,30 @@ impl SavedNetwork {
         self.0.iter().any(|s| native_wan(s) && s.name != "wan")
     }
 
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn guarded_sibling(&self) -> bool {
+        let mut lines = self.0.iter().filter(|s| native_wan(s));
+        let (Some(a), Some(b), None) = (lines.next(), lines.next(), lines.next()) else {
+            return false;
+        };
+        let (main, extra) = if a.name == "wan" { (a, b) } else { (b, a) };
+        main.name == "wan"
+            && extra.name == "ely_w002"
+            && extra.is_managed()
+            && main.option("proto") == Some("pppoe")
+            && extra.option("proto") == Some("pppoe")
+            && extra.option("elysium_session") == Some("2")
+            && extra.option("elysium_guard") == Some("1")
+            && extra.option("auto") == Some("0")
+            && extra.option("authfail") == Some("1")
+            && extra.option("persist") == Some("0")
+            && extra.option("maxfail") == Some("1")
+            && extra.option("peerdns") == Some("0")
+            && ["device", "username", "password"]
+                .iter()
+                .all(|k| main.option(k).is_some() && main.option(k) == extra.option(k))
+    }
+
     pub fn bindings(&self, id: &str, kernel: &str) -> Result<Vec<Binding>, String> {
         let mut lines = Vec::new();
         for section in self

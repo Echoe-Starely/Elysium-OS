@@ -82,15 +82,28 @@ it("catches a session added between polling and final confirmation, including a 
   expect(await recheckTopology({ readInventory, readUplinks: async () => { throw new Error("offline"); } }, draft)).toBe("unavailable");
 });
 
-it("identifies retained credentials only on sessions whose main login is changing", () => {
-  const { draft, plan } = setup([first, first + "#2", second, second + "#2"]);
-  expect(plan().retainedAccounts).toEqual([]);
+it("gives the final permit check fresh connection data even when the topology is unchanged", async () => {
+  const { ports, snapshot, draft } = setup();
+  const readInventory = async () => ({ ...networkPortInventoryFixture, ports });
+  const changed = { ...snapshot, uplinks: [{ ...snapshot.uplinks[0], ipv4Address: "192.0.2.66" }] };
+  let latest: UplinkRuntimeSnapshot | undefined;
+  expect(await recheckTopology({ readInventory, readUplinks: async () => changed }, draft,
+    reading => { latest = reading; })).toBe("ready");
+  expect(latest).toEqual(changed);
+});
+
+it("requires removing legacy secondary sessions without editing the active connections", async () => {
+  const { draft, plan, apply, requests } = setup([first, first + "#2", second, second + "#2"]);
+  expect(plan().savedSessions).toBe(true);
   draft.ports[first].credentials = { username: "new", password: "test" };
-  expect(plan().retainedAccounts).toEqual(["端口 1 · 拨号 2"]);
-  expect(plan().rows[1].connection?.type).toBe("existingInterface");
-  draft.ports[first].extra[0].account = "reuse";
-  expect(plan().retainedAccounts).toEqual([]);
-  expect(plan().rows[1].connection).toEqual({ type: "reusePppoe" });
+  await expect(apply()).rejects.toThrow(/移除所有副拨/);
+  clearCredentials(draft);
+  draft.ports[first].extra = [];
+  await expect(apply()).rejects.toThrow(/移除所有副拨/);
+  draft.ports[second].extra = [];
+  await apply();
+  expect(requests).toHaveLength(1);
+  expect(plan().rows.map(row => row.connection?.type)).toEqual(["existingInterface", "existingInterface"]);
 });
 
 it("retains ordinary single-line saves without adding a policy", async () => {
@@ -155,28 +168,29 @@ it("preserves existing weights until changed and rejects unsafe LAN or weight dr
   expect(requests).toHaveLength(1);
 });
 
-it("supports multiple PPPoE sessions on one port and never creates virtual physical assignments", async () => {
+it("stages only the verified second session on a saved login without adding a physical port", async () => {
   const { draft, requests, plan, apply } = setup();
   const port = draft.ports[first];
-  addSession(port);
-  addSession(port);
-  const custom = port.extra[1];
-  custom.account = "custom";
-  expect(plan().issue).toContain("拨号 3");
-  custom.credentials = { username: "another", password: "example" };
+  addSession(port, 0);
+  expect(port.extra).toHaveLength(0);
+  port.credentials = { username: "another", password: "example" };
+  addSession(port, 42);
+  expect(port.extra).toHaveLength(0);
+  clearCredentials(draft);
+  addSession(port, 42);
+  addSession(port, 43);
+  expect(plan().addition?.probeId).toBe(42);
+  expect(port.extra).toHaveLength(1);
   await apply();
   expect(requests[0].body.roles).toHaveLength(4);
   expect(requests[0].body.connections).toMatchObject([
     { stableHardwareId: first, connection: { type: "existingInterface" } },
     { stableHardwareId: first + "#2", connection: { type: "reusePppoe" } },
-    { stableHardwareId: first + "#3", connection: { type: "pppoe", username: "another" } },
   ]);
-  port.extra.shift();
-  expect(plan().order).toEqual([first, first + "#3"]);
-  for (let i = 0; i < 10; i++) addSession(port);
-  expect(new Set(plan().order).size).toBe(8);
-  clearCredentials(draft);
-  expect(custom.credentials.password).toBe("");
+  expect(JSON.stringify(requests[0].body)).not.toContain("probeId");
+  port.credentials.username = "edited";
+  await expect(apply()).rejects.toThrow(/检测/);
+  expect(requests).toHaveLength(1);
 });
 
 it("reads extra sessions back by stable ID and drops back to single WAN through the roles endpoint", async () => {

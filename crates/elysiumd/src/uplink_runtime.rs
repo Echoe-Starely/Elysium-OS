@@ -164,7 +164,8 @@ impl UplinkReconnectTracker {
             .into_iter()
             .map(|observation| {
                 let (state, reason) = classify(&observation);
-                let automatic_reconnect = if !enabled {
+                let sibling = observation.stable_hardware_id.contains('#');
+                let automatic_reconnect = if !enabled || sibling {
                     self.entries.remove(&observation.stable_hardware_id);
                     AutomaticReconnectSnapshot {
                         enabled: false,
@@ -248,7 +249,8 @@ impl UplinkReconnectTracker {
                     health: observation.health,
                     ipv4_address: observation.ipv4_address,
                     uptime_seconds: observation.uptime_seconds,
-                    can_reconnect: observation.physical_link != PhysicalLinkState::Disconnected
+                    can_reconnect: !sibling
+                        && observation.physical_link != PhysicalLinkState::Disconnected
                         && observation.available
                         && !observation.pending,
                     automatic_reconnect,
@@ -790,6 +792,8 @@ mod tests {
         let lines = tracker.present(observed, 100, true);
         assert_eq!(lines[0].reason, UplinkFailureReason::AuthenticationFailed);
         assert_eq!(lines[1].stable_hardware_id, "pci:1#2");
+        assert!(!lines[1].can_reconnect);
+        assert!(!lines[1].automatic_reconnect.enabled);
         assert_eq!(lines[1].health, UplinkHealthState::Online);
         assert_eq!(lines[1].ipv4_address.as_deref(), Some("192.0.2.2"));
         assert_eq!(tracker.due(110), ["pci:1"]);

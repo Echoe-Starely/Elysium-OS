@@ -9,7 +9,11 @@ fn main() {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     if arguments.as_slice() == ["--recover"] {
         let mut backend = ProductionNetworkControlBackend::production();
-        if let Err(error) = backend.recover_on_startup() {
+        #[cfg(target_os = "linux")]
+        let result = backend.recover_before_boot();
+        #[cfg(not(target_os = "linux"))]
+        let result = backend.recover_on_startup();
+        if let Err(error) = result {
             eprintln!("elysium-networkd recovery failed: {error}");
             std::process::exit(1);
         }

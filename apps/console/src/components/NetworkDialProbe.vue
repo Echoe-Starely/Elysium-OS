@@ -10,8 +10,9 @@ const props = defineProps<{
   disabled: boolean;
   reason: string;
   writable: boolean;
+  canAdd?: boolean;
 }>();
-const emit = defineEmits<{ start: [speedTest: boolean] }>();
+const emit = defineEmits<{ start: [speedTest: boolean]; add: [] }>();
 const speedServer = "speedtest.dukekunshan.edu.cn:8080";
 const reviewing = ref(false);
 const speedTest = ref(false);
@@ -50,10 +51,10 @@ watch(running, active => { if (active) reviewing.value = false; });
   <p v-if="reason && !running" class="probe-note">{{ reason }}</p>
   <div v-if="reviewing" class="probe-panel" @keydown.esc.stop="review(false)">
     <h3 ref="heading" tabindex="-1">{{ t("检测单线多拨", "Test a second PPPoE session") }}</h3>
-    <p>{{ t("路由器会用已保存的账号和密码临时拨第二路，检查两路能否同时联网，结束后清理。关闭此页不会中止检测。", "The router will use the saved login for one temporary session, check both connections and remove the temporary session afterward. Closing this page will not stop the test.") }}</p>
+    <p>{{ t("路由器会先检查主线，再临时拨一次。主线异常时会停止测试并检查恢复情况。关闭此页不会中止检测。", "The router checks the primary before trying one extra session. If the primary is disrupted, it stops testing and checks recovery. Closing this page will not stop the test.") }}</p>
     <p class="probe-warning">{{ t("运营商可能断开原线路，导致所有设备暂时断网。请在网络空闲时检测。", "Your provider may disconnect the original session, taking every device offline. Test during a quiet period.") }}</p>
     <label><OsCheckbox><input v-model="speedTest" type="checkbox" :disabled="startDisabled"></OsCheckbox>{{ t("同时对比单路和双路网速", "Compare speeds with one and two sessions") }}</label>
-    <p v-if="speedTest">{{ t(`路由器会通过拨号线路直连测速节点 ${speedServer}，每轮并发 4 路。两轮最多传输 384 MB 测试数据，另有协议开销，期间上网可能变慢。`, `Each round uses four connections over PPPoE directly to ${speedServer}. Both rounds together transfer up to 384 MB plus protocol overhead and may slow your network.`) }}</p>
+    <p v-if="speedTest">{{ t(`双拨通过后先测双路，再断开副拨测单路。路由器直连测速节点 ${speedServer}，每轮并发 4 路。两轮最多传输 384 MB 测试数据，另有协议开销，期间上网可能变慢。`, `If both sessions work, the router tests them together, then drops the extra session to test the primary. Each round uses four connections directly to ${speedServer}. Both rounds together transfer up to 384 MB plus protocol overhead and may slow your network.`) }}</p>
     <div class="probe-actions">
       <button type="button" class="pill" @click="review(false)">{{ t("返回", "Back") }}</button>
       <button type="button" class="pill primary" :disabled="startDisabled" @click="confirm">{{ t("确认并开始检测", "Confirm and start test") }}</button>
@@ -87,8 +88,16 @@ watch(running, active => { if (active) reviewing.value = false; });
       <p v-if="task.speedTest && (task.single || task.dual || task.speedError)">{{ t("直连测速节点", "Direct test server") }} {{ speedServer }}</p>
       <p v-if="task.speedError">{{ t("直连测速未完成，不会通过代理补测。缺失的数值无法比较。", "Direct speed test incomplete. The router will not retry through a proxy. Missing values cannot be compared.") }}</p>
       <p v-if="result" :class="{ 'probe-warning': !task.primaryOnline || !task.restored }">
-        {{ task.primaryOnline ? t("检测结束时原线路在线。", "The original session was online when the test ended.") : t("检测结束时原线路离线，请检查或重新连接。", "The original session ended offline. Check the connection or reconnect.") }}
+        {{ task.primaryOnline ? t("检测结束时主线可直连外网。", "The primary had direct internet access when the test ended.") : t("检测结束时未能确认主线可上网。请先检查主线，暂勿重试。", "Internet access on the primary was unconfirmed when the test ended. Check the connection before retrying.") }}
         {{ task.restored ? t("临时拨号已清理。", "Temporary session cleared.") : t("未确认临时拨号已清理，请检查线路。", "Temporary session cleanup is unconfirmed. Check the connection.") }}
+      </p>
+      <div v-if="result && canAdd" class="probe-actions">
+        <button class="pill primary" type="button" :disabled="startDisabled" @click="emit('add')">
+          {{ t("添加第二路拨号", "Add second session") }}
+        </button>
+      </div>
+      <p v-else-if="result && !reason && !probe.unavailable && task.outcome === 'verified' && task.restored && task.primaryOnline">
+        {{ t("上次检测结果已失效。如需添加，请在网络空闲时重新检测。", "The last test is no longer valid. Test again when the network is idle to add a session.") }}
       </p>
     </template>
   </div>

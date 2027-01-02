@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 mod linux;
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::recover_rule;
+pub(crate) use linux::{reachable, recover_rule, session_identity};
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -58,12 +58,16 @@ pub struct ProbeStatus {
     single: Option<Rates>,
     dual: Option<Rates>,
     speed_error: bool,
+    #[serde(default)]
+    permit_seconds: u64,
 }
 
 #[derive(Debug, Default)]
 struct State {
     view: ProbeStatus,
     cancelled: bool,
+    #[cfg(target_os = "linux")]
+    grant: Option<linux::Grant>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -87,6 +91,10 @@ impl Probe {
             if !matches!(state.view.phase, Phase::Finished | Phase::Restoring) {
                 state.cancelled = true;
             }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            state.view.permit_seconds = state.grant.as_ref().map_or(0, linux::Grant::remaining);
         }
         Ok(state.view.clone())
     }
@@ -137,6 +145,7 @@ mod tests {
         );
         let json = serde_json::to_value(ProbeStatus::default()).unwrap();
         assert_eq!(json["phase"], "idle");
+        assert_eq!(json["permitSeconds"], 0);
         for field in ["password", "username", "device", "command"] {
             assert!(json.get(field).is_none());
         }

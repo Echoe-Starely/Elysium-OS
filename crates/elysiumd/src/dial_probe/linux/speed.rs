@@ -16,17 +16,20 @@ pub(super) fn measure(
         return Ok(None);
     };
     // Keep both rounds comparable, also on slow WANs where a full upload
-    // would time out. The choice always uses the single-session baseline.
+    // would time out. Reuse the first (dual) sample's upload size after
+    // disconnecting the secondary.
     let baseline = job
         .state()
         .view
-        .single
+        .dual
         .as_ref()
         .map_or(download_mbps, |s| s.download_mbps);
     let sample = if baseline < 5.0 {
         65_536
     } else if baseline < 20.0 {
         1_000_000
+    } else if baseline < 100.0 {
+        2_000_000
     } else {
         UP
     };
@@ -70,8 +73,9 @@ fn round(
         pending.push((link, Transfer(child)));
     }
     let mut last_finish = started;
+    let mut next_check = started + Duration::from_secs(1);
     while !pending.is_empty() {
-        if started.elapsed() > Duration::from_secs(if upload.is_some() { 63 } else { 25 }) {
+        if started.elapsed() > Duration::from_secs(if upload.is_some() { 15 } else { 11 }) {
             return Ok(None);
         }
         if job.state().cancelled {
@@ -82,6 +86,13 @@ fn round(
         }
         if second.is_some_and(|link| device_index(TEMP) != Some(link.index)) {
             return Err(Outcome::Rejected);
+        }
+        if Instant::now() >= next_check {
+            job.check_internet(first)?;
+            if second.is_some_and(|link| !link.present() || !reachable(TEMP)) {
+                return Err(Outcome::Rejected);
+            }
+            next_check = Instant::now() + Duration::from_secs(1);
         }
         let mut i = 0;
         while i < pending.len() {
@@ -230,7 +241,7 @@ fn transfer(link: Link, upload: Option<u64>) -> std::io::Result<Child> {
         "--connect-timeout",
         "5",
         "--max-time",
-        if upload.is_some() { "60" } else { "22" },
+        if upload.is_some() { "12" } else { "8" },
         "--output",
         if upload.is_some() { "-" } else { "/dev/null" },
         "--write-out",

@@ -14,7 +14,7 @@ interface LineDraft {
   saved?: Pick<UplinkRuntimeLine, "connection" | "interfaceName">;
   weight: string;
   credentials: { username: string; password: string };
-  account: "saved" | "reuse" | "custom";
+  probeId?: number;
   fixed: { address: string; netmask: string; gateway: string; dnsServers: string };
 }
 export type PortDraft = LineDraft & { extra: LineDraft[] };
@@ -37,7 +37,6 @@ function lineDraft(id: string, kind: UplinkConnectionKind, saved?: UplinkRuntime
     id, kind, weight: String(weight),
     saved: saved && { connection: saved.connection, interfaceName: saved.interfaceName },
     credentials: { username: "", password: "" },
-    account: saved ? "saved" : "reuse",
     fixed: { address: "", netmask: "", gateway: "", dnsServers: "" },
   };
 }
@@ -73,10 +72,15 @@ export function checkTopology(draft: UplinkDraft, ports: Port[], snapshot?: Upli
   return current === draft.originalTopology ? "ready" : "stale";
 }
 
-export async function recheckTopology(gateway: Pick<NetworkGateway, "readInventory" | "readUplinks">, draft: UplinkDraft): Promise<UplinkCheck> {
+export async function recheckTopology(
+  gateway: Pick<NetworkGateway, "readInventory" | "readUplinks">, draft: UplinkDraft,
+  observe?: (snapshot: UplinkRuntimeSnapshot) => void,
+): Promise<UplinkCheck> {
   try {
     const [inventory, snapshot] = await Promise.all([gateway.readInventory(), gateway.readUplinks()]);
-    return checkTopology(draft, inventory.ports, snapshot);
+    const result = checkTopology(draft, inventory.ports, snapshot);
+    if (result === "ready") observe?.(snapshot);
+    return result;
   } catch { return "unavailable"; }
 }
 
@@ -103,13 +107,10 @@ export function createUplinkDraft(ports: Port[], snapshot?: UplinkRuntimeSnapsho
   };
 }
 
-export function addSession(port: PortDraft) {
-  for (let index = 2; index <= 8; index++) {
-    const id = port.id + "#" + index;
-    if (port.extra.some(item => item.id === id)) continue;
-    port.extra.push(lineDraft(id, "pppoe"));
-    return;
-  }
+export function addSession(port: PortDraft, probeId: number) {
+  if (port.extra.length || port.saved?.interfaceName !== "wan" || port.saved.connection !== "pppoe"
+    || edited(port) || !Number.isSafeInteger(probeId) || probeId <= 0) return;
+  port.extra.push({ ...lineDraft(port.id + "#2", "pppoe"), probeId });
 }
 
 export function clearCredentials(draft: UplinkDraft) {
@@ -120,8 +121,7 @@ export function clearCredentials(draft: UplinkDraft) {
 
 function edited(line: LineDraft) {
   if (line.kind !== (line.saved?.connection ?? "unknown")) return true;
-  if (line.kind === "pppoe") return sessionNumber(line.id) > 1
-    ? line.account !== "saved" : !!(line.credentials.username || line.credentials.password);
+  if (line.kind === "pppoe") return !!(line.credentials.username || line.credentials.password);
   return line.kind === "staticIpv4" && Object.values(line.fixed).some(Boolean);
 }
 
@@ -130,7 +130,7 @@ function connectionFor(line: LineDraft): UplinkConnection | undefined {
   if (!edited(line) && line.saved?.interfaceName) return { type: "existingInterface", interfaceName: line.saved.interfaceName };
   if (line.kind === "dhcp") return { type: "dhcp" };
   if (line.kind === "pppoe") {
-    if (sessionNumber(line.id) > 1 && line.account === "reuse") return { type: "reusePppoe" };
+    if (sessionNumber(line.id) > 1) return { type: "reusePppoe" };
     const { username, password } = line.credentials;
     if (username.trim() && password) return { type: "pppoe", username, password };
   }
@@ -161,8 +161,9 @@ export function uplinkPlan(ports: Port[], roles: Record<string, PortRole>, draft
     }));
   });
   const ids = rows.map(row => row.id);
-  const retainedAccounts = rows.filter(row => sessionNumber(row.id) > 1 && row.connection?.type === "existingInterface"
-    && rows.some(main => main.id === physicalPortId(row.id) && main.connection?.type === "pppoe")).map(row => row.name);
+  const savedSessions = draft.originalIds.some(id => sessionNumber(id) > 1);
+  const extra = rows.filter(row => sessionNumber(row.id) > 1);
+  const addition = extra.find(row => !row.line.saved)?.line;
   const removed = draft.originalIds.filter(id => !ids.includes(id));
   const order = [...draft.order.filter(id => ids.includes(id)), ...ids.filter(id => !draft.order.includes(id))];
   const multi = rows.length > 1;
@@ -184,12 +185,17 @@ export function uplinkPlan(ports: Port[], roles: Record<string, PortRole>, draft
   if (!rows.length) issue = t("请保留一个外网端口。", "Keep at least one WAN port.");
   else if (!assignments.some(port => port.role === "LAN")) issue = t("请保留一个内网端口用于管理。", "Keep a LAN port for management.");
   else if (rows.length > 250) issue = t("最多支持 250 条线路。", "Up to 250 connections are supported.");
+  else if (savedSessions && changed && (extra.length || rolesChanged.length || rows.some(row => row.changed)))
+    issue = t("请先移除所有副拨并应用更改，再调整线路。", "Remove all extra sessions and apply before editing connections.");
+  else if (addition && (!addition.probeId || draft.originalIds.length !== 1 || rows.length !== 2 || rolesChanged.length
+    || rows[0].changed || addition.id !== draft.originalIds[0] + "#2" || rows[0].line.saved?.interfaceName !== "wan"))
+    issue = t("请只添加已通过检测的第二路拨号。", "Add only the verified second session.");
   else if (incomplete) issue = incomplete.name + (incomplete.line.kind === "pppoe"
     ? t(" 请填写拨号账号和密码。", " needs a PPPoE account and password.")
     : t(" 请检查连接方式和地址。", " needs valid connection settings."));
   else if (policy?.mode === "loadBalance" && invalidWeight) issue = invalidWeight.name + t(" 的权重应为 1 至 100 的整数。", " needs a whole weight from 1 to 100.");
   else if (draft.originalIds.length > 1 && !saved) issue = t("未读到当前线路策略，请刷新后重试。", "Cannot read the current policy. Refresh and retry.");
-  return { assignments, wanPorts, rolesChanged, rows, order, removed, policy, multi, changed, issue, retainedAccounts };
+  return { assignments, wanPorts, rolesChanged, rows, order, removed, policy, multi, changed, issue, savedSessions, addition };
 }
 
 export async function applyUplinkPlan(gateway: NetworkGateway, plan: ReturnType<typeof uplinkPlan>) {

@@ -17,10 +17,10 @@ it("keeps the single-line PPPoE controls folded by default", async () => {
   const draft = createUplinkDraft(ports);
   const port = draft.ports[ports[0].hardwareId];
   port.kind = "pppoe";
-  const html = await renderToString(h(NetworkDialSessions, { port, disabled: false }));
+  const html = await renderToString(h(NetworkDialSessions, { port, disabled: false, canTest: true }));
   expect(html).toContain("单线多拨");
   expect(html).toContain('aria-expanded="false"');
-  expect(html).not.toContain("添加拨号");
+  expect(html).not.toContain("添加第二路拨号");
   expect(html).not.toContain("线路策略");
 });
 
@@ -32,11 +32,11 @@ it("shows policy-specific controls and active links after a development gateway 
   expect(warning).toHaveBeenCalledOnce();
   const roles = Object.fromEntries(ports.map(port => [port.hardwareId, port.currentRole]));
   const id = ports[0].hardwareId;
+  await gateway.applyConnection({ stableHardwareId: id, connection: {
+    type: "pppoe", username: "example", password: "example-value",
+  } });
   const draft = createUplinkDraft(ports, await gateway.readUplinks());
-  const port = draft.ports[id];
-  port.kind = "pppoe";
-  port.credentials = { username: "example", password: "example-value" };
-  addSession(port);
+  addSession(draft.ports[id], 42);
   const plan = uplinkPlan(ports, roles, draft);
   await gateway.applyUplinks(plan.assignments, plan.policy!, plan.rows.map(row => ({ stableHardwareId: row.id, connection: row.connection! })));
   const runtime = await gateway.readUplinks();

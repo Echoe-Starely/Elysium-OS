@@ -3,7 +3,7 @@ import { renderToString } from "vue/server-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { isUplinkProbe, type UplinkProbe, type UplinkRuntimeSnapshot } from "@elysium/os-contracts";
 import { HttpNetworkGateway } from "../services/networkGateway";
-import { createProbeController, probeEligibility, probeResult, speedComparison } from "../services/uplinkProbe";
+import { createProbeController, dialApplyError, permitMatches, probeEligibility, probeResult, speedComparison } from "../services/uplinkProbe";
 import NetworkDialProbe from "./NetworkDialProbe.vue";
 
 const idle: UplinkProbe = {
@@ -30,10 +30,11 @@ afterEach(() => {
 });
 
 it("accepts bounded status data and rejects credentials or malformed measurements", () => {
-  for (const probe of [idle, dialing, verified]) expect(isUplinkProbe(probe)).toBe(true);
+  for (const probe of [idle, dialing, verified, { ...verified, permitSeconds: 120 }]) expect(isUplinkProbe(probe)).toBe(true);
   for (const invalid of [
     { ...verified, id: 0 }, { ...verified, phase: "active" }, { ...verified, outcome: "ok" },
     { ...verified, password: "private" }, { ...verified, primaryIp: "not-an-ip" },
+    { ...verified, permitSeconds: 121 }, { ...verified, permitSeconds: -1 }, { ...verified, permitSeconds: 1.5 },
     { ...verified, single: { ...verified.single, username: "private" } },
     { ...verified, dual: { downloadMbps: -1, uploadMbps: 0 } },
     { ...verified, dual: { downloadMbps: 0, uploadMbps: Infinity } },
@@ -68,14 +69,43 @@ it("limits testing to a saved, online, single PPPoE session without unsaved edit
     }],
   };
   expect(probeEligibility(saved, "port", false)).toBe("");
+  const valid = { ...verified, permitSeconds: 100, primaryIp: "192.0.2.1" };
+  expect(permitMatches(valid, saved, "port")).toBe(true);
+  for (const invalid of [
+    { ...valid, primaryOnline: false }, { ...valid, restored: false }, { ...valid, secondaryIp: null },
+    { ...valid, permitSeconds: 0 }, { ...valid, permitSeconds: undefined }, { ...valid, primaryIp: "192.0.2.3" },
+    { ...valid, stableHardwareId: "other" }, { ...valid, outcome: "rejected" as const },
+  ]) expect(permitMatches(invalid, saved, "port")).toBe(false);
   expect(probeEligibility(saved, "port", true)).toBeTruthy();
   expect(probeEligibility(saved, "another", false)).toBeTruthy();
   expect(probeEligibility({ ...saved, uplinks: [...saved.uplinks, ...saved.uplinks] }, "port", false)).toBeTruthy();
   saved.uplinks[0].state = "offline";
+  expect(permitMatches(valid, saved, "port")).toBe(false);
   expect(probeEligibility(saved, "port", false)).toBeTruthy();
   saved.uplinks[0].state = "online";
   saved.uplinks[0].connection = "dhcp";
   expect(probeEligibility(saved, "port", false)).toBeTruthy();
+});
+
+it("expires the device's permit even with a skewed clock and no further polling", async () => {
+  vi.useFakeTimers();
+  const remote = gateway();
+  remote.readProbe.mockResolvedValue({ ...verified, permitSeconds: 2 });
+  const probe = createProbeController(remote, () => true);
+  probe.mount();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe.permitId.value).toBe(42);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(probe.permitId.value).toBeUndefined();
+  expect(remote.readProbe).toHaveBeenCalledOnce();
+  probe.dispose();
+});
+
+it("distinguishes a restored configuration, an unreachable WAN and an unconfirmed response", () => {
+  expect(dialApplyError(new Error("secondary PPPoE failed; restored primary configuration"))).toContain("已恢复主线配置");
+  expect(dialApplyError(new Error("secondary PPPoE failed; waiting for primary internet"))).toContain("尚未确认");
+  expect(dialApplyError(new Error("a recent successful dual PPPoE check on the same primary connection is required"))).toContain("失效");
+  expect(dialApplyError(new Error("untrusted details"))).toContain("未能确认");
 });
 
 it("serializes starts and keeps controls locked until cancellation has completed cleanup", async () => {
@@ -133,7 +163,9 @@ it("distinguishes a dropped original session and cleanup failure from a second-s
   const probe = reactive(createProbeController(gateway(), () => true));
   probe.task = { ...verified, outcome: "displaced", primaryOnline: false, restored: false };
   const html = await renderToString(h(NetworkDialProbe, { probe, disabled: false, writable: true, reason: "", portId: "port" }));
-  for (const text of ["原线路掉线", "未确认临时拨号已清理", "192.0.2.2", "198.51.100.2", "+161.22"]) expect(html).toContain(text);
+  for (const text of ["主线连接异常", "未确认临时拨号已清理", "192.0.2.2", "198.51.100.2", "+161.22"]) expect(html).toContain(text);
+  expect(html).not.toContain("添加第二路拨号");
+  expect(html).not.toContain("主线可直连外网");
   expect(probeResult({ ...dialing, outcome: "rejected" })).toContain("未能");
   probe.dispose();
 });

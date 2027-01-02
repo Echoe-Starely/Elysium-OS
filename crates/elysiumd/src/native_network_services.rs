@@ -107,7 +107,7 @@ pub(crate) fn start_committed_multiwan(roles: &[PlannedPortRole]) -> io::Result<
     if physical_wans < 2
         && !crate::uplink_settings::SavedNetwork::read()
             .map_err(io::Error::other)?
-            .has_multi()
+            .guarded_sibling()
     {
         return Ok(false);
     }

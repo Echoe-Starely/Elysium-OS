@@ -55,6 +55,11 @@ pub const DEFAULT_ROLE_DIRECTORY: &str = "/etc/elysium/network-role-state.d";
 pub const DEFAULT_PENDING_PATH: &str = "/etc/elysium/network-role-pending.json";
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
+#[cfg(target_os = "linux")]
+mod legacy;
+#[cfg(any(target_os = "linux", test))]
+mod secondary;
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum NetworkControlRequest {
@@ -791,7 +796,17 @@ impl ProductionNetworkControlBackend {
         crate::native_network_services::start_committed_multiwan(&roles)
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn recover_before_boot(&mut self) -> Result<(), String> {
+        self.recover_on_startup()?;
+        legacy::park_unverified()
+    }
+
     pub fn recover_on_startup(&mut self) -> Result<Option<NetworkRoleTransaction>, String> {
+        self.recover_network(false)
+    }
+
+    fn recover_network(&mut self, running: bool) -> Result<Option<NetworkRoleTransaction>, String> {
         #[cfg(target_os = "linux")]
         let _mutation = if self.pending_path.try_exists().map_err(|e| e.to_string())? {
             self.mutation_guard().map_err(|e| e.to_string())?
@@ -811,7 +826,13 @@ impl ProductionNetworkControlBackend {
             )
             .recover_incomplete(),
             Some(NetworkConfigurationKind::MultiUplinkBundle) => {
-                self.multi_uplink_recovery_executor().recover_incomplete()
+                // A daemon restart can leave the transient netifd interfaces
+                // running. Only early boot may restore the bundle without reload.
+                if running {
+                    self.multi_uplink_executor().recover_incomplete()
+                } else {
+                    self.multi_uplink_recovery_executor().recover_incomplete()
+                }
             }
             Some(NetworkConfigurationKind::NetworkOnly) => {
                 self.network_executor().recover_incomplete()
@@ -1175,7 +1196,27 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                 .map_err(|error| error.to_string())?;
             require_management_lan(&planned)?;
             require_private_network_file()?;
-            let (profiles, sessions) = SavedNetwork::read()?.resolve(&planned, connections)?;
+            let saved = SavedNetwork::read()?;
+            let (profiles, sessions) = saved.resolve(&planned, connections)?;
+            #[cfg(target_os = "linux")]
+            let primary = if sessions.is_empty() {
+                None
+            } else {
+                let current = self.current_roles(&detected)?;
+                let port = secondary::validate_request(&current, &planned, connections)?;
+                let device = &port.kernel_name;
+                let (username, password) = saved.probe_login(device)?;
+                Some(self.probe.consume_verified(
+                    &port.stable_hardware_id,
+                    device,
+                    username,
+                    password,
+                )?)
+            };
+            #[cfg(not(target_os = "linux"))]
+            if !sessions.is_empty() {
+                return Err("secondary PPPoE requires live verification".into());
+            }
             let policy = requested_multi_uplink_policy(policy);
             let plan = OpenWrtMultiUplinkPlan::for_sessions(
                 &planned,
@@ -1214,6 +1255,22 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
             });
             if result.is_err() {
                 self.reconcile_after_apply_failure()?;
+            }
+            #[cfg(target_os = "linux")]
+            if result.is_ok()
+                && let Some(index) = primary
+            {
+                // Keep the transaction unconfirmed until the actual persistent
+                // sibling and the original PPP session have both passed.
+                if !secondary::enable(index, true) || !secondary::activate_policy(index) {
+                    secondary::stop();
+                    let rollback = self
+                        .multi_uplink_executor()
+                        .rollback()
+                        .map_err(|e| e.to_string())?;
+                    self.reconcile_pending(Some(&rollback))?;
+                    return Err(secondary::recovery_message().into());
+                }
             }
             result?
         };
@@ -1627,7 +1684,7 @@ pub fn serve_unix_socket(
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
 
-    backend.recover_on_startup().map_err(io::Error::other)?;
+    backend.recover_network(true).map_err(io::Error::other)?;
     let socket_path = socket_path.as_ref();
     let parent = socket_path
         .parent()
@@ -1637,6 +1694,8 @@ pub fn serve_unix_socket(
     #[cfg(target_os = "linux")]
     if socket_path == Path::new(DEFAULT_SOCKET_PATH) {
         crate::dial_probe::recover_rule();
+        secondary::recover_return_rule();
+        secondary::supervise(backend.clone());
     }
     match fs::symlink_metadata(socket_path) {
         Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(socket_path)?,

@@ -362,6 +362,7 @@ export interface UplinkProbe {
   secondaryIp: string | null;
   primaryOnline: boolean;
   restored: boolean;
+  permitSeconds?: number;
   single: UplinkProbeSpeed | null;
   dual: UplinkProbeSpeed | null;
   speedError: boolean;
@@ -766,7 +767,7 @@ export function isUplinkProbe(value: unknown): value is UplinkProbe {
     && ip.split(".").every(part => Number(part) <= 255));
   return isRecord(value) && hasOnlyKeys(value, [
     "id", "stableHardwareId", "phase", "speedTest", "outcome", "primaryIp", "secondaryIp",
-    "primaryOnline", "restored", "single", "dual", "speedError",
+    "primaryOnline", "restored", "single", "dual", "speedError", "permitSeconds",
   ]) && isNonNegativeInteger(value.id) && Number.isSafeInteger(value.id)
     && typeof value.stableHardwareId === "string"
     && (value.phase === "idle" ? value.id === 0 : value.id > 0 && value.stableHardwareId.length > 0)
@@ -774,6 +775,7 @@ export function isUplinkProbe(value: unknown): value is UplinkProbe {
     && ["pending", "verified", "rejected", "displaced", "cancelled", "error"].includes(value.outcome as string)
     && address(value.primaryIp) && address(value.secondaryIp) && speed(value.single) && speed(value.dual)
     && typeof value.primaryOnline === "boolean" && typeof value.restored === "boolean"
+    && (value.permitSeconds === undefined || (isNonNegativeInteger(value.permitSeconds) && value.permitSeconds <= 120))
     && typeof value.speedTest === "boolean" && typeof value.speedError === "boolean";
 }
 

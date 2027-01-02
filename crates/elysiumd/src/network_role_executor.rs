@@ -24,6 +24,9 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+#[path = "openwrt_shared_session.rs"]
+mod shared_session;
+
 pub const MAX_NETWORK_CONFIG_BYTES: usize = 1024 * 1024;
 
 pub trait NetworkRoleSystemAdapter {
@@ -93,6 +96,7 @@ impl NetworkRoleSystemAdapter for OpenWrtNetworkSystemAdapter {
 
 #[derive(Debug, Clone)]
 pub struct OpenWrtMultiUplinkSystemAdapter {
+    shared: Option<shared_session::Change>,
     config_directory: PathBuf,
     firewall_check_program: PathBuf,
     network_service_program: PathBuf,
@@ -104,6 +108,7 @@ pub struct OpenWrtMultiUplinkSystemAdapter {
 impl OpenWrtMultiUplinkSystemAdapter {
     pub fn production() -> Self {
         Self {
+            shared: None,
             config_directory: PathBuf::from("/etc/config"),
             firewall_check_program: PathBuf::from("/sbin/fw4"),
             network_service_program: PathBuf::from("/etc/init.d/network"),
@@ -130,6 +135,7 @@ impl OpenWrtMultiUplinkSystemAdapter {
         reload_services: bool,
     ) -> Self {
         Self {
+            shared: None,
             config_directory: config_directory.into(),
             firewall_check_program: firewall_check_program.into(),
             network_service_program: network_service_program.into(),
@@ -167,6 +173,11 @@ impl NetworkRoleSystemAdapter for OpenWrtMultiUplinkSystemAdapter {
     }
 
     fn replace_network_config(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.reload_services && self.config_directory == std::path::Path::new("/etc/config") {
+            let before = fs::read(self.config_directory.join("network"))?;
+            let after = OpenWrtMultiUplinkConfigBundle::decode(bytes)?;
+            self.shared = shared_session::change(&before, &after.network)?;
+        }
         NetworkConfigTarget::replace(
             &mut AtomicOpenWrtMultiUplinkConfig::new(&self.config_directory),
             bytes,
@@ -178,8 +189,18 @@ impl NetworkRoleSystemAdapter for OpenWrtMultiUplinkSystemAdapter {
             return Ok(());
         }
         Self::run_fixed(&self.firewall_check_program, "check")?;
-        Self::run_fixed(&self.network_service_program, "reload")?;
+        let defer_policy = matches!(self.shared, Some(shared_session::Change::Add));
+        if let Some(change) = self.shared.take() {
+            change.apply()?;
+        } else {
+            Self::run_fixed(&self.network_service_program, "reload")?;
+        }
         Self::run_fixed(&self.firewall_service_program, "reload")?;
+        if defer_policy {
+            // Never send any client traffic through an unverified sibling.
+            // The caller will activate the policy after both links work.
+            return Ok(());
+        }
         // Re-evaluate the restored configuration on undo as well. Restarting
         // mwan3 on the factory example would activate an unrelated policy.
         let config = std::fs::read_to_string(self.config_directory.join("mwan3"))?;

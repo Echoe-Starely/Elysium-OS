@@ -638,6 +638,16 @@ impl OpenWrtMultiUplinkCandidateRenderer {
     }
 }
 
+// Changing even the metric of a live PPP interface can make netifd tear
+// down that session. Leave wan and its IPv6 follower completely untouched.
+fn same_pppoe(wan: &UciSection, device: &str, connection: &UplinkConnection) -> bool {
+    matches!(connection, UplinkConnection::Pppoe { username, password }
+        if wan.option("device") == Some(device)
+        && wan.option("proto") == Some("pppoe")
+        && wan.option("username") == Some(username.as_str())
+        && wan.option("password") == Some(password.as_str()))
+}
+
 impl MultiUplinkCandidatePlan {
     fn to_single(
         network_config: &str,
@@ -662,13 +672,15 @@ impl MultiUplinkCandidatePlan {
         let mut mutations = Vec::new();
         let previous = ManagedConfig::prepare(&mut mutations, &network, &firewall, &mwan3, roles)?;
         let wan = find_existing_interface(&network, "wan")?;
-        single_wan::append_primary(
-            &mut mutations,
-            &network,
-            wan,
-            &plan.wan_port,
-            Some(&profile.connection),
-        )?;
+        if !same_pppoe(wan, &plan.wan_port, &profile.connection) {
+            single_wan::append_primary(
+                &mut mutations,
+                &network,
+                wan,
+                &plan.wan_port,
+                Some(&profile.connection),
+            )?;
+        }
         restore_primary_metric(&mut mutations, wan)?;
         factory_tracking(&mut mutations, &mwan3, false);
         previous.attach_firewall(&mut mutations, "wan", &profile.connection)?;
@@ -714,6 +726,11 @@ impl MultiUplinkCandidatePlan {
             .min_by_key(|line| wan.option("device") != Some(line.kernel_name.as_str()))
             .ok_or_else(|| io::Error::other("missing primary WAN interface"))?;
 
+        let shared = plan.lines.len() == 2
+            && plan
+                .lines
+                .iter()
+                .all(|line| line.kernel_name == primary.kernel_name);
         for line in &plan.lines {
             let profile = profile_map
                 .get(line.stable_hardware_id.as_str())
@@ -752,6 +769,20 @@ impl MultiUplinkCandidatePlan {
                         false,
                     ));
                     interface_name.clone()
+                }
+                connection if shared && line.stable_hardware_id == primary.stable_hardware_id => {
+                    if !same_pppoe(wan, &line.kernel_name, connection)
+                        || wan
+                            .option("metric")
+                            .unwrap_or("0")
+                            .parse::<u32>()
+                            .map_or(true, |m| m >= 11)
+                    {
+                        return Err(
+                            io::Error::other("cannot preserve the active PPPoE interface").into(),
+                        );
+                    }
+                    "wan".to_owned()
                 }
                 connection if line.stable_hardware_id == primary.stable_hardware_id => {
                     single_wan::append_primary(
@@ -808,6 +839,24 @@ impl MultiUplinkCandidatePlan {
                             session,
                             false,
                         ));
+                        // Only networkd can explicitly start a guarded sibling, once.
+                        // Never let its DNS replace the primary resolver.
+                        for (key, value) in [
+                            ("auto", "0"),
+                            ("authfail", "1"),
+                            ("persist", "0"),
+                            ("maxfail", "1"),
+                            ("peerdns", "0"),
+                            ("elysium_guard", "1"),
+                        ] {
+                            mutations.push(set_option(
+                                UciPackage::Network,
+                                &line.network_interface,
+                                key,
+                                value,
+                                false,
+                            ));
+                        }
                     }
                     line.network_interface.clone()
                 }
@@ -871,6 +920,16 @@ impl MultiUplinkCandidatePlan {
             &reused_mwan3_interfaces,
             default_rule_position,
         );
+        if shared {
+            // A tracking outage must fall back to the untouched main route.
+            mutations.push(set_option(
+                UciPackage::Mwan3,
+                &plan.policy_name,
+                "last_resort",
+                "default",
+                false,
+            ));
+        }
         previous.protect_existing_routes(&mut mutations, &network_sections, &mwan3_sections)?;
 
         Ok(Self {
@@ -1915,8 +1974,8 @@ config rule 'custom_rule'\n\
         )
         .unwrap();
         let network = format!(
-            "{NETWORK}\toption metric '7'\nconfig interface 'wan6'\n option device 'eth0'\n option proto 'dhcpv6'\n"
-        );
+            "{NETWORK}\toption metric '7'\n option username 'sample user'\n option password 'sample password'\nconfig interface 'wan6'\n option device '@wan'\n option proto 'dhcpv6'\n"
+        ).replace("proto 'dhcp'", "proto 'pppoe'");
         let mut profiles = [dial("pci:000#8"), dial("pci:000")];
         let candidate =
             MultiUplinkCandidatePlan::from_configs(&network, FIREWALL, MWAN3, &plan, &profiles)
@@ -1928,10 +1987,12 @@ config rule 'custom_rule'\n\
             .map(UciMutation::argument)
             .collect();
         for arg in [
-            "network.wan.device=eth0",
-            "network.wan.elysium_previous_metric=7",
-            "network.wan.ipv6=1",
-            "network.wan6.device=@wan",
+            "network.ely_w002.auto=0",
+            "network.ely_w002.authfail=1",
+            "network.ely_w002.persist=0",
+            "network.ely_w002.maxfail=1",
+            "network.ely_w002.peerdns=0",
+            "mwan3.ely_failover.last_resort=default",
             "network.ely_w002.ipv6=0",
             "network.ely_w002.device=eth0",
             "network.ely_w002.elysium_session=8",
@@ -1946,6 +2007,11 @@ config rule 'custom_rule'\n\
             !args
                 .iter()
                 .any(|arg| arg.contains("sample") || arg.starts_with("network.lan_bridge."))
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("network.wan.") || a.contains("network.wan6."))
         );
         assert!(!format!("{candidate:?}").contains("sample"));
         for i in [0, 1] {

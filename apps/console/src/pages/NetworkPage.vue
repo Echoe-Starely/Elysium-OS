@@ -12,8 +12,8 @@ import NetworkDialProbe from "../components/NetworkDialProbe.vue";
 import NetworkUplinkPolicy from "../components/NetworkUplinkPolicy.vue";
 import { remainingRail } from "../integrations/elysium-ui/rail";
 import { networkGateway, uplinkProbeGateway } from "../services/networkGateway";
-import { createProbeController, probeEligibility } from "../services/uplinkProbe";
-import { applyUplinkPlan, checkTopology, clearCredentials, createUplinkDraft, isAddress, parseServers, physicalPortId,
+import { createProbeController, dialApplyError, permitMatches, probeEligibility } from "../services/uplinkProbe";
+import { addSession, applyUplinkPlan, checkTopology, clearCredentials, createUplinkDraft, isAddress, parseServers, physicalPortId,
   recheckTopology, sessionNumber, uplinkPlan, type UplinkCheck } from "../services/networkUplinks";
 import { createVisiblePoller } from "../services/visiblePoller";
 import { portName, linkLabel, portOverview, observedLink, portAddresses, portCounters, portNegotiation, portRoleLabel as roleLabel, type PortFact } from "../services/networkPortDisplay";
@@ -52,6 +52,7 @@ const topology = ref<UplinkCheck>("unavailable");
 const reloadButton = ref<HTMLButtonElement>();
 const message = ref("");
 const error = ref("");
+const sessionAlert = ref<HTMLElement>();
 const runtimeError = ref("");
 const ports = computed(() => inventory.value?.ports ?? []);
 const port = computed(() => ports.value.find(item => item.hardwareId === selected.value));
@@ -76,8 +77,18 @@ const probeReason = computed(() => probeEligibility(uplinks.value, selected.valu
 const locked = computed(() => pending.value || busy.value || loading.value || reconnecting.value || probe.locked || !props.writable);
 const houseLocked = computed(() => locked.value || topologyChanged.value);
 const lineLocked = computed(() => locked.value || houseChanged.value || topology.value !== "ready");
+const protectedLine = computed(() => plan.value.savedSessions || !!plan.value.addition);
+const canTest = computed(() => !protectedLine.value && !plan.value.multi && props.writable);
+const canAdd = computed(() => canTest.value && !probeReason.value && !!probe.permitId
+  && permitMatches(probe.task, uplinks.value, selected.value));
+const expired = computed(() => {
+  const extra = plan.value.addition;
+  return extra && (extra.probeId !== probe.permitId || !permitMatches(probe.task, uplinks.value, physicalPortId(extra.id)));
+});
+const lineIssue = computed(() => plan.value.issue || (expired.value
+  ? t("检测结果已失效。请放弃更改，待主线稳定后重新检测。", "The test result is no longer valid. Discard changes and test again once the primary is stable.") : ""));
 const addressValid = computed(() => isAddress(address.value) && (dhcp.value === "manual" || (isAddress(rangeStart.value) && isAddress(rangeEnd.value))) && (dns.value !== "custom" || parseServers(dnsServers.value).length > 0));
-const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (topology.value === "ready" && !plan.value.issue)));
+const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (topology.value === "ready" && !lineIssue.value)));
 const roleOptions = computed(() => Object.entries(roleLabel).map(([value,label]) => ({value,label})));
 const homeOptions = computed(() => ({
   dhcp: [{ value: "automatic", label: t("已开启", "On") }, { value: "manual", label: t("已关闭", "Off") }],
@@ -195,8 +206,11 @@ async function reconnect() {
   finally { reconnecting.value = false; }
 }
 function startProbe(speedTest: boolean) {
-  if (lineLocked.value || probeReason.value || plan.value.multi) return;
+  if (lineLocked.value || probeReason.value || !canTest.value) return;
   void probe.start(selected.value, speedTest);
+}
+function addVerifiedSession() {
+  if (!lineLocked.value && canAdd.value && probe.permitId) addSession(editor.value, probe.permitId);
 }
 const review = ref<HTMLElement>();
 const movesLan = computed(() => plan.value.rolesChanged.some(item => item.currentRole === "LAN"));
@@ -205,7 +219,7 @@ const summary = computed(() => {
   const { rolesChanged, rows, removed, policy } = plan.value;
   const updates = rolesChanged.map(item => portName(item.label) + " · " + roleLabel[item.currentRole] + " → " + roleLabel[roles.value[item.hardwareId]!]);
   for (const { changed, line, name, connection } of rows) {
-    if (changed) updates.push(name + " · " + (connection?.type === "reusePppoe" ? t("本次复制本线账号和密码", "Copy first account and password once") : connectionLabels.value[line.kind]));
+    if (changed) updates.push(name + " · " + (connection?.type === "reusePppoe" ? t("沿用主线账号", "Use primary login") : connectionLabels.value[line.kind]));
   }
   for (const id of removed.filter(id => sessionNumber(id) > 1)) {
     const source = ports.value.find(item => item.hardwareId === physicalPortId(id))!;
@@ -272,11 +286,14 @@ async function apply() {
     return;
   }
   reviewed.value = false; busy.value = true; error.value = ""; message.value = "";
+  const changingSessions = topologyChanged.value && protectedLine.value;
   try {
     if (houseChanged.value) change.value = await networkGateway.applyHomeNetwork(addressSettings.value);
     else {
       const submitted = plan.value;
-      topology.value = await recheckTopology(networkGateway, draft.value);
+      // Topology deliberately ignores address changes. A second login must also
+      // match the primary address and online state at final confirmation.
+      topology.value = await recheckTopology(networkGateway, draft.value, submitted.addition ? observeLines : undefined);
       if (closed || !props.writable || submitted !== plan.value || loading.value || pending.value || probe.locked) return;
       if (topology.value !== "ready") {
         busy.value = false;
@@ -284,16 +301,38 @@ async function apply() {
         reloadButton.value?.focus();
         return;
       }
+      if (submitted.addition) {
+        const current = await uplinkProbeGateway.readProbe();
+        if (closed || !props.writable || submitted !== plan.value || probe.locked || topology.value !== "ready") return;
+        if (expired.value || submitted.addition.probeId !== current.id
+          || !permitMatches(current, uplinks.value, physicalPortId(submitted.addition.id))) {
+          probe.clearPermit();
+          return;
+        }
+        probe.invalidate();
+        probe.clearPermit();
+      }
       change.value = await applyUplinkPlan(networkGateway, submitted);
       clearCredentials(draft.value);
     }
     if (change.value.change?.state === "saved") { await load(); message.value = t('更改已应用并保存', 'Changes applied and saved'); }
     followChange();
-  } catch { error.value = t('网络设置未能应用，请核对参数和连接后重试。', 'Could not apply network settings. Check the values and connection, then retry.'); }
+  } catch (reason) {
+    if (changingSessions) {
+      probe.clearPermit();
+      await load(true);
+      error.value = dialApplyError(reason);
+      await nextTick();
+      sessionAlert.value?.focus();
+    } else {
+      error.value = t('网络设置未能应用，请核对参数和连接后重试。', 'Could not apply network settings. Check the values and connection, then retry.');
+    }
+  }
   finally { busy.value = false; }
 }
 watch([roles,address,dhcp,prefix,rangeStart,rangeEnd,lease,dns,dnsServers,ipv6,draft], () => { reviewed.value = false; if (!pending.value) message.value = ""; }, {deep:true,flush:"sync"});
 watch(topology, state => { if (state !== "ready" && topologyChanged.value) reviewed.value = false; });
+watch(expired, stale => { if (stale) reviewed.value = false; });
 watch([busy, pending, loading, reconnecting, () => props.visible], () => runtimePoll.invalidate(), { flush: "sync" });
 watch(() => props.visible, visible => {
   probe.invalidate();
@@ -312,7 +351,7 @@ onBeforeUnmount(() => { closed = true; probe.dispose(); runtimePoll.stop(); clea
 <template>
   <section class="network-page" aria-labelledby="network-title">
     <PageHeading class="page-heading"><div><h1 id="network-title">{{ t('网络', 'Network') }}</h1><p>{{ t('管理物理端口、外网线路与家庭网络。', 'Manage ports, internet connections and your home network.') }}</p></div></PageHeading>
-    <p v-if="error" class="page-message" role="alert">{{ error }}</p>
+    <p v-if="error" ref="sessionAlert" tabindex="-1" class="page-message" role="alert">{{ error }}</p>
     <p v-if="runtimeError" class="page-message" role="status">{{ runtimeError }}</p>
     <div class="page-grid">
       <OsGlass class="card wide port-strip">
@@ -361,18 +400,18 @@ onBeforeUnmount(() => { closed = true; probe.dispose(); runtimePoll.stop(); clea
       <OsGlass id="port-settings" class="card network-detail">
         <div class="card-head"><div><h2 ref="settingsHeading" tabindex="-1">{{ role === 'WAN' ? lineName : (port ? portName(port.label) : undefined) ?? t('宽带', 'Internet') }}</h2><p>{{ port ? portName(port.label) + (role === 'WAN' ? t(' · 用于访问互联网', ' · Internet access') : t(' · 端口用途', ' · Port assignment')) : t('等待读取端口', 'Loading ports') }}</p></div><span v-if="role === 'WAN'" :class="['badge', line?.state === 'online' ? 'good' : '']">{{ lineStatus }}</span></div>
         <div v-if="port && editor" class="network-detail__form">
-          <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="editor.kind" :options="lineOptions" :disabled="lineLocked" @update:model-value="setKind" />
-          <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked" @update:model-value="setRole" />
-          <NetworkDialSessions v-if="role === 'WAN' && editor.kind === 'pppoe'" :key="selected" :port="editor" :disabled="lineLocked" :probing="probing">
-            <NetworkDialProbe v-if="writable && (!plan.multi || probing)" :probe="probe" :port-id="selected"
-              :writable="writable" :disabled="lineLocked" :reason="probeReason" @start="startProbe" />
+          <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="editor.kind" :options="lineOptions" :disabled="lineLocked || protectedLine" @update:model-value="setKind" />
+          <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked || protectedLine" @update:model-value="setRole" />
+          <NetworkDialSessions v-if="role === 'WAN' && editor.kind === 'pppoe'" :key="selected" :port="editor" :disabled="lineLocked" :probing="probing" :can-test="canTest" :protected-line="protectedLine">
+            <NetworkDialProbe v-if="canTest || probing" :probe="probe" :port-id="selected" :can-add="canAdd"
+              :writable="writable" :disabled="lineLocked" :reason="probeReason" @start="startProbe" @add="addVerifiedSession" />
           </NetworkDialSessions>
           <template v-if="role === 'WAN' && editor.kind === 'staticIpv4'">
             <div class="network-static-fields">
-              <label class="field">{{ t('地址', 'Address') }}<input v-model="editor.fixed.address" :disabled="lineLocked"></label>
-              <label class="field">{{ t('子网掩码', 'Subnet mask') }}<input v-model="editor.fixed.netmask" :disabled="lineLocked"></label>
-              <label class="field">{{ t('网关', 'Gateway') }}<input v-model="editor.fixed.gateway" :disabled="lineLocked"></label>
-              <label class="field">DNS<input v-model="editor.fixed.dnsServers" :disabled="lineLocked"></label>
+              <label class="field">{{ t('地址', 'Address') }}<input v-model="editor.fixed.address" :disabled="lineLocked || protectedLine"></label>
+              <label class="field">{{ t('子网掩码', 'Subnet mask') }}<input v-model="editor.fixed.netmask" :disabled="lineLocked || protectedLine"></label>
+              <label class="field">{{ t('网关', 'Gateway') }}<input v-model="editor.fixed.gateway" :disabled="lineLocked || protectedLine"></label>
+              <label class="field">DNS<input v-model="editor.fixed.dnsServers" :disabled="lineLocked || protectedLine"></label>
             </div>
           </template>
         </div>
@@ -405,7 +444,10 @@ onBeforeUnmount(() => { closed = true; probe.dispose(); runtimePoll.stop(); clea
           <OsSelect label="IPv6" :model-value="ipv6" :options="homeOptions.ipv6" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
         </div>
       </OsGlass>
-      <NetworkUplinkPolicy v-if="plan.multi && draft.originalTopology" :draft="draft" :plan="plan" :runtime="uplinks" :disabled="lineLocked" />
+      <p v-if="plan.savedSessions && !plan.removed.length" class="wide field-note">
+        {{ t("要调整主线或线路策略，请在相应端口展开「单线多拨」，移除所有副拨后应用更改。", "To change the primary or its policy, open Additional PPPoE sessions on each affected port, remove the extra sessions, then apply.") }}
+      </p>
+      <NetworkUplinkPolicy v-if="plan.multi && draft.originalTopology" :draft="draft" :plan="plan" :runtime="uplinks" :disabled="lineLocked || plan.savedSessions" />
       <OsGlass class="card wide network-feedback" aria-live="polite">
         <template v-if="pending"><strong>{{ t('正在保存网络设置', 'Saving network settings') }}</strong><span>{{ t('保存后立即生效。设置有误时，请重新连接并手动修改。', 'Changes take effect immediately. Reconnect to correct any errors.') }}</span></template>
         <template v-else-if="message"><strong>{{ message }}</strong></template>
@@ -426,16 +468,15 @@ onBeforeUnmount(() => { closed = true; probe.dispose(); runtimePoll.stop(); clea
     <div v-if="reviewed" ref="review" class="network-review" tabindex="-1">
       <strong>{{ t('确认以下更改', 'Review changes') }}</strong>
       <p v-for="text in summary" :key="text">{{ text }}</p>
-      <p v-if="plan.retainedAccounts.length" class="port-pending">
-        {{ plan.retainedAccounts.join(t("、", ", ")) }}{{ t(" 将保留原账号和密码，不会跟随拨号 1 更新。需要同步时，请返回选择“复制本线账号和密码”。", " will keep the saved login. To update it with the first session, go back and select “Copy first account and password”.") }}
-      </p>
-      <p v-if="movesLan" class="port-pending">{{ t('改动的内网端口将立即断开，设置不会自动撤销。请先改用保留的内网端口管理路由器。', 'Reassigned LAN ports disconnect immediately. Changes do not revert automatically. Connect to a remaining LAN port first.') }}</p>
+      <p v-if="plan.addition" class="port-pending">{{ t("运营商仍可能断开主线。第二路连接失败时，路由器会尝试恢复原设置。", "Your provider may still disconnect the primary. If the second session fails, the router will try to restore the previous settings.") }}</p>
+      <p v-else-if="movesLan" class="port-pending">{{ t('改动的内网端口将立即断开，设置不会自动撤销。请先改用保留的内网端口管理路由器。', 'Reassigned LAN ports disconnect immediately. Changes do not revert automatically. Connect to a remaining LAN port first.') }}</p>
       <p v-else-if="topologyChanged">{{ t('设置立即生效，网络可能短暂中断。', 'Settings take effect immediately. Connections may briefly drop.') }}</p>
       <p v-if="houseChanged && address !== home?.routerAddress">{{ t('应用后请使用', 'After applying, reconnect at') }} {{ address }} {{ t('重新连接。', '.') }}</p>
     </div>
     <div class="network-action">
       <span v-if="topologyChanged && topology !== 'ready'">{{ t("请重新读取线路设置后再应用。", "Refresh the WAN settings before applying.") }}</span>
-      <span v-else-if="dirty && !reviewed" role="status">{{ valid ? t('有 ', 'You have ') + summary.length + t(' 项待应用的更改', ' pending changes') : plan.issue || t('请检查设置中的必填项。', 'Check the required fields.') }}</span>
+      <span v-else-if="busy && plan.addition" role="status">{{ t("正在验证第二路并检查主线，请稍候。", "Checking both sessions. Please wait.") }}</span>
+      <span v-else-if="dirty && !reviewed" role="status">{{ valid ? t('有 ', 'You have ') + summary.length + t(' 项待应用的更改', ' pending changes') : lineIssue || t('请检查设置中的必填项。', 'Check the required fields.') }}</span>
       <span v-else-if="!dirty && change?.change?.state === 'saved'">{{ t('所有更改已保存', 'All changes saved') }}</span>
       <div class="network-buttons">
         <button v-if="dirty && !pending && (houseChanged || topology === 'ready')" class="text-action" type="button" :disabled="locked" @click="reviewed ? reviewed = false : discard()">
