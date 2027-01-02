@@ -2,13 +2,19 @@
 import { t } from "../services/language";
 import PageHeading from "../components/PageHeading.vue";
 import EthernetPortIcon from "../components/EthernetPortIcon.vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { HomeNetworkSettings, NetworkChangeSnapshot, NetworkPortInventory, PortRole, SystemSnapshot, UplinkConnection, UplinkRuntimeSnapshot, NetworkAccessSnapshot } from "@elysium/os-contracts";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import type { HomeNetworkSettings, NetworkChangeSnapshot, NetworkPortInventory, PortRole, SystemSnapshot, UplinkRuntimeSnapshot, NetworkAccessSnapshot } from "@elysium/os-contracts";
 import OsGlass from "../components/OsGlass.vue";
 import OsSelect from "../components/OsSelect.vue";
 import ActionButton from "../components/ActionButton.vue";
+import NetworkDialSessions from "../components/NetworkDialSessions.vue";
+import NetworkDialProbe from "../components/NetworkDialProbe.vue";
+import NetworkUplinkPolicy from "../components/NetworkUplinkPolicy.vue";
 import { remainingRail } from "../integrations/elysium-ui/rail";
-import { networkGateway } from "../services/networkGateway";
+import { networkGateway, uplinkProbeGateway } from "../services/networkGateway";
+import { createProbeController, probeEligibility } from "../services/uplinkProbe";
+import { applyUplinkPlan, checkTopology, clearCredentials, createUplinkDraft, isAddress, parseServers, physicalPortId,
+  recheckTopology, sessionNumber, uplinkPlan, type UplinkCheck } from "../services/networkUplinks";
 import { createVisiblePoller } from "../services/visiblePoller";
 import { portName, linkLabel, portOverview, observedLink, portAddresses, portCounters, portNegotiation, portRoleLabel as roleLabel, type PortFact } from "../services/networkPortDisplay";
 const props = defineProps<{ snapshot?:SystemSnapshot; writable:boolean; visible?:boolean }>();
@@ -36,13 +42,14 @@ const prefix = ref("24");
 const rangeStart = ref(""), rangeEnd = ref(""), lease = ref("24");
 const dns = ref("router"), dnsServers = ref("");
 const ipv6 = ref("automatic");
-const lineType = ref<string>("unknown");
-const lineEditable = ref(false);
-const credentials = ref({ username:"",password:"" });
-const fixed = ref({ address:"",netmask:"",gateway:"",dnsServers:"" });
-const passwordShown = ref(false);
+const draft = ref(createUplinkDraft([]));
+const editor = computed(() => draft.value.ports[selected.value]);
 const reviewed = ref(false);
-const busy = ref(false);
+const busy = ref(true);
+const loading = ref(false);
+const reconnecting = ref(false);
+const topology = ref<UplinkCheck>("unavailable");
+const reloadButton = ref<HTMLButtonElement>();
 const message = ref("");
 const error = ref("");
 const runtimeError = ref("");
@@ -50,9 +57,8 @@ const ports = computed(() => inventory.value?.ports ?? []);
 const port = computed(() => ports.value.find(item => item.hardwareId === selected.value));
 const role = computed(() => port.value ? roles.value[port.value.hardwareId] : undefined);
 const line = computed(() => uplinks.value?.uplinks.find(item => item.stableHardwareId === selected.value));
-const wanPorts = computed(() => ports.value.filter(item => roles.value[item.hardwareId] === "WAN"));
-const lineName = computed(() => t('宽带 ', 'WAN ') + String(Math.max(1, wanPorts.value.findIndex(item => item.hardwareId === selected.value) + 1)).padStart(2,"0"));
-const rolesChanged = computed(() => ports.value.filter(item => item.currentRole !== roles.value[item.hardwareId]));
+const plan = computed(() => uplinkPlan(ports.value, roles.value, draft.value));
+const lineName = computed(() => t('宽带 ', 'WAN ') + String(Math.max(1, plan.value.wanPorts.findIndex(item => item.hardwareId === selected.value) + 1)).padStart(2,"0"));
 const addressSettings = computed<HomeNetworkSettings>(() => ({
   routerAddress:address.value.trim(), prefixLength:Number(prefix.value),
   addressAssignment:dhcp.value === "manual" ? { mode:"manual" } : { mode:"automatic", start:rangeStart.value.trim(), end:rangeEnd.value.trim(), leaseHours:Number(lease.value) },
@@ -60,17 +66,18 @@ const addressSettings = computed<HomeNetworkSettings>(() => ({
   ipv6:ipv6.value === "disabled" ? "disabled" : "automatic",
 }));
 const houseChanged = computed(() => !!home.value && JSON.stringify(addressSettings.value) !== JSON.stringify(home.value));
-const lineChanged = computed(() => !!port.value && role.value === "WAN" && lineEditable.value);
-const lineDraftId = ref("");
-const topologyChanged = computed(() => rolesChanged.value.length > 0 || lineChanged.value);
+const topologyChanged = computed(() => plan.value.changed);
 const dirty = computed(() => topologyChanged.value || houseChanged.value);
 const pending = computed(() => change.value?.change?.state === "stabilizing" || change.value?.change?.state === "reverting");
-const locked = computed(() => pending.value || busy.value || !props.writable);
+const probe = reactive(createProbeController(uplinkProbeGateway,
+  () => props.writable && props.visible !== false && !document.hidden));
+const probing = computed(() => probe.locked && (probe.operation === "start" || probe.task?.stableHardwareId === selected.value));
+const probeReason = computed(() => probeEligibility(uplinks.value, selected.value, dirty.value));
+const locked = computed(() => pending.value || busy.value || loading.value || reconnecting.value || probe.locked || !props.writable);
 const houseLocked = computed(() => locked.value || topologyChanged.value);
-const lineLocked = computed(() => locked.value || houseChanged.value);
+const lineLocked = computed(() => locked.value || houseChanged.value || topology.value !== "ready");
 const addressValid = computed(() => isAddress(address.value) && (dhcp.value === "manual" || (isAddress(rangeStart.value) && isAddress(rangeEnd.value))) && (dns.value !== "custom" || parseServers(dnsServers.value).length > 0));
-const lineValid = computed(() => !lineChanged.value || connection() !== undefined);
-const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (wanPorts.value.length > 0 && lineValid.value && (wanPorts.value.length === 1 || (!lineChanged.value && rolesChanged.value.length === 0)))));
+const valid = computed(() => (!houseChanged.value || addressValid.value) && (!topologyChanged.value || (topology.value === "ready" && !plan.value.issue)));
 const roleOptions = computed(() => Object.entries(roleLabel).map(([value,label]) => ({value,label})));
 const homeOptions = computed(() => ({
   dhcp: [{ value: "automatic", label: t("已开启", "On") }, { value: "manual", label: t("已关闭", "Off") }],
@@ -98,7 +105,6 @@ const activeLineStatus = computed(() => {
   return state === "online" ? t('已连接', 'Connected') : state === "connecting" ? t('正在连接', 'Connecting') : state === "degraded" ? t('连接受限', 'Limited') : state === "offline" ? t('未连接', 'Disconnected') : t('待检测', 'Unknown');
 });
 const connectionLabels = computed<Record<string,string>>(() => ({ dhcp:t('自动获取', 'Automatic (DHCP)'), pppoe:t('宽带拨号', 'PPPoE'), staticIpv4:t('固定地址', 'Static IP'), other:t('其他方式', 'Other'), unknown:t('待检测', 'Unknown') }));
-const reconnecting = ref(false);
 function durationLabel(seconds: number | null | undefined) {
   if (seconds == null) return "—";
   const total = Math.max(0, Math.floor(seconds));
@@ -130,15 +136,18 @@ const portDetails = computed<PortFact[]>(() => {
 });
 let timer: number | undefined;
 let closed = false;
+function observeLines(value: UplinkRuntimeSnapshot) {
+  if (topology.value !== "stale") topology.value = checkTopology(draft.value, ports.value, value);
+  uplinks.value = value;
+  runtimeError.value = "";
+}
 const runtimePoll = createVisiblePoller({
   intervalMs: 5000,
-  enabled: () => !closed && props.visible !== false && !document.hidden && !busy.value && !pending.value,
+  enabled: () => !closed && props.visible !== false && !document.hidden && !busy.value && !pending.value && !loading.value && !reconnecting.value,
   read: () => networkGateway.readUplinks(),
-  accept: value => { uplinks.value = value; runtimeError.value = ""; },
-  failed: () => { runtimeError.value = t('宽带状态暂时无法刷新，显示的是最近一次读取结果。', 'Could not refresh the connection. Showing the last reading.'); },
+  accept: observeLines,
+  failed: () => { if (topology.value !== "stale") topology.value = "unavailable"; },
 });
-function parseServers(value: string) { return value.split(/[,，\s]+/).map(text => text.trim()).filter(Boolean); }
-function isAddress(value: string) { return /^\d{1,3}(\.\d{1,3}){3}$/.test(value.trim()) && value.trim().split(".").every(part => Number(part) <= 255); }
 function initHome(settings: HomeNetworkSettings) {
   address.value = settings.routerAddress; prefix.value = String(settings.prefixLength);
   dhcp.value = settings.addressAssignment.mode;
@@ -150,33 +159,26 @@ function initHome(settings: HomeNetworkSettings) {
   // Compare saved and edited settings in the form's field order, independent of API JSON key order.
   home.value = addressSettings.value;
 }
-function choosePort(id: string) {
-  if (lineChanged.value && lineDraftId.value !== id) return;
-  selected.value = id;
-  if (lineDraftId.value === id && lineEditable.value) return;
-  const source = uplinks.value?.uplinks.find(item => item.stableHardwareId === id);
-  lineType.value = source?.connection ?? "unknown";
-  credentials.value = {username:"",password:""};
-  fixed.value = {address:"",netmask:"",gateway:"",dnsServers:""};
-  lineEditable.value = false;
+function discard() {
+  if (topologyChanged.value && topology.value === "ready") {
+    roles.value = Object.fromEntries(ports.value.map(item => [item.hardwareId, item.currentRole]));
+    draft.value = createUplinkDraft(ports.value, uplinks.value);
+  }
+  if (home.value) initHome(home.value);
+  error.value = "";
 }
 function setRole(value: string) {
   if (!selected.value || !(value === "WAN" || value === "LAN" || value === "UNASSIGNED")) return;
   roles.value = { ...roles.value, [selected.value]:value };
 }
-function editLine() { lineEditable.value = true; lineDraftId.value = selected.value; }
-function connection(): UplinkConnection | undefined {
-  if (lineType.value === "dhcp") return { type:"dhcp" };
-  if (lineType.value === "pppoe") return credentials.value.username.trim() && credentials.value.password ? {type:"pppoe",...credentials.value} : undefined;
-  if (lineType.value === "staticIpv4" && [fixed.value.address,fixed.value.netmask,fixed.value.gateway].every(isAddress) && parseServers(fixed.value.dnsServers).length) {
-    return { type:"staticIpv4", address:fixed.value.address.trim(), netmask:fixed.value.netmask.trim(), gateway:fixed.value.gateway.trim(), dnsServers:parseServers(fixed.value.dnsServers) };
-  }
+function setKind(value: string) {
+  if (value === "dhcp" || value === "pppoe" || value === "staticIpv4") editor.value.kind = value;
 }
 const portSummaries = computed(() => ports.value.map(item =>
   portOverview(item, props.snapshot?.ports, uplinks.value?.uplinks)));
 const settingsHeading = ref<HTMLElement>();
 async function openPort(id: string) {
-  choosePort(id);
+  selected.value = id;
   await nextTick();
   const heading = settingsHeading.value;
   if (!heading || selected.value !== id) return;
@@ -186,31 +188,61 @@ async function openPort(id: string) {
 }
 async function reconnect() {
   const id = activeLine.value?.stableHardwareId;
-  if (!id || reconnecting.value || !activeLine.value?.canReconnect) return;
+  if (!id || locked.value || topology.value !== "ready" || !activeLine.value?.canReconnect) return;
   reconnecting.value = true; runtimeError.value = "";
-  try { uplinks.value = await networkGateway.reconnectUplink(id); }
+  try { observeLines(await networkGateway.reconnectUplink(id)); }
   catch { runtimeError.value = t('当前线路暂时无法重新连接，请稍后再试。', 'Unable to reconnect. Try again later.'); }
   finally { reconnecting.value = false; }
 }
-const summary = computed(() => [
-  ...rolesChanged.value.map(item => portName(item.label) + t("：", ": ") + roleLabel[item.currentRole] + " → " + roleLabel[roles.value[item.hardwareId]!]),
-  ...(lineChanged.value ? [t('连接方式：', 'Connection type: ') + (lineOptions.value.find(item => item.value === lineType.value)?.label ?? t('已更新', 'Updated'))] : []),
-  ...(houseChanged.value ? (address.value === home.value?.routerAddress ? [t('家庭网络设置已修改', 'Home network settings changed')] : [t('路由器地址：', 'Router address: ') + home.value?.routerAddress + " → " + address.value]) : []),
-]);
-async function load() {
+function startProbe(speedTest: boolean) {
+  if (lineLocked.value || probeReason.value || plan.value.multi) return;
+  void probe.start(selected.value, speedTest);
+}
+const review = ref<HTMLElement>();
+const movesLan = computed(() => plan.value.rolesChanged.some(item => item.currentRole === "LAN"));
+const summary = computed(() => {
+  if (houseChanged.value) return [address.value === home.value?.routerAddress ? t('家庭网络设置已修改', 'Home network settings changed') : t('路由器地址 ', 'Router address ') + home.value?.routerAddress + " → " + address.value];
+  const { rolesChanged, rows, removed, policy } = plan.value;
+  const updates = rolesChanged.map(item => portName(item.label) + " · " + roleLabel[item.currentRole] + " → " + roleLabel[roles.value[item.hardwareId]!]);
+  for (const { changed, line, name, connection } of rows) {
+    if (changed) updates.push(name + " · " + (connection?.type === "reusePppoe" ? t("本次复制本线账号和密码", "Copy first account and password once") : connectionLabels.value[line.kind]));
+  }
+  for (const id of removed.filter(id => sessionNumber(id) > 1)) {
+    const source = ports.value.find(item => item.hardwareId === physicalPortId(id))!;
+    updates.push(portName(source.label) + t(" · 移除拨号 ", " · Remove session ") + sessionNumber(id));
+  }
+  const name = (id: string) => rows.find(row => row.id === id)!.name;
+  if (policy?.mode === "failover") updates.push(t("主备切换 · ", "Failover · ") + policy.orderedStableHardwareIds.map(name).join(" → "));
+  if (policy?.mode === "loadBalance") updates.push(t("负载均衡 · ", "Load balancing · ") + policy.uplinks.map(item => name(item.stableHardwareId) + " × " + item.weight).join(" / "));
+  if (!policy && draft.value.originalIds.length > 1) updates.push(t("恢复单线路", "Return to one connection"));
+  return updates;
+});
+async function load(linesOnly = false) {
+  if (loading.value) return;
+  loading.value = true;
   const [portsResult,homeResult,linksResult,accessResult] = await Promise.allSettled([
-    networkGateway.readInventory(), networkGateway.readHomeNetwork(), networkGateway.readUplinks(), networkGateway.readNetworkAccess(),
+    networkGateway.readInventory(), linesOnly ? null : networkGateway.readHomeNetwork(),
+    networkGateway.readUplinks(), linesOnly ? null : networkGateway.readNetworkAccess(),
   ]);
+  loading.value = false;
   if (closed) return;
-  if (homeResult.status === "fulfilled") initHome(homeResult.value.settings);
-  if (linksResult.status === "fulfilled") uplinks.value = linksResult.value;
-  if (accessResult.status === "fulfilled") access.value = accessResult.value;
-  if (portsResult.status === "fulfilled") {
-    inventory.value = portsResult.value;
-    roles.value = Object.fromEntries(portsResult.value.ports.map(item => [item.hardwareId,item.currentRole]));
-    lineEditable.value = false;
-    choosePort((portsResult.value.ports.find(item => item.hardwareId === selected.value) ?? portsResult.value.ports.find(item => item.currentRole === "WAN") ?? portsResult.value.ports[0])?.hardwareId ?? "");
-  } else error.value = t('暂时无法读取物理端口。', 'Could not read the physical ports.');
+  if (homeResult.status === "fulfilled" && homeResult.value) initHome(homeResult.value.settings);
+  if (accessResult.status === "fulfilled" && accessResult.value) access.value = accessResult.value;
+  const devices = portsResult.status === "fulfilled" ? portsResult.value : undefined;
+  const reading = linksResult.status === "fulfilled" ? linksResult.value : undefined;
+  const next = createUplinkDraft(devices?.ports ?? [], reading);
+  if (linesOnly && !next.originalTopology) {
+    if (topology.value !== "stale") topology.value = "unavailable";
+    error.value = t("重新读取失败，已保留原来的设置草稿。", "Refresh failed. Your edits have been kept.");
+    return;
+  }
+  if (linesOnly) error.value = "";
+  inventory.value = devices;
+  uplinks.value = reading;
+  roles.value = Object.fromEntries(ports.value.map(item => [item.hardwareId,item.currentRole]));
+  draft.value = next;
+  topology.value = next.originalTopology ? "ready" : "unavailable";
+  selected.value = (ports.value.find(item => item.hardwareId === selected.value) ?? ports.value.find(item => item.currentRole === "WAN") ?? ports.value[0])?.hardwareId ?? "";
 }
 function followChange() {
   if (!closed && pending.value) timer = window.setTimeout(() => void readChange(), 1000);
@@ -232,27 +264,49 @@ async function readChange() {
 }
 async function apply() {
   if (!dirty.value || !valid.value || locked.value) return;
-  if (!reviewed.value) { reviewed.value = true; return; }
+  if (!reviewed.value) {
+    reviewed.value = true;
+    await nextTick();
+    review.value?.focus({ preventScroll: true });
+    review.value?.scrollIntoView({ block: "nearest" });
+    return;
+  }
   reviewed.value = false; busy.value = true; error.value = ""; message.value = "";
   try {
     if (houseChanged.value) change.value = await networkGateway.applyHomeNetwork(addressSettings.value);
     else {
-      const assignments = ports.value.map(item => ({ stableHardwareId:item.hardwareId, role:roles.value[item.hardwareId]! }));
-      const settings = lineChanged.value ? connection() : undefined;
-      const profile = settings && port.value ? { stableHardwareId:port.value.hardwareId, connection:settings } : undefined;
-      change.value = profile && !rolesChanged.value.length ? await networkGateway.applyConnection(profile) : await networkGateway.applyRoles(assignments,profile);
-      credentials.value.password = "";
+      const submitted = plan.value;
+      topology.value = await recheckTopology(networkGateway, draft.value);
+      if (closed || !props.writable || submitted !== plan.value || loading.value || pending.value || probe.locked) return;
+      if (topology.value !== "ready") {
+        busy.value = false;
+        await nextTick();
+        reloadButton.value?.focus();
+        return;
+      }
+      change.value = await applyUplinkPlan(networkGateway, submitted);
+      clearCredentials(draft.value);
     }
     if (change.value.change?.state === "saved") { await load(); message.value = t('更改已应用并保存', 'Changes applied and saved'); }
     followChange();
   } catch { error.value = t('网络设置未能应用，请核对参数和连接后重试。', 'Could not apply network settings. Check the values and connection, then retry.'); }
   finally { busy.value = false; }
 }
-watch([roles,address,dhcp,prefix,rangeStart,rangeEnd,lease,dns,dnsServers,ipv6,lineType,credentials,fixed], () => { reviewed.value = false; if (!pending.value) message.value = ""; }, {deep:true,flush:"sync"});
-watch([busy, pending, () => props.visible], () => runtimePoll.invalidate(), { flush: "sync" });
-watch(() => props.visible, visible => { if (visible) void runtimePoll.refresh(); });
-onMounted(async () => { await load(); if (!closed) await readChange(); if (!closed) runtimePoll.start(); });
-onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefined) window.clearTimeout(timer); });
+watch([roles,address,dhcp,prefix,rangeStart,rangeEnd,lease,dns,dnsServers,ipv6,draft], () => { reviewed.value = false; if (!pending.value) message.value = ""; }, {deep:true,flush:"sync"});
+watch(topology, state => { if (state !== "ready" && topologyChanged.value) reviewed.value = false; });
+watch([busy, pending, loading, reconnecting, () => props.visible], () => runtimePoll.invalidate(), { flush: "sync" });
+watch(() => props.visible, visible => {
+  probe.invalidate();
+  if (visible) { void runtimePoll.refresh(); void probe.refresh(); }
+});
+watch(() => probe.active, active => { if (!active) void runtimePoll.refresh(); });
+onMounted(async () => {
+  await load();
+  if (!closed) await readChange();
+  busy.value = false;
+  if (!closed) { runtimePoll.start(); probe.mount(); }
+});
+onBeforeUnmount(() => { closed = true; probe.dispose(); runtimePoll.stop(); clearCredentials(draft.value); if (timer !== undefined) window.clearTimeout(timer); });
 </script>
 
 <template>
@@ -276,7 +330,7 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
               </div>
               <button class="text-action" type="button" :aria-label="t('查看和设置 ', 'Configure ') + portName(item.label)"
                 :aria-pressed="selected === item.hardwareId" aria-controls="port-settings"
-                :disabled="lineChanged && lineDraftId !== item.hardwareId" @click="openPort(item.hardwareId)">
+                @click="openPort(item.hardwareId)">
                 {{ t('查看和设置 ›', 'Configure ›') }}
               </button>
             </div>
@@ -296,27 +350,34 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
           </article>
         </div>
       </OsGlass>
+      <div v-if="topology !== 'ready' && !busy" class="wide topology-warning" role="alert">
+        <p>{{ topology === 'stale'
+          ? t("线路设置已在别处更改。请重新读取后再编辑，避免覆盖已保存的线路。", "The saved connections changed. Refresh before editing to avoid overwriting them.")
+          : t("未能完整读取端口和线路设置，已暂停外网编辑。", "Could not read all ports and connections. WAN editing is paused.") }}</p>
+        <button ref="reloadButton" class="pill" type="button" :disabled="loading || pending || reconnecting" @click="load(true)">
+          {{ loading ? t("读取中…", "Refreshing…") : topologyChanged ? t("放弃线路更改并重新读取", "Discard WAN edits and refresh") : t("重新读取", "Refresh") }}
+        </button>
+      </div>
       <OsGlass id="port-settings" class="card network-detail">
         <div class="card-head"><div><h2 ref="settingsHeading" tabindex="-1">{{ role === 'WAN' ? lineName : (port ? portName(port.label) : undefined) ?? t('宽带', 'Internet') }}</h2><p>{{ port ? portName(port.label) + (role === 'WAN' ? t(' · 用于访问互联网', ' · Internet access') : t(' · 端口用途', ' · Port assignment')) : t('等待读取端口', 'Loading ports') }}</p></div><span v-if="role === 'WAN'" :class="['badge', line?.state === 'online' ? 'good' : '']">{{ lineStatus }}</span></div>
-        <div v-if="port" class="network-detail__form">
-          <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="lineType" :options="lineOptions" :disabled="lineLocked" @update:model-value="lineType = $event; editLine()" />
+        <div v-if="port && editor" class="network-detail__form">
+          <OsSelect v-if="role === 'WAN'" class="network-connection-field" :label="t('连接方式', 'Connection type')" :model-value="editor.kind" :options="lineOptions" :disabled="lineLocked" @update:model-value="setKind" />
           <OsSelect class="network-advanced" :label="t('端口用途', 'Port assignment')" :model-value="role ?? 'UNASSIGNED'" :options="roleOptions" :disabled="lineLocked" @update:model-value="setRole" />
-          <template v-if="role === 'WAN' && lineType === 'pppoe'">
-            <div class="network-credentials-stack">
-              <label class="field">{{ t('拨号账号', 'PPPoE account') }}<input v-model="credentials.username" autocomplete="off" :disabled="lineLocked" @input="editLine"></label>
-              <div class="field"><label for="pppoe-password">{{ t('密码', 'Password') }}</label><div class="password-field"><input id="pppoe-password" v-model="credentials.password" :type="passwordShown ? 'text' : 'password'" autocomplete="new-password" :disabled="lineLocked" @input="editLine"><button class="text-action" type="button" @click="passwordShown = !passwordShown">{{ passwordShown ? t('隐藏', 'Hide') : t('显示', 'Show') }}</button></div></div>
-            </div>
-          </template>
-          <template v-if="role === 'WAN' && lineType === 'staticIpv4'">
+          <NetworkDialSessions v-if="role === 'WAN' && editor.kind === 'pppoe'" :key="selected" :port="editor" :disabled="lineLocked" :probing="probing">
+            <NetworkDialProbe v-if="writable && (!plan.multi || probing)" :probe="probe" :port-id="selected"
+              :writable="writable" :disabled="lineLocked" :reason="probeReason" @start="startProbe" />
+          </NetworkDialSessions>
+          <template v-if="role === 'WAN' && editor.kind === 'staticIpv4'">
             <div class="network-static-fields">
-              <label class="field">{{ t('地址', 'Address') }}<input v-model="fixed.address" :disabled="lineLocked" @input="editLine"></label>
-              <label class="field">{{ t('子网掩码', 'Subnet mask') }}<input v-model="fixed.netmask" :disabled="lineLocked" @input="editLine"></label>
-              <label class="field">{{ t('网关', 'Gateway') }}<input v-model="fixed.gateway" :disabled="lineLocked" @input="editLine"></label>
-              <label class="field">DNS<input v-model="fixed.dnsServers" :disabled="lineLocked" @input="editLine"></label>
+              <label class="field">{{ t('地址', 'Address') }}<input v-model="editor.fixed.address" :disabled="lineLocked"></label>
+              <label class="field">{{ t('子网掩码', 'Subnet mask') }}<input v-model="editor.fixed.netmask" :disabled="lineLocked"></label>
+              <label class="field">{{ t('网关', 'Gateway') }}<input v-model="editor.fixed.gateway" :disabled="lineLocked"></label>
+              <label class="field">DNS<input v-model="editor.fixed.dnsServers" :disabled="lineLocked"></label>
             </div>
           </template>
         </div>
-        <p v-if="role === 'WAN'" class="field-note">{{ t('线路中断时自动尝试恢复连接。', 'Automatically reconnect if the link drops.') }}</p>
+        <p v-if="role === 'WAN' && editor.kind === 'staticIpv4' && editor.saved?.connection === 'staticIpv4'" class="field-note">{{ t('全部留空保留原设置。修改地址时请填写所有字段。', 'Leave all fields blank to keep the saved settings. Fill in every field to change them.') }}</p>
+        <p v-else-if="role === 'WAN' && editor.kind !== 'pppoe'" class="field-note">{{ t('线路中断时自动尝试恢复连接。', 'Automatically reconnect if the link drops.') }}</p>
       </OsGlass>
       <OsGlass class="card network-detail">
         <h2>{{ t('家庭网络', 'Home network') }}</h2>
@@ -344,14 +405,14 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
           <OsSelect label="IPv6" :model-value="ipv6" :options="homeOptions.ipv6" :disabled="houseLocked" @update:model-value="ipv6 = $event" />
         </div>
       </OsGlass>
+      <NetworkUplinkPolicy v-if="plan.multi && draft.originalTopology" :draft="draft" :plan="plan" :runtime="uplinks" :disabled="lineLocked" />
       <OsGlass class="card wide network-feedback" aria-live="polite">
         <template v-if="pending"><strong>{{ t('正在保存网络设置', 'Saving network settings') }}</strong><span>{{ t('保存后立即生效。设置有误时，请重新连接并手动修改。', 'Changes take effect immediately. Reconnect to correct any errors.') }}</span></template>
-        <template v-else-if="reviewed"><strong>{{ t('确认这', 'Review') }} {{ summary.length }} {{ t('项更改', 'changes') }}</strong><span v-for="text in summary" :key="text">{{ text }}</span></template>
         <template v-else-if="message"><strong>{{ message }}</strong></template>
         <template v-else><strong>{{ t('当前连接状态', 'Current connection') }}</strong><span>{{ statusPort ? portName(statusPort.label) + ' · ' + activeLineStatus : t('等待读取端口信息', 'Loading port details') }}</span></template>
       </OsGlass>
       <OsGlass class="card wide network-port-status">
-        <div class="card-head"><div><h2>{{ t('连接详情', 'Connection details') }}</h2><p>{{ statusPort ? portName(statusPort.label) + ' · ' + roleLabel[statusPort.currentRole] : t('等待读取端口信息', 'Loading port details') }}</p></div><div class="network-port-status__actions"><span :class="['badge', activeLineStatus === linkLabel.up ? 'good' : '']">{{ activeLineStatus }}</span><button v-if="activeLine?.canReconnect" class="pill" type="button" :disabled="reconnecting" @click="reconnect">{{ reconnecting ? t('连接中…', 'Connecting…') : t('重新连接', 'Reconnect') }}</button></div></div>
+        <div class="card-head"><div><h2>{{ t('连接详情', 'Connection details') }}</h2><p>{{ statusPort ? portName(statusPort.label) + ' · ' + roleLabel[statusPort.currentRole] : t('等待读取端口信息', 'Loading port details') }}</p></div><div class="network-port-status__actions"><span :class="['badge', activeLineStatus === linkLabel.up ? 'good' : '']">{{ activeLineStatus }}</span><button v-if="activeLine?.canReconnect" class="pill" type="button" :disabled="locked || topology !== 'ready'" @click="reconnect">{{ reconnecting ? t('连接中…', 'Connecting…') : t('重新连接', 'Reconnect') }}</button></div></div>
         <dl v-if="statusPort" class="network-port-details"><div v-for="detail in portDetails" :key="detail.label"><dt>{{ detail.label }}</dt><dd v-for="value in detail.values" :key="value">{{ value }}</dd></div></dl>
         <p v-else class="network-port-status__empty">{{ t('物理端口信息暂不可用。', 'Port information is unavailable.') }}</p>
       </OsGlass>
@@ -362,23 +423,41 @@ onBeforeUnmount(() => { closed = true; runtimePoll.stop(); if (timer !== undefin
         </div>
       </OsGlass>
     </div>
+    <div v-if="reviewed" ref="review" class="network-review" tabindex="-1">
+      <strong>{{ t('确认以下更改', 'Review changes') }}</strong>
+      <p v-for="text in summary" :key="text">{{ text }}</p>
+      <p v-if="plan.retainedAccounts.length" class="port-pending">
+        {{ plan.retainedAccounts.join(t("、", ", ")) }}{{ t(" 将保留原账号和密码，不会跟随拨号 1 更新。需要同步时，请返回选择“复制本线账号和密码”。", " will keep the saved login. To update it with the first session, go back and select “Copy first account and password”.") }}
+      </p>
+      <p v-if="movesLan" class="port-pending">{{ t('改动的内网端口将立即断开，设置不会自动撤销。请先改用保留的内网端口管理路由器。', 'Reassigned LAN ports disconnect immediately. Changes do not revert automatically. Connect to a remaining LAN port first.') }}</p>
+      <p v-else-if="topologyChanged">{{ t('设置立即生效，网络可能短暂中断。', 'Settings take effect immediately. Connections may briefly drop.') }}</p>
+      <p v-if="houseChanged && address !== home?.routerAddress">{{ t('应用后请使用', 'After applying, reconnect at') }} {{ address }} {{ t('重新连接。', '.') }}</p>
+    </div>
     <div class="network-action">
-      <span v-if="reviewed && houseChanged && address !== home?.routerAddress">{{ t('应用后请使用', 'After applying, reconnect at') }} {{ address }} {{ t('重新连接。', '.') }}</span>
-      <span v-else-if="dirty">{{ valid ? t('有 ', 'You have ') + summary.length + t(' 项待应用的更改', ' pending changes') : wanPorts.length > 1 ? t('当前设备暂不能通过此页修改多条外网线路。', 'Multiple WAN connections cannot be edited here.') : t('请检查设置中的必填项。', 'Check the required fields.') }}</span>
-      <span v-else-if="change?.change?.state === 'saved'">{{ t('所有更改已保存', 'All changes saved') }}</span>
-      <ActionButton class="primary" :action="apply" :disabled="locked || !dirty || !valid">{{ pending ? t('验证连接中', 'Checking connection') : reviewed ? t('应用更改', 'Apply changes') : change?.change?.state === 'saved' && !dirty ? t('已应用', 'Applied') : t('检查并应用', 'Review changes') }}</ActionButton>
+      <span v-if="topologyChanged && topology !== 'ready'">{{ t("请重新读取线路设置后再应用。", "Refresh the WAN settings before applying.") }}</span>
+      <span v-else-if="dirty && !reviewed" role="status">{{ valid ? t('有 ', 'You have ') + summary.length + t(' 项待应用的更改', ' pending changes') : plan.issue || t('请检查设置中的必填项。', 'Check the required fields.') }}</span>
+      <span v-else-if="!dirty && change?.change?.state === 'saved'">{{ t('所有更改已保存', 'All changes saved') }}</span>
+      <div class="network-buttons">
+        <button v-if="dirty && !pending && (houseChanged || topology === 'ready')" class="text-action" type="button" :disabled="locked" @click="reviewed ? reviewed = false : discard()">
+          {{ reviewed ? t('返回修改', 'Back to editing') : t('放弃更改', 'Discard changes') }}
+        </button>
+        <ActionButton class="primary" :action="apply" :disabled="locked || !dirty || !valid">{{ pending ? t('验证连接中', 'Checking connection') : reviewed ? t('应用更改', 'Apply changes') : change?.change?.state === 'saved' && !dirty ? t('已应用', 'Applied') : t('检查并应用', 'Review changes') }}</ActionButton>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.topology-warning { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .network-more { justify-self: start; text-align: start; min-height: 32px; }
+.network-review { display: grid; gap: 8px; margin-top: 24px; overflow-wrap: anywhere; }
+.network-action, .network-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.network-action { padding-block: 12px; }
+.network-buttons { margin-inline-start: auto; }
 .network-options-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; margin-top: 20px; }
 @media (width > 720px) {
   .network-advanced { grid-row: 1; }
   .network-advanced:only-child { grid-column: 1 / -1; }
-  .network-credentials-stack { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-  .network-credentials-stack .field + .field { margin-top: 0; }
 }
 @media (max-width: 950px) {
   .network-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

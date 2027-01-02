@@ -1,4 +1,5 @@
 use crate::contract::PortRole;
+use crate::dial_probe::{Probe, ProbeStatus};
 use crate::home_network::{HomeNetworkSettings, HomeNetworkSnapshot, HomeNetworkSource};
 use crate::network_access::{NetworkAccessSettings, NetworkAccessSnapshot};
 use crate::network_ports::{
@@ -21,9 +22,7 @@ use crate::network_role_supervisor::{
 use crate::network_role_transaction::{NetworkRoleTransaction, NetworkRoleTransactionState};
 use crate::network_role_transaction_store::NetworkRoleTransactionStoreError;
 use crate::openwrt_home_network_candidate::OpenWrtHomeNetworkCandidateRenderer;
-use crate::openwrt_multi_uplink_candidate::{
-    OpenWrtMultiUplinkCandidateRenderer, UplinkConnection, UplinkConnectionProfile,
-};
+use crate::openwrt_multi_uplink_candidate::OpenWrtMultiUplinkCandidateRenderer;
 use crate::openwrt_multi_uplink_plan::{
     HealthCheckProfile, MultiUplinkPolicy, OpenWrtMultiUplinkPlan, WeightedUplink,
 };
@@ -36,6 +35,7 @@ use crate::provider::RuntimeSource;
 use crate::uplink_runtime::{
     OpenWrtUplinkRuntime, UplinkConnectionKind, UplinkReconnectTracker, UplinkRuntimeSnapshot,
 };
+use crate::uplink_settings::SavedNetwork;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 #[cfg(unix)]
@@ -60,6 +60,16 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub enum NetworkControlRequest {
     Status,
     UplinkStatus,
+    ProbeStatus,
+    StartProbe {
+        #[serde(rename = "stableHardwareId")]
+        stable_hardware_id: String,
+        #[serde(rename = "speedTest")]
+        speed_test: bool,
+    },
+    CancelProbe {
+        id: u64,
+    },
     HomeNetworkStatus,
     NetworkAccessStatus,
     ReconnectUplink {
@@ -132,7 +142,7 @@ pub struct RequestedRole {
     pub role: PortRole,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
 pub enum RequestedMultiUplinkPolicy {
     Failover {
@@ -144,7 +154,7 @@ pub enum RequestedMultiUplinkPolicy {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RequestedWeightedUplink {
     pub stable_hardware_id: String,
@@ -171,6 +181,7 @@ impl fmt::Debug for RequestedUplinkConnectionProfile {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum RequestedUplinkConnection {
+    ReusePppoe,
     ExistingInterface {
         #[serde(rename = "interfaceName")]
         interface_name: String,
@@ -192,6 +203,7 @@ pub enum RequestedUplinkConnection {
 impl fmt::Debug for RequestedUplinkConnection {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ReusePppoe => formatter.write_str("ReusePppoe"),
             Self::ExistingInterface { interface_name } => formatter
                 .debug_struct("ExistingInterface")
                 .field("interface_name", interface_name)
@@ -227,6 +239,8 @@ pub struct NetworkControlResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uplinks: Option<UplinkRuntimeSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub home_network: Option<HomeNetworkSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_access: Option<NetworkAccessSnapshot>,
@@ -242,6 +256,12 @@ pub struct NetworkControlErrorBody {
 }
 
 pub trait NetworkControlBackend {
+    fn probe_status(&self, _cancel: Option<u64>) -> Result<ProbeStatus, String> {
+        Err("dial test is unavailable".into())
+    }
+    fn start_probe(&mut self, _hardware: &str, _speed: bool) -> Result<ProbeStatus, String> {
+        Err("dial test is unavailable".into())
+    }
     fn status(&mut self) -> Result<Option<NetworkRoleTransaction>, String>;
     fn uplink_status(&mut self) -> Result<UplinkRuntimeSnapshot, String>;
     fn home_network_status(&mut self) -> Result<HomeNetworkSnapshot, String> {
@@ -304,6 +324,7 @@ pub fn handle_request<B: NetworkControlBackend>(
     enum Outcome {
         Transaction(Option<NetworkRoleTransaction>),
         Uplinks(UplinkRuntimeSnapshot),
+        Probe(ProbeStatus),
         HomeNetwork(HomeNetworkSnapshot),
         NetworkAccess(NetworkAccessSnapshot),
     }
@@ -318,6 +339,18 @@ pub fn handle_request<B: NetworkControlBackend>(
             .and_then(|request| {
                 match request {
                     NetworkControlRequest::Status => backend.status().map(Outcome::Transaction),
+                    NetworkControlRequest::ProbeStatus => {
+                        backend.probe_status(None).map(Outcome::Probe)
+                    }
+                    NetworkControlRequest::CancelProbe { id } => {
+                        backend.probe_status(Some(id)).map(Outcome::Probe)
+                    }
+                    NetworkControlRequest::StartProbe {
+                        stable_hardware_id,
+                        speed_test,
+                    } => backend
+                        .start_probe(&stable_hardware_id, speed_test)
+                        .map(Outcome::Probe),
                     NetworkControlRequest::UplinkStatus => {
                         backend.uplink_status().map(Outcome::Uplinks)
                     }
@@ -405,7 +438,12 @@ pub fn handle_request<B: NetworkControlBackend>(
     };
     match result {
         Ok(outcome) => {
+            let mut probe = None;
             let (transaction, uplinks, home_network, network_access) = match outcome {
+                Outcome::Probe(status) => {
+                    probe = Some(status);
+                    (None, None, None, None)
+                }
                 Outcome::Transaction(transaction) => (transaction, None, None, None),
                 Outcome::Uplinks(uplinks) => (None, Some(uplinks), None, None),
                 Outcome::HomeNetwork(home_network) => (None, None, Some(home_network), None),
@@ -416,6 +454,7 @@ pub fn handle_request<B: NetworkControlBackend>(
                 ok: true,
                 transaction,
                 uplinks,
+                probe,
                 home_network,
                 network_access,
                 error: None,
@@ -426,6 +465,7 @@ pub fn handle_request<B: NetworkControlBackend>(
             ok: false,
             transaction: None,
             uplinks: None,
+            probe: None,
             home_network: None,
             network_access: None,
             error: Some(NetworkControlErrorBody {
@@ -457,6 +497,7 @@ pub struct ProductionNetworkControlBackend {
     role_directory: PathBuf,
     pending_path: PathBuf,
     operation_lock: Arc<Mutex<()>>,
+    probe: Probe,
     uplink_runtime: OpenWrtUplinkRuntime,
     reconnect_tracker: Arc<Mutex<UplinkReconnectTracker>>,
     automatic_reconnect_enabled: bool,
@@ -492,6 +533,7 @@ impl ProductionNetworkControlBackend {
             role_directory: roles.into(),
             pending_path: pending.into(),
             operation_lock: Arc::new(Mutex::new(())),
+            probe: Probe::default(),
             uplink_runtime: OpenWrtUplinkRuntime::default(),
             reconnect_tracker: Arc::new(Mutex::new(UplinkReconnectTracker::default())),
             automatic_reconnect_enabled: std::env::var("ELYSIUM_NETWORK_AUTO_RECONNECT")
@@ -551,6 +593,9 @@ impl ProductionNetworkControlBackend {
     }
 
     fn network_change_is_active(&self) -> Result<bool, String> {
+        if self.probe.active() {
+            return Ok(true);
+        }
         match self.network_executor().load_current() {
             Ok(transaction) => Ok(matches!(
                 transaction.state,
@@ -891,6 +936,36 @@ impl ProductionNetworkControlBackend {
 }
 
 impl NetworkControlBackend for ProductionNetworkControlBackend {
+    fn probe_status(&self, cancel: Option<u64>) -> Result<ProbeStatus, String> {
+        self.probe.status(cancel)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_probe(&mut self, hardware: &str, speed: bool) -> Result<ProbeStatus, String> {
+        if self.pending_path != Path::new(DEFAULT_PENDING_PATH) {
+            return Err("dial test requires native network control".into());
+        }
+        let mutation = crate::system_mutation::Shared::acquire().map_err(|e| e.to_string())?;
+        let _guard = self
+            .operation_lock
+            .lock()
+            .map_err(|_| "network operation unavailable")?;
+        if self.network_change_is_active()? || self.pending()?.is_some() {
+            return Err("another network operation is active".into());
+        }
+        require_private_network_file()?;
+        let mut tracker = self
+            .reconnect_tracker
+            .lock()
+            .map_err(|_| "uplink status unavailable")?;
+        let snapshot = self.uplink_runtime.snapshot(
+            &mut tracker,
+            now_epoch_seconds()?,
+            self.automatic_reconnect_enabled,
+        )?;
+        self.probe.start(hardware, speed, &snapshot, mutation)
+    }
+
     fn status(&mut self) -> Result<Option<NetworkRoleTransaction>, String> {
         let _guard = self
             .operation_lock
@@ -987,6 +1062,9 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                 .operation_lock
                 .lock()
                 .map_err(|_| "network operation lock is poisoned".to_owned())?;
+            if self.probe.active() {
+                return Err("dial test is still active".into());
+            }
             let detected = self.detected_ports()?;
             let selections = roles
                 .iter()
@@ -1000,7 +1078,24 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
             let plan =
                 OpenWrtNetworkRolePlan::from_roles(&planned).map_err(|error| error.to_string())?;
             let renderer = OpenWrtNetworkCandidateRenderer::production();
-            let (candidate, configuration_kind) = if let Some(profile) = profile {
+            let saved = SavedNetwork::read()?;
+            let (candidate, configuration_kind) = if saved.has_multi() {
+                require_management_lan(&planned)?;
+                require_private_network_file()?;
+                let profile =
+                    profile.ok_or("select the connection to keep when returning to one WAN")?;
+                let (profiles, _) = saved.resolve(&planned, std::slice::from_ref(profile))?;
+                let candidate = OpenWrtMultiUplinkCandidateRenderer::production()
+                    .render_single(&planned, &profiles[0])
+                    .map_err(|error| error.to_string())?;
+                let bundle = OpenWrtMultiUplinkConfigBundle::new(
+                    candidate.network,
+                    candidate.firewall,
+                    candidate.mwan3,
+                )
+                .map_err(|error| error.to_string())?;
+                (bundle.encode(), NetworkConfigurationKind::MultiUplinkBundle)
+            } else if let Some(profile) = profile {
                 let selected = planned.iter().find(|entry| entry.role == PortRole::Wan);
                 if selected
                     .is_none_or(|entry| entry.stable_hardware_id != profile.stable_hardware_id)
@@ -1010,7 +1105,7 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                     );
                 }
                 require_private_network_file()?;
-                let profiles = requested_uplink_profiles(std::slice::from_ref(profile));
+                let (profiles, _) = saved.resolve(&planned, std::slice::from_ref(profile))?;
                 let network = renderer
                     .render_roles_and_connection(&plan, &profiles[0].connection)
                     .map_err(|error| error.to_string())?;
@@ -1036,6 +1131,9 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                     now_epoch_seconds: now,
                 };
                 match configuration_kind {
+                    NetworkConfigurationKind::MultiUplinkBundle => {
+                        self.multi_uplink_executor().apply_candidate(request)
+                    }
                     NetworkConfigurationKind::SingleWanBundle => {
                         self.single_wan_executor().apply_candidate(request)
                     }
@@ -1068,18 +1166,24 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                 .operation_lock
                 .lock()
                 .map_err(|_| "network operation lock is poisoned".to_owned())?;
+            if self.probe.active() {
+                return Err("dial test is still active".into());
+            }
             let detected = self.detected_ports()?;
             let selections = requested_role_selections(roles);
             let planned = validate_user_role_plan(&detected, &selections)
                 .map_err(|error| error.to_string())?;
+            require_management_lan(&planned)?;
+            require_private_network_file()?;
+            let (profiles, sessions) = SavedNetwork::read()?.resolve(&planned, connections)?;
             let policy = requested_multi_uplink_policy(policy);
-            let plan = OpenWrtMultiUplinkPlan::from_roles(
+            let plan = OpenWrtMultiUplinkPlan::for_sessions(
                 &planned,
+                &sessions,
                 &policy,
                 default_multi_uplink_health(),
             )
             .map_err(|error| error.to_string())?;
-            let profiles = requested_uplink_profiles(connections);
             let candidate = OpenWrtMultiUplinkCandidateRenderer::production()
                 .render(&plan, &profiles)
                 .map_err(|error| error.to_string())?;
@@ -1158,7 +1262,11 @@ impl NetworkControlBackend for ProductionNetworkControlBackend {
                 );
             }
             require_private_network_file()?;
-            let profiles = requested_uplink_profiles(std::slice::from_ref(profile));
+            let saved = SavedNetwork::read()?;
+            if saved.has_multi() {
+                return Err("edit all active WAN sessions together".into());
+            }
+            let (profiles, _) = saved.resolve(&planned, std::slice::from_ref(profile))?;
             let renderer = OpenWrtNetworkCandidateRenderer::production();
             let network = renderer
                 .render_connection(&wan.kernel_name, &profiles[0].connection)
@@ -1424,14 +1532,9 @@ fn validate_pending_role_plan(
         NetworkConfigurationKind::MultiUplinkBundle => {
             let planned = validate_user_role_plan(detected, &pending.roles)
                 .map_err(|error| error.to_string())?;
-            if planned
-                .iter()
-                .filter(|role| role.role == PortRole::Wan)
-                .count()
-                < 2
-            {
-                return Err("a multi-uplink transaction requires at least two WAN ports".to_owned());
-            }
+            // Both multiple sessions on a port and leaving multi-WAN use
+            // the three-file transaction. Only physical roles are journaled.
+            require_management_lan(&planned)?;
             Ok(planned)
         }
         NetworkConfigurationKind::HomeNetworkBundle => {
@@ -1474,40 +1577,12 @@ fn require_private_network_file() -> Result<(), String> {
     Ok(())
 }
 
-fn requested_uplink_profiles(
-    profiles: &[RequestedUplinkConnectionProfile],
-) -> Vec<UplinkConnectionProfile> {
-    profiles
-        .iter()
-        .map(|profile| UplinkConnectionProfile {
-            stable_hardware_id: profile.stable_hardware_id.clone(),
-            connection: match &profile.connection {
-                RequestedUplinkConnection::ExistingInterface { interface_name } => {
-                    UplinkConnection::ExistingInterface {
-                        interface_name: interface_name.clone(),
-                    }
-                }
-                RequestedUplinkConnection::Dhcp => UplinkConnection::Dhcp,
-                RequestedUplinkConnection::Pppoe { username, password } => {
-                    UplinkConnection::Pppoe {
-                        username: username.clone(),
-                        password: password.clone(),
-                    }
-                }
-                RequestedUplinkConnection::StaticIpv4 {
-                    address,
-                    netmask,
-                    gateway,
-                    dns_servers,
-                } => UplinkConnection::StaticIpv4 {
-                    address: *address,
-                    netmask: *netmask,
-                    gateway: *gateway,
-                    dns_servers: dns_servers.clone(),
-                },
-            },
-        })
-        .collect()
+fn require_management_lan(planned: &[crate::network_ports::PlannedPortRole]) -> Result<(), String> {
+    if planned.iter().any(|p| p.role == PortRole::Lan) {
+        Ok(())
+    } else {
+        Err("keep at least one LAN port for management".into())
+    }
 }
 
 fn default_multi_uplink_health() -> HealthCheckProfile {
@@ -1559,6 +1634,10 @@ pub fn serve_unix_socket(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket path has no parent"))?;
     fs::create_dir_all(parent)?;
     fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+    #[cfg(target_os = "linux")]
+    if socket_path == Path::new(DEFAULT_SOCKET_PATH) {
+        crate::dial_probe::recover_rule();
+    }
     match fs::symlink_metadata(socket_path) {
         Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(socket_path)?,
         Ok(_) => {

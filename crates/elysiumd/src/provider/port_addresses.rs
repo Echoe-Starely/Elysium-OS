@@ -37,9 +37,7 @@ fn wan_interface(status: &Value) -> bool {
     let name = status["interface"].as_str().unwrap_or_default();
     name == "wan"
         || name == "wan6"
-        || name
-            .strip_prefix("ely_wan_")
-            .is_some_and(|n| n.len() == 3 && n.bytes().all(|c| c.is_ascii_digit()))
+        || crate::openwrt_multi_uplink_candidate::is_managed_line_name(name)
         || rows(status, "route").any(|r| {
             r["mask"].as_u64() == Some(0) && matches!(r["target"].as_str(), Some("0.0.0.0" | "::"))
         })
@@ -125,6 +123,20 @@ pub(super) fn observe(
     } else if configured_role == PortRole::Wan || !candidates.is_empty() {
         let primary = match candidates.as_slice() {
             [one] => Some(*one),
+            many if !many.is_empty()
+                && many.iter().all(|s| {
+                    s["proto"] == "pppoe"
+                        && (s["interface"] == "wan"
+                            || crate::openwrt_multi_uplink_candidate::is_managed_line_name(
+                                s["interface"].as_str().unwrap_or_default(),
+                            ))
+                }) =>
+            {
+                many.iter().copied().min_by_key(|s| {
+                    let name = s["interface"].as_str().unwrap_or_default();
+                    (name != "wan", name)
+                })
+            }
             _ => None,
         };
         (PortRole::Wan, PortAddressScope::Wan, primary)

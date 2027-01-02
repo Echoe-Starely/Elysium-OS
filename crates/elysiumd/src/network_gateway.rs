@@ -160,6 +160,19 @@ struct ReconnectUplinkBody {
     stable_hardware_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartProbeBody {
+    stable_hardware_id: String,
+    speed_test: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopProbeBody {
+    id: u64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ApplyHomeNetworkBody {
@@ -182,6 +195,23 @@ where
     }
 
     fn handle(&self, method: &str, path: &str, body: &[u8]) -> GatewayHttpResponse {
+        if path == "/api/v1/network/uplinks/probe" {
+            match method {
+                "GET" => return self.probe(json!({"operation": "probeStatus"})),
+                "POST" => return match serde_json::from_slice::<StartProbeBody>(body) {
+                    Ok(req) if (1..=256).contains(&req.stable_hardware_id.len()) =>
+                        self.probe(json!({"operation":"startProbe","stableHardwareId":req.stable_hardware_id,"speedTest":req.speed_test})),
+                    _ => response(400, json!({"error":"invalid_request"})),
+                },
+                _ => return not_found()
+            }
+        }
+        if method == "POST" && path == "/api/v1/network/uplinks/probe/cancel" {
+            return match serde_json::from_slice::<StopProbeBody>(body) {
+                Ok(req) if req.id > 0 => self.probe(json!({"operation":"cancelProbe","id":req.id})),
+                _ => response(400, json!({"error":"invalid_request"})),
+            };
+        }
         if method == "GET" && path == "/api/v1/network/uplinks" {
             return self.uplink_status();
         }
@@ -344,6 +374,18 @@ where
         .unwrap_or_else(operation_error)
     }
 
+    fn probe(&self, request: serde_json::Value) -> GatewayHttpResponse {
+        self.call(request)
+            .and_then(|internal| {
+                internal
+                    .probe
+                    .ok_or_else(|| "missing dial probe status".to_owned())
+            })
+            .and_then(|probe| serde_json::to_value(probe).map_err(|error| error.to_string()))
+            .map(|body| response(200, body))
+            .unwrap_or_else(operation_error)
+    }
+
     fn uplink_status(&self) -> GatewayHttpResponse {
         self.call(json!({ "operation": "uplinkStatus" }))
             .and_then(|internal| {
@@ -464,10 +506,8 @@ where
                     && request
                         .roles
                         .iter()
-                        .filter(|role| role.role == crate::contract::PortRole::Wan)
-                        .count()
-                        >= 2
-                    && !request.connections.is_empty() =>
+                        .any(|role| role.role == crate::contract::PortRole::Wan)
+                    && request.connections.len() >= 2 =>
             {
                 request
             }
@@ -726,6 +766,53 @@ mod tests {
     }
 
     #[test]
+    fn probe_allows_only_typed_operations_without_login_or_target_overrides() {
+        let status =
+            json!({"schemaVersion":1,"ok":true,"probe":crate::dial_probe::ProbeStatus::default()});
+        let transport = Transport::with_responses(vec![status.clone(), status.clone(), status]);
+        let gateway = LocalNetworkBusinessGateway::new(transport, Clock(100));
+        let path = "/api/v1/network/uplinks/probe";
+        for body in [
+            r#"{"stableHardwareId":"a","speedTest":true,"url":"file:///"}"#,
+            r#"{"stableHardwareId":"a","speedTest":true,"password":"ignored"}"#,
+            r#"{"stableHardwareId":"a"}"#,
+            r#"{"stableHardwareId":"","speedTest":false}"#,
+        ] {
+            assert_eq!(gateway.handle("POST", path, body.as_bytes()).status, 400);
+        }
+        assert_eq!(gateway.handle("GET", path, b"").body["phase"], "idle");
+        assert_eq!(
+            gateway
+                .handle(
+                    "POST",
+                    path,
+                    br#"{"stableHardwareId":"a","speedTest":false}"#
+                )
+                .status,
+            200
+        );
+        assert_eq!(
+            gateway
+                .handle("POST", &format!("{path}/cancel"), br#"{"id":0}"#)
+                .status,
+            400
+        );
+        assert_eq!(
+            gateway
+                .handle("POST", &format!("{path}/cancel"), br#"{"id":7}"#)
+                .status,
+            200
+        );
+        let sent = gateway.transport.requests.lock().unwrap();
+        assert_eq!(sent[0], json!({"operation":"probeStatus"}));
+        assert_eq!(
+            sent[1],
+            json!({"operation":"startProbe","stableHardwareId":"a","speedTest":false})
+        );
+        assert_eq!(sent[2], json!({"operation":"cancelProbe","id":7}));
+    }
+
+    #[test]
     fn apply_requests_native_immediate_save_and_never_accepts_raw_config() {
         let transport = Transport::with_responses(vec![transaction("awaitingConfirmation", 165)]);
         let gateway = LocalNetworkBusinessGateway::new(transport, Clock(100));
@@ -820,6 +907,20 @@ mod tests {
             CONTROL_COMMIT_DEADLINE_SECONDS
         );
         assert!(requests[0].get("roles").is_none());
+    }
+
+    #[test]
+    fn multi_session_request_uses_one_wan_role_and_multiple_typed_sessions() {
+        let transport = Transport::with_responses(vec![transaction("awaitingConfirmation", 165)]);
+        let gateway = LocalNetworkBusinessGateway::new(transport, Clock(100));
+        let result = gateway.handle("POST","/api/v1/network/change/uplinks",
+            br##"{"roles":[{"stableHardwareId":"pci:0","role":"WAN"},{"stableHardwareId":"pci:1","role":"LAN"}],"policy":{"mode":"failover","orderedStableHardwareIds":["pci:0","pci:0#2"]},"connections":[{"stableHardwareId":"pci:0","connection":{"type":"existingInterface","interfaceName":"wan"}},{"stableHardwareId":"pci:0#2","connection":{"type":"reusePppoe"}}]}"##);
+        assert_eq!(result.status, 200);
+        let request = gateway.transport.requests.lock().unwrap()[0].clone();
+        assert_eq!(
+            request["connections"][1]["connection"]["type"],
+            "reusePppoe"
+        );
     }
 
     #[test]

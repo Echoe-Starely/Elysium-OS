@@ -151,6 +151,16 @@ def install(root, a, key, selected, scratch):
     daemon = root / 'usr/sbin/elysiumd'
     shutil.copyfile(a.daemon, daemon)
     daemon.chmod(0o755)
+    networkd = root / 'usr/sbin/elysium-networkd'
+    require(networkd.is_file() and not networkd.is_symlink(), 'missing network service')
+    with a.networkd.open('rb') as inp:
+        header = inp.read(64)
+    require(header.startswith(b'\x7fELF\x02\x01\x01') and header[18:20] == b'\x3e\0',
+            'expected x86-64 network service')
+    require(digest(a.networkd) != digest(a.daemon), 'expected distinct network service')
+    shutil.copyfile(a.networkd, networkd)
+    networkd.chmod(0o755)
+    require(digest(networkd) == digest(a.networkd), 'network service copy mismatch')
     info['package'] = dict(name='elysiumd', version=version, architecture='x86_64',
                            filename=daemon.name, bytes=daemon.stat().st_size, sha256=digest(daemon))
     # The installed app can predate the World preparation protocol. Ship the
@@ -257,7 +267,7 @@ def main():
     ap.add_argument('--chat', type=Path)
     ap.add_argument('--root-slot-mib', type=int, help='Optional factory slot and payload bound in MiB (default: automatic)')
     ap.add_argument('--min-carry-mib', type=int, default=0, help='Additional lower bound on free space for migrated apps')
-    for path in ('base', 'factory', 'daemon', 'world-native', 'public-key', 'signing-key', 'output'):
+    for path in ('base', 'factory', 'daemon', 'networkd', 'world-native', 'public-key', 'signing-key', 'output'):
         ap.add_argument('--' + path, type=Path, required=True)
     ap.add_argument('--factory-sha256', required=True)
     ap.add_argument('--counter', type=int, required=True)

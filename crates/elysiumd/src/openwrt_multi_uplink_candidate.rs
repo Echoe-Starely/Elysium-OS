@@ -1,4 +1,5 @@
 use crate::contract::PortRole;
+use crate::network_ports::PlannedPortRole;
 use crate::openwrt_multi_uplink_plan::{OpenWrtMultiUplinkPlan, OpenWrtUplinkLine};
 use crate::openwrt_uci::IsolatedUciConfig;
 use std::collections::{HashMap, HashSet};
@@ -14,6 +15,9 @@ const OWNERSHIP_VALUE: &str = "1";
 
 #[path = "openwrt_single_wan.rs"]
 pub(crate) mod single_wan;
+#[path = "openwrt_wan_transition.rs"]
+mod transition;
+use transition::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct UplinkConnectionProfile {
@@ -100,6 +104,11 @@ pub enum UciMutation {
         package: UciPackage,
         section: String,
     },
+    DeleteOption {
+        package: UciPackage,
+        section: String,
+        option: String,
+    },
     SetSection {
         package: UciPackage,
         section: String,
@@ -138,6 +147,16 @@ impl fmt::Debug for UciMutation {
                 .debug_struct("DeleteSection")
                 .field("package", package)
                 .field("section", section)
+                .finish(),
+            Self::DeleteOption {
+                package,
+                section,
+                option,
+            } => formatter
+                .debug_struct("DeleteOption")
+                .field("package", package)
+                .field("section", section)
+                .field("option", option)
                 .finish(),
             Self::SetSection {
                 package,
@@ -203,7 +222,7 @@ impl fmt::Debug for UciMutation {
 impl UciMutation {
     fn verb(&self) -> &'static str {
         match self {
-            Self::DeleteSection { .. } => "delete",
+            Self::DeleteSection { .. } | Self::DeleteOption { .. } => "delete",
             Self::SetSection { .. } | Self::SetOption { .. } => "set",
             Self::DeleteListValue { .. } => "del_list",
             Self::AddListValue { .. } => "add_list",
@@ -214,6 +233,7 @@ impl UciMutation {
     fn package(&self) -> UciPackage {
         match self {
             Self::DeleteSection { package, .. }
+            | Self::DeleteOption { package, .. }
             | Self::SetSection { package, .. }
             | Self::SetOption { package, .. }
             | Self::DeleteListValue { package, .. }
@@ -226,6 +246,13 @@ impl UciMutation {
         match self {
             Self::DeleteSection { package, section } => {
                 format!("{}.{section}", package.as_str())
+            }
+            Self::DeleteOption {
+                package,
+                section,
+                option,
+            } => {
+                format!("{}.{section}.{option}", package.as_str())
             }
             Self::SetSection {
                 package,
@@ -457,11 +484,22 @@ impl From<io::Error> for MultiUplinkCandidateError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OpenWrtMultiUplinkCandidate {
     pub network: Vec<u8>,
     pub firewall: Vec<u8>,
     pub mwan3: Vec<u8>,
+}
+
+impl fmt::Debug for OpenWrtMultiUplinkCandidate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OpenWrtMultiUplinkCandidate")
+            .field("network_bytes", &self.network.len())
+            .field("firewall_bytes", &self.firewall.len())
+            .field("mwan3_bytes", &self.mwan3.len())
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -487,6 +525,29 @@ impl OpenWrtMultiUplinkCandidateRenderer {
         plan: &OpenWrtMultiUplinkPlan,
         profiles: &[UplinkConnectionProfile],
     ) -> Result<OpenWrtMultiUplinkCandidate, MultiUplinkCandidateError> {
+        self.render_config(|network, firewall, mwan3| {
+            MultiUplinkCandidatePlan::from_configs(network, firewall, mwan3, plan, profiles)
+        })
+    }
+
+    pub fn render_single(
+        &self,
+        roles: &[PlannedPortRole],
+        profile: &UplinkConnectionProfile,
+    ) -> Result<OpenWrtMultiUplinkCandidate, MultiUplinkCandidateError> {
+        self.render_config(|network, firewall, mwan3| {
+            MultiUplinkCandidatePlan::to_single(network, firewall, mwan3, roles, profile)
+        })
+    }
+
+    fn render_config(
+        &self,
+        build: impl FnOnce(
+            &str,
+            &str,
+            &str,
+        ) -> Result<MultiUplinkCandidatePlan, MultiUplinkCandidateError>,
+    ) -> Result<OpenWrtMultiUplinkCandidate, MultiUplinkCandidateError> {
         let originals = OriginalConfigs {
             network: fs::read(&self.network_config_path)?,
             firewall: fs::read(&self.firewall_config_path)?,
@@ -495,8 +556,7 @@ impl OpenWrtMultiUplinkCandidateRenderer {
         let network = config_text(UciPackage::Network, &originals.network)?;
         let firewall = config_text(UciPackage::Firewall, &originals.firewall)?;
         let mwan3 = config_text(UciPackage::Mwan3, &originals.mwan3)?;
-        let candidate_plan =
-            MultiUplinkCandidatePlan::from_configs(network, firewall, mwan3, plan, profiles)?;
+        let candidate_plan = build(network, firewall, mwan3)?;
 
         let temporary = IsolatedUciConfig::new(&[
             ("network", &originals.network),
@@ -555,7 +615,7 @@ impl OpenWrtMultiUplinkCandidateRenderer {
                 return Err(MultiUplinkCandidateError::UciFailed {
                     package: mutation.package(),
                     operation: "set-sensitive",
-                    message: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                    message: "credential update failed".to_owned(),
                 });
             }
             return Ok(());
@@ -579,6 +639,45 @@ impl OpenWrtMultiUplinkCandidateRenderer {
 }
 
 impl MultiUplinkCandidatePlan {
+    fn to_single(
+        network_config: &str,
+        firewall_config: &str,
+        mwan3_config: &str,
+        roles: &[PlannedPortRole],
+        profile: &UplinkConnectionProfile,
+    ) -> Result<Self, MultiUplinkCandidateError> {
+        let plan = crate::openwrt_network_plan::OpenWrtNetworkRolePlan::from_roles(roles)
+            .map_err(io::Error::other)?;
+        if !roles.iter().any(|role| {
+            role.role == PortRole::Wan && role.stable_hardware_id == profile.stable_hardware_id
+        }) || matches!(
+            profile.connection,
+            UplinkConnection::ExistingInterface { .. }
+        ) {
+            return Err(io::Error::other("expected the remaining WAN port's connection").into());
+        }
+        let network = parse_uci_sections(network_config);
+        let firewall = parse_uci_sections(firewall_config);
+        let mwan3 = parse_uci_sections(mwan3_config);
+        let mut mutations = Vec::new();
+        let previous = ManagedConfig::prepare(&mut mutations, &network, &firewall, &mwan3, roles)?;
+        let wan = find_existing_interface(&network, "wan")?;
+        single_wan::append_primary(
+            &mut mutations,
+            &network,
+            wan,
+            &plan.wan_port,
+            Some(&profile.connection),
+        )?;
+        restore_primary_metric(&mut mutations, wan)?;
+        factory_tracking(&mut mutations, &mwan3, false);
+        previous.attach_firewall(&mut mutations, "wan", &profile.connection)?;
+        Ok(Self {
+            mutations,
+            effective_network_interfaces: vec!["wan".into()],
+        })
+    }
+
     pub fn from_configs(
         network_config: &str,
         firewall_config: &str,
@@ -590,32 +689,30 @@ impl MultiUplinkCandidatePlan {
         let firewall_sections = parse_uci_sections(firewall_config);
         let mwan3_sections = parse_uci_sections(mwan3_config);
         let profile_map = validate_profile_coverage(plan, profiles)?;
-        let old_network_sections = managed_sections(
-            UciPackage::Network,
-            &network_sections,
-            &["interface"],
-            is_managed_network_section,
-        )?;
-        let old_mwan3_sections = managed_sections(
-            UciPackage::Mwan3,
-            &mwan3_sections,
-            &["interface", "member", "policy", "rule"],
-            is_managed_mwan3_section,
-        )?;
-        let firewall_zone = find_wan_firewall_zone(&firewall_sections)?;
-        let old_network_names = old_network_sections
-            .iter()
-            .map(|section| section.name.as_str())
-            .collect::<HashSet<_>>();
-
         let mut effective_names = Vec::with_capacity(plan.lines.len());
         let mut seen_effective_names = HashSet::new();
         let mut mutations = Vec::new();
-        let bridge = find_lan_bridge(&network_sections)?;
-        reconcile_lan_ports(&mut mutations, bridge, plan)?;
-        for section in &old_network_sections {
-            mutations.push(delete_section(UciPackage::Network, &section.name));
-        }
+        let previous = ManagedConfig::prepare(
+            &mut mutations,
+            &network_sections,
+            &firewall_sections,
+            &mwan3_sections,
+            plan.port_roles(),
+        )?;
+        let old_mwan3_names = &previous.mwan3;
+        let wan = find_existing_interface(&network_sections, "wan")?;
+        // The native wan/wan6 pair stays on its original physical port when
+        // possible, independently of the order of failover priorities.
+        let primary = plan
+            .lines
+            .iter()
+            .filter(|line| {
+                plan.port_roles()
+                    .iter()
+                    .any(|role| role.stable_hardware_id == line.stable_hardware_id)
+            })
+            .min_by_key(|line| wan.option("device") != Some(line.kernel_name.as_str()))
+            .ok_or_else(|| io::Error::other("missing primary WAN interface"))?;
 
         for line in &plan.lines {
             let profile = profile_map
@@ -656,15 +753,62 @@ impl MultiUplinkCandidatePlan {
                     ));
                     interface_name.clone()
                 }
+                connection if line.stable_hardware_id == primary.stable_hardware_id => {
+                    single_wan::append_primary(
+                        &mut mutations,
+                        &network_sections,
+                        wan,
+                        &line.kernel_name,
+                        Some(connection),
+                    )?;
+                    save_primary_metric(&mut mutations, wan)?;
+                    mutations.push(wan_option("metric", &line.network_metric.to_string()));
+                    "wan".to_owned()
+                }
                 connection => {
                     validate_interface_name(&line.network_interface)?;
                     ensure_target_is_available(
                         UciPackage::Network,
                         &network_sections,
                         &line.network_interface,
-                        &old_network_names,
+                        &previous.network,
                     )?;
                     append_managed_network_interface(&mut mutations, line, connection)?;
+                    if matches!(connection, UplinkConnection::Pppoe { .. }) {
+                        for (key, value) in
+                            [("ipv6", "0"), ("pppd_options", single_wan::LCP_OPTIONS)]
+                        {
+                            mutations.push(set_option(
+                                UciPackage::Network,
+                                &line.network_interface,
+                                key,
+                                value,
+                                false,
+                            ));
+                        }
+                    }
+                    if let Some((base, session)) = line.stable_hardware_id.rsplit_once('#') {
+                        if !matches!(session.as_bytes(), [b'2'..=b'8'])
+                            || !matches!(connection, UplinkConnection::Pppoe { .. })
+                            || !profile_map.get(base).is_some_and(|profile| {
+                                matches!(profile.connection, UplinkConnection::Pppoe { .. })
+                            })
+                            || !plan.port_roles().iter().any(|role| {
+                                role.role == PortRole::Wan
+                                    && role.stable_hardware_id == base
+                                    && role.kernel_name == line.kernel_name
+                            })
+                        {
+                            return Err(io::Error::other("invalid additional PPPoE session").into());
+                        }
+                        mutations.push(set_option(
+                            UciPackage::Network,
+                            &line.network_interface,
+                            "elysium_session",
+                            session,
+                            false,
+                        ));
+                    }
                     line.network_interface.clone()
                 }
             };
@@ -673,64 +817,24 @@ impl MultiUplinkCandidatePlan {
                     effective_name,
                 ));
             }
+            previous.attach_firewall(&mut mutations, &effective_name, &profile.connection)?;
             effective_names.push(effective_name);
         }
 
-        let existing_firewall_networks = firewall_zone
-            .lists
-            .get("network")
-            .cloned()
-            .unwrap_or_default();
-        for old_name in &old_network_names {
-            if existing_firewall_networks
-                .iter()
-                .any(|name| name == old_name)
-            {
-                mutations.push(list_mutation(
-                    false,
-                    UciPackage::Firewall,
-                    &firewall_zone.reference,
-                    "network",
-                    *old_name,
-                ));
-            }
-        }
-        for interface_name in &effective_names {
-            let already_present = existing_firewall_networks
-                .iter()
-                .any(|name| name == interface_name)
-                && !old_network_names.contains(interface_name.as_str());
-            if !already_present {
-                mutations.push(list_mutation(
-                    true,
-                    UciPackage::Firewall,
-                    &firewall_zone.reference,
-                    "network",
-                    interface_name,
-                ));
-            }
-        }
-
-        let old_mwan3_names = old_mwan3_sections
-            .iter()
-            .map(|section| section.name.as_str())
-            .collect::<HashSet<_>>();
-        for section in &old_mwan3_sections {
-            mutations.push(delete_section(UciPackage::Mwan3, &section.name));
-        }
         let mut reused_mwan3_interfaces = HashSet::new();
         for (line, effective_name) in plan.lines.iter().zip(&effective_names) {
             let profile = profile_map
                 .get(line.stable_hardware_id.as_str())
                 .expect("profile coverage validated");
-            let may_reuse_existing = matches!(
-                profile.connection,
-                UplinkConnection::ExistingInterface { .. }
-            );
+            let may_reuse_existing = effective_name == "wan"
+                || matches!(
+                    profile.connection,
+                    UplinkConnection::ExistingInterface { .. }
+                );
             if resolve_mwan3_interface_target(
                 &mwan3_sections,
                 effective_name,
-                &old_mwan3_names,
+                old_mwan3_names,
                 may_reuse_existing,
                 &plan.health,
             )? {
@@ -740,23 +844,26 @@ impl MultiUplinkCandidatePlan {
                 UciPackage::Mwan3,
                 &mwan3_sections,
                 &line.member_name,
-                &old_mwan3_names,
+                old_mwan3_names,
             )?;
         }
         ensure_target_is_available(
             UciPackage::Mwan3,
             &mwan3_sections,
             &plan.policy_name,
-            &old_mwan3_names,
+            old_mwan3_names,
         )?;
         ensure_target_is_available(
             UciPackage::Mwan3,
             &mwan3_sections,
             &plan.default_rule_name,
-            &old_mwan3_names,
+            old_mwan3_names,
         )?;
         let default_rule_position =
-            first_unmanaged_ipv4_catch_all_position(&mwan3_sections, &old_mwan3_names);
+            first_unmanaged_ipv4_catch_all_position(&mwan3_sections, old_mwan3_names);
+        if reused_mwan3_interfaces.contains("wan") {
+            factory_tracking(&mut mutations, &mwan3_sections, true);
+        }
         append_mwan3_sections(
             &mut mutations,
             plan,
@@ -764,6 +871,7 @@ impl MultiUplinkCandidatePlan {
             &reused_mwan3_interfaces,
             default_rule_position,
         );
+        previous.protect_existing_routes(&mut mutations, &network_sections, &mwan3_sections)?;
 
         Ok(Self {
             mutations,
@@ -791,13 +899,13 @@ fn find_lan_bridge(sections: &[UciSection]) -> Result<&UciSection, MultiUplinkCa
 fn reconcile_lan_ports(
     mutations: &mut Vec<UciMutation>,
     bridge: &UciSection,
-    plan: &OpenWrtMultiUplinkPlan,
+    roles: &[PlannedPortRole],
 ) -> Result<(), MultiUplinkCandidateError> {
     if bridge.options.contains_key("ports") {
         return Err(io::Error::other("LAN bridge ports must use named list entries").into());
     }
     let ports = bridge.lists.get("ports").map_or(&[][..], Vec::as_slice);
-    for role in plan.port_roles() {
+    for role in roles {
         let present = ports.contains(&role.kernel_name);
         let desired = role.role == PortRole::Lan;
         if present != desired {
@@ -813,7 +921,7 @@ fn reconcile_lan_ports(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn has_bootable_native_multiwan(
     network: &str,
     mwan3: &str,
@@ -824,7 +932,7 @@ pub(crate) fn has_bootable_native_multiwan(
         .filter(|role| role.role == PortRole::Wan)
         .map(|role| role.kernel_name.as_str())
         .collect();
-    if wan_ports.len() < 2 {
+    if wan_ports.is_empty() {
         return false;
     }
     let sections = parse_uci_sections(mwan3);
@@ -844,7 +952,7 @@ pub(crate) fn has_bootable_native_multiwan(
     else {
         return false;
     };
-    if members.len() != wan_ports.len() {
+    if members.len() < 2 || members.len() < wan_ports.len() {
         return false;
     }
     let network = parse_uci_sections(network);
@@ -852,6 +960,9 @@ pub(crate) fn has_bootable_native_multiwan(
         return false;
     };
     let mut verified_ports = HashSet::new();
+    let mut verified_sessions = HashSet::new();
+    let mut extra_ports = HashSet::new();
+    let mut pppoe_ports = HashSet::new();
     for member in members {
         let Some(interface) = lookup("member", member)
             .filter(|member| member.is_managed() && is_managed_member_name(&member.name))
@@ -864,13 +975,29 @@ pub(crate) fn has_bootable_native_multiwan(
         }) {
             return false;
         }
-        let Some(port) = unique_named_section(&network, "interface", interface)
-            .and_then(|line| line.option("device"))
-        else {
+        let Some(line) = unique_named_section(&network, "interface", interface) else {
             return false;
         };
+        let Some(port) = line.option("device") else {
+            return false;
+        };
+        let session = line.option("elysium_session").unwrap_or("1");
+        if session == "1" {
+            verified_ports.insert(port);
+            if line.option("proto") == Some("pppoe") {
+                pppoe_ports.insert(port);
+            }
+        } else if matches!(session.as_bytes(), [b'2'..=b'8'])
+            && line.is_managed()
+            && is_managed_line_name(interface)
+            && line.option("proto") == Some("pppoe")
+        {
+            extra_ports.insert(port);
+        } else {
+            return false;
+        }
         if !wan_ports.contains(port)
-            || !verified_ports.insert(port)
+            || !verified_sessions.insert((port, session))
             || bridge
                 .lists
                 .get("ports")
@@ -880,10 +1007,10 @@ pub(crate) fn has_bootable_native_multiwan(
             return false;
         }
     }
-    true
+    verified_ports == wan_ports && extra_ports.is_subset(&pppoe_ports)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 fn unique_named_section<'a>(
     sections: &'a [UciSection],
     kind: &str,
@@ -1011,6 +1138,7 @@ fn append_mwan3_sections(
         if !reused_interfaces.contains(effective_name) {
             mutations.push(set_section(UciPackage::Mwan3, effective_name, "interface"));
             append_ownership(mutations, UciPackage::Mwan3, effective_name);
+            set_tracking(mutations, effective_name);
             mutations.push(set_option(
                 UciPackage::Mwan3,
                 effective_name,
@@ -1297,7 +1425,10 @@ fn first_unmanaged_ipv4_catch_all_position(
             && ["src_ip", "src_port", "dest_port", "ipset", "src_iface"]
                 .iter()
                 .all(|option| !section.options.contains_key(*option));
-        if is_catch_all {
+        // The stock profile also routes HTTPS to its example "balanced"
+        // policy before its catch-all. Keep that rule intact but let our
+        // IPv4 policy handle HTTPS as well.
+        if is_catch_all || is_stock_https(section) {
             return Some(retained_position);
         }
         retained_position += 1;
@@ -1348,6 +1479,11 @@ fn managed_sections<'a>(
 ) -> Result<Vec<&'a UciSection>, MultiUplinkCandidateError> {
     let mut result = Vec::new();
     for section in sections.iter().filter(|section| section.is_managed()) {
+        if package == UciPackage::Network
+            && crate::openwrt_network_access_candidate::owns_network_name(&section.name)
+        {
+            continue;
+        }
         if !allowed_kinds.contains(&section.kind.as_str())
             || !valid_section(&section.kind, &section.name)
         {
@@ -1361,14 +1497,18 @@ fn managed_sections<'a>(
     Ok(result)
 }
 
-fn is_managed_line_name(name: &str) -> bool {
-    name.strip_prefix("ely_wan_").is_some_and(|suffix| {
-        !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+pub(crate) fn is_managed_line_name(name: &str) -> bool {
+    let suffix = name.strip_prefix("ely_wan_").or_else(|| {
+        name.strip_prefix("ely_w")
+            .filter(|digits| digits.len() == 3)
+    });
+    suffix.is_some_and(|digits| {
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
     })
 }
 
 fn is_managed_network_section(kind: &str, name: &str) -> bool {
-    kind == "interface" && is_managed_line_name(name)
+    (kind == "interface" && is_managed_line_name(name)) || (kind == "rule" && name == WORLD_RULE)
 }
 
 fn is_managed_mwan3_section(kind: &str, name: &str) -> bool {
@@ -1376,7 +1516,7 @@ fn is_managed_mwan3_section(kind: &str, name: &str) -> bool {
         "interface" => validate_interface_name(name).is_ok(),
         "member" => is_managed_member_name(name),
         "policy" => matches!(name, "ely_failover" | "ely_balanced"),
-        "rule" => name == "ely_default_v4",
+        "rule" => matches!(name, "ely_default_v4" | IPV6_RULE),
         _ => false,
     }
 }
@@ -1458,34 +1598,32 @@ fn config_text(package: UciPackage, bytes: &[u8]) -> Result<&str, MultiUplinkCan
     std::str::from_utf8(bytes).map_err(|_| MultiUplinkCandidateError::ConfigNotUtf8 { package })
 }
 
-#[derive(Debug)]
 struct OriginalConfigs {
     network: Vec<u8>,
     firewall: Vec<u8>,
     mwan3: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct UciSection {
-    kind: String,
-    name: String,
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct UciSection {
+    pub(crate) kind: String,
+    pub(crate) name: String,
     reference: String,
-    options: HashMap<String, String>,
-    lists: HashMap<String, Vec<String>>,
+    pub(crate) options: HashMap<String, String>,
+    pub(crate) lists: HashMap<String, Vec<String>>,
 }
 
 impl UciSection {
-    #[cfg(target_os = "linux")]
-    fn option(&self, name: &str) -> Option<&str> {
+    pub(crate) fn option(&self, name: &str) -> Option<&str> {
         self.options.get(name).map(String::as_str)
     }
 
-    fn is_managed(&self) -> bool {
+    pub(crate) fn is_managed(&self) -> bool {
         self.options.get(OWNERSHIP_OPTION).map(String::as_str) == Some(OWNERSHIP_VALUE)
     }
 }
 
-fn parse_uci_sections(config: &str) -> Vec<UciSection> {
+pub(crate) fn parse_uci_sections(config: &str) -> Vec<UciSection> {
     let mut type_indices = HashMap::<String, usize>::new();
     let mut current: Option<UciSection> = None;
     let mut result = Vec::new();
@@ -1524,10 +1662,22 @@ fn parse_uci_sections(config: &str) -> Vec<UciSection> {
         let (directive, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let rest = rest.trim_start();
         let (key, value) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        let value = unquote(value.trim());
+        let raw = value.trim();
+        let value = unquote(raw);
         match directive {
             "option" => {
                 if !key.is_empty() {
+                    // UCI commits credentials in single quotes. Never replay
+                    // partially decoded shell-style escapes or inline comments.
+                    let value = if matches!(key, "username" | "password")
+                        && !plain_credential(raw, value)
+                    {
+                        // Preserve presence so a protocol change still deletes
+                        // the option. An empty value can't be reused to dial.
+                        ""
+                    } else {
+                        value
+                    };
                     section.options.insert(key.to_owned(), value.to_owned());
                 }
             }
@@ -1545,6 +1695,16 @@ fn parse_uci_sections(config: &str) -> Vec<UciSection> {
         result.push(section);
     }
     result
+}
+
+fn plain_credential(raw: &str, value: &str) -> bool {
+    if raw.starts_with('\'') {
+        raw != value && !value.contains('\'')
+    } else if raw.starts_with('"') {
+        raw != value && !value.contains(['"', '\\'])
+    } else {
+        !raw.contains(['\'', '"', '\\', '#', ';']) && !raw.contains(char::is_whitespace)
+    }
 }
 
 fn unquote(value: &str) -> &str {
@@ -1637,6 +1797,20 @@ config rule 'custom_rule'\n\
     }
 
     #[test]
+    fn wan_changes_leave_existing_route_and_vpn_sections_alone() {
+        let network = format!(
+            "{NETWORK}config interface 'ely_vpn_work'\n option elysium_managed '1'\n option proto 'wireguard'\nconfig route 'ely_route_office'\n option elysium_managed '1'\n"
+        );
+        let candidate =
+            MultiUplinkCandidatePlan::from_configs(&network, FIREWALL, MWAN3, &plan(), &profiles())
+                .unwrap();
+        assert!(candidate.mutations.iter().all(|change| {
+            let arg = change.argument();
+            !arg.contains("ely_route_office") && !arg.contains("ely_vpn_work")
+        }));
+    }
+
+    #[test]
     fn promoting_a_port_removes_it_from_lan_in_the_same_candidate() {
         let candidate =
             MultiUplinkCandidatePlan::from_configs(NETWORK, FIREWALL, MWAN3, &plan(), &profiles())
@@ -1657,7 +1831,6 @@ config rule 'custom_rule'\n\
         );
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn startup_requires_distinct_saved_wan_members_outside_the_lan_bridge() {
         let plan = plan();
@@ -1694,6 +1867,302 @@ config rule 'custom_rule'\n\
             MWAN3,
             plan.port_roles()
         ));
+
+        let one_port = [role(0, PortRole::Wan), role(1, PortRole::Lan)];
+        let ppp = NETWORK.replace("'dhcp'", "'pppoe'")
+            + "\nconfig interface 'ely_w002'\n option device 'eth0'\n option proto 'pppoe'\n option elysium_managed '1'\n option elysium_session '2'\n";
+        let policy = mwan3.replace("ely_wan_002", "ely_w002");
+        assert!(has_bootable_native_multiwan(&ppp, &policy, &one_port));
+        for invalid in [
+            ppp.replace("elysium_session '2'", "elysium_session '1'"),
+            ppp.replace("elysium_session '2'", "elysium_session '9'"),
+            ppp.replace("elysium_managed '1'", "elysium_managed '0'"),
+            ppp.replacen("'pppoe'", "'dhcp'", 1),
+            ppp.replace("device 'eth0'", "device 'eth1'"),
+        ] {
+            assert!(!has_bootable_native_multiwan(&invalid, &policy, &one_port));
+        }
+    }
+
+    fn dial(id: &str) -> UplinkConnectionProfile {
+        UplinkConnectionProfile {
+            stable_hardware_id: id.into(),
+            connection: UplinkConnection::Pppoe {
+                username: "sample user".into(),
+                password: "sample password".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn extra_dial_keeps_the_primary_ipv6_follower_and_uses_a_distinct_short_device() {
+        let roles = [
+            role(0, PortRole::Wan),
+            role(1, PortRole::Lan),
+            role(2, PortRole::Lan),
+        ];
+        let extra = PlannedPortRole {
+            stable_hardware_id: "pci:000#8".into(),
+            ..roles[0].clone()
+        };
+        let plan = OpenWrtMultiUplinkPlan::for_sessions(
+            &roles,
+            &[extra],
+            &MultiUplinkPolicy::Failover {
+                ordered_stable_hardware_ids: vec!["pci:000#8".into(), "pci:000".into()],
+            },
+            plan().health,
+        )
+        .unwrap();
+        let network = format!(
+            "{NETWORK}\toption metric '7'\nconfig interface 'wan6'\n option device 'eth0'\n option proto 'dhcpv6'\n"
+        );
+        let mut profiles = [dial("pci:000#8"), dial("pci:000")];
+        let candidate =
+            MultiUplinkCandidatePlan::from_configs(&network, FIREWALL, MWAN3, &plan, &profiles)
+                .unwrap();
+        assert_eq!(candidate.effective_network_interfaces, ["wan", "ely_w002"]);
+        let args: Vec<_> = candidate
+            .mutations
+            .iter()
+            .map(UciMutation::argument)
+            .collect();
+        for arg in [
+            "network.wan.device=eth0",
+            "network.wan.elysium_previous_metric=7",
+            "network.wan.ipv6=1",
+            "network.wan6.device=@wan",
+            "network.ely_w002.ipv6=0",
+            "network.ely_w002.device=eth0",
+            "network.ely_w002.elysium_session=8",
+            "mwan3.ely_002_m1w1.interface=ely_w002",
+            "mwan3.ely_001_m2w1.interface=wan",
+            "firewall.internet.device=pppoe-wan",
+            "firewall.internet.device=pppoe-ely_w002",
+        ] {
+            assert!(args.iter().any(|arg2| arg2 == arg), "missing {arg}");
+        }
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.contains("sample") || arg.starts_with("network.lan_bridge."))
+        );
+        assert!(!format!("{candidate:?}").contains("sample"));
+        for i in [0, 1] {
+            profiles[i].connection = UplinkConnection::Dhcp;
+            assert!(
+                MultiUplinkCandidatePlan::from_configs(&network, FIREWALL, MWAN3, &plan, &profiles)
+                    .is_err()
+            );
+            profiles[i] = dial(&profiles[i].stable_hardware_id);
+        }
+    }
+
+    #[test]
+    fn physical_wan_selection_uses_original_device_and_includes_https_in_policy() {
+        let network = NETWORK.replace("device 'eth0'", "device 'eth1'");
+        let mwan3 = format!(
+            "{MWAN3}config interface 'wan'\n option family 'ipv4'\n option enabled '1'\n option reliability '1'\n list track_ip '1.1.1.1'\n list track_ip '9.9.9.9'\nconfig rule 'https'\n option proto 'tcp'\n option dest_port '443'\n option sticky '1'\n option use_policy 'balanced'\n"
+        );
+        let plan = OpenWrtMultiUplinkPlan::for_sessions(
+            plan().port_roles(),
+            &[],
+            &MultiUplinkPolicy::Failover {
+                ordered_stable_hardware_ids: vec!["pci:000".into(), "pci:001".into()],
+            },
+            plan().health,
+        )
+        .unwrap();
+        let profiles = [dial("pci:000"), dial("pci:001")];
+        let candidate =
+            MultiUplinkCandidatePlan::from_configs(&network, FIREWALL, &mwan3, &plan, &profiles)
+                .unwrap();
+        assert_eq!(candidate.effective_network_interfaces, ["ely_w001", "wan"]);
+        let args: Vec<_> = candidate
+            .mutations
+            .iter()
+            .map(UciMutation::argument)
+            .collect();
+        assert!(args.iter().any(|arg| arg == "network.wan.device=eth1"));
+        assert!(args.iter().any(|arg| arg == "network.ely_w001.device=eth0"));
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.starts_with("mwan3.wan") || arg.starts_with("mwan3.https"))
+        );
+        assert!(
+            candidate
+                .mutations
+                .iter()
+                .any(|change| change.verb() == "reorder"
+                    && change.argument() == "mwan3.ely_default_v4=3")
+        );
+        let bad_zone = format!(
+            "{FIREWALL}config zone 'staff'\n option name 'staff'\n list device 'pppoe-ely_w001'\n"
+        );
+        assert!(
+            MultiUplinkCandidatePlan::from_configs(&network, &bad_zone, &mwan3, &plan, &profiles)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn managed_diversion_and_ipv6_fallback_are_replaced_then_removed_on_single_wan() {
+        let original = format!(
+            "{MWAN3}config rule 'https'\n option proto 'tcp'\n option dest_port '443'\n option sticky '1'\n option use_policy 'balanced'\nconfig rule 'default_rule_v6'\n option family 'ipv6'\n option dest_ip '::/0'\n option use_policy 'balanced'\n"
+        );
+        let applied =
+            format!("{original}config rule 'ely_default_v6'\n option elysium_managed '1'\n");
+        let network = format!(
+            "{NETWORK}config rule 'ely_world_v4'\n option elysium_managed '1'\n option priority '900'\n"
+        );
+        let render = |network: &str, mwan3: &str| {
+            MultiUplinkCandidatePlan::from_configs(network, FIREWALL, mwan3, &plan(), &profiles())
+        };
+        for (config, mwan3) in [(NETWORK, &original), (&network, &applied)] {
+            let candidate = render(config, mwan3).unwrap();
+            let args = candidate
+                .mutations
+                .iter()
+                .map(UciMutation::argument)
+                .collect::<Vec<_>>();
+            for item in [
+                "network.ely_world_v4=rule",
+                "network.ely_world_v4.priority=900",
+                "network.ely_world_v4.in=lan",
+                "network.ely_world_v4.lookup=11011",
+                "network.ely_world_v4.mark=0x40000000/0x40000000",
+                "mwan3.ely_default_v6.family=ipv6",
+                "mwan3.ely_default_v6.use_policy=default",
+                "mwan3.ely_default_v6=2",
+                "mwan3.ely_default_v4=2",
+            ] {
+                assert_eq!(
+                    args.iter().filter(|value| value.as_str() == item).count(),
+                    1,
+                    "{item}"
+                );
+            }
+            assert!(
+                !args.iter().any(|arg| arg.starts_with("mwan3.https")
+                    || arg.starts_with("mwan3.default_rule_v6"))
+            );
+        }
+        let roles = [
+            role(0, PortRole::Wan),
+            role(1, PortRole::Lan),
+            role(2, PortRole::Lan),
+        ];
+        let single = MultiUplinkCandidatePlan::to_single(
+            &network,
+            FIREWALL,
+            &applied,
+            &roles,
+            &dial("pci:000"),
+        )
+        .unwrap();
+        for section in ["network.ely_world_v4", "mwan3.ely_default_v6"] {
+            let mut changes = single
+                .mutations
+                .iter()
+                .filter(|c| c.argument().starts_with(section));
+            assert_eq!(changes.next().unwrap().verb(), "delete");
+            assert!(changes.next().is_none());
+        }
+        // Don't take over foreign sections, priorities or a custom IPv6 policy.
+        assert!(render(&network.replace("managed '1'", "managed '0'"), &original).is_err());
+        assert!(
+            render(
+                &format!("{NETWORK}config rule 'other'\n option priority '900'\n"),
+                &original
+            )
+            .is_err()
+        );
+        assert!(render(NETWORK, &applied.replace("managed '1'", "managed '0'")).is_err());
+        let custom = render(NETWORK, &original.replace("balanced", "custom")).unwrap();
+        assert!(
+            !custom
+                .mutations
+                .iter()
+                .any(|c| c.argument().starts_with("mwan3.ely_default_v6"))
+        );
+    }
+
+    #[test]
+    fn retiring_an_uplink_cleans_only_owned_sections_and_restores_the_primary_metric() {
+        let network = NETWORK.replace("\tlist ports 'eth1'\n", "")
+            + "\toption metric '10'\n\toption elysium_previous_metric '7'\nconfig interface 'ely_w002'\n option device 'eth1'\n option proto 'pppoe'\n option elysium_managed '1'\n";
+        let firewall = format!(
+            "{FIREWALL} list network 'ely_w002'\n list device 'pppoe-ely_w002'\n list device 'vpn0'\n"
+        );
+        let mwan3 = format!(
+            "{MWAN3}config interface 'ely_w002'\n option elysium_managed '1'\nconfig policy 'ely_failover'\n option elysium_managed '1'\nconfig rule 'ely_default_v4'\n option elysium_managed '1'\n"
+        );
+        let roles = [
+            role(0, PortRole::Wan),
+            role(1, PortRole::Lan),
+            role(2, PortRole::Lan),
+        ];
+        let candidate = MultiUplinkCandidatePlan::to_single(
+            &network,
+            &firewall,
+            &mwan3,
+            &roles,
+            &dial("pci:000"),
+        )
+        .unwrap();
+        let actions: Vec<_> = candidate
+            .mutations
+            .iter()
+            .map(|c| format!("{} {}", c.verb(), c.argument()))
+            .collect();
+        for expected in [
+            "delete network.ely_w002",
+            "delete mwan3.ely_w002",
+            "delete mwan3.ely_failover",
+            "delete mwan3.ely_default_v4",
+            "set network.wan.metric=7",
+            "delete network.wan.elysium_previous_metric",
+            "add_list network.lan_bridge.ports=eth1",
+            "del_list firewall.internet.network=ely_w002",
+            "del_list firewall.internet.device=pppoe-ely_w002",
+        ] {
+            assert!(
+                actions.iter().any(|action| action == expected),
+                "missing {expected}"
+            );
+        }
+        assert!(!actions.iter().any(|action| action.contains("vpn")
+            || action.contains("third_party")
+            || action.contains("custom_rule")));
+        assert!(
+            MultiUplinkCandidatePlan::to_single(
+                &network,
+                &firewall,
+                &mwan3,
+                &roles,
+                &dial("pci:001")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn saved_credentials_only_replay_unambiguous_values() {
+        let options = parse_uci_sections(
+            "config interface 'wan'\n option username 'a b#c'\n option password 'x\\y'\n",
+        );
+        assert_eq!(options[0].option("username"), Some("a b#c"));
+        assert_eq!(options[0].option("password"), Some("x\\y"));
+        for raw in [
+            "'one'\\''two'",
+            "'secret' # comment",
+            "plain\\ value",
+            "\"a\\\"b\"",
+        ] {
+            let config = format!("config interface 'wan'\n option password {raw}\n");
+            assert_eq!(parse_uci_sections(&config)[0].option("password"), Some(""));
+        }
     }
 
     #[test]
@@ -1828,6 +2297,33 @@ config rule 'custom_rule'\n\
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn tracking_tuning_is_limited_to_the_factory_profile_and_restores_only_owned_values() {
+        let factory = "config interface 'wan'\n option enabled '1'\n option family 'ipv4'\n option reliability '2'\n list track_ip '1.0.0.1'\n list track_ip '1.1.1.1'\n list track_ip '208.67.222.222'\n list track_ip '208.67.220.220'\n";
+        let changes = |text: &str, enable| {
+            let mut changes = Vec::new();
+            factory_tracking(&mut changes, &parse_uci_sections(text), enable);
+            changes
+                .into_iter()
+                .map(|change| change.argument())
+                .collect::<Vec<_>>()
+        };
+        let enabled = changes(factory, true);
+        assert!(enabled.contains(&"mwan3.wan.timeout=1".into()));
+        assert!(enabled.contains(&"mwan3.wan.down=3".into()));
+        assert!(changes(&format!("{factory} option timeout '2'\n"), true).is_empty());
+        assert!(changes(&factory.replace("1.0.0.1", "192.0.2.9"), true).is_empty());
+        assert!(changes(factory, false).is_empty());
+        let tuned = format!(
+            "{factory} option elysium_tracking_v1 '1'\n option timeout '3'\n option up '2'\n"
+        );
+        assert!(changes(&tuned, true).is_empty());
+        assert_eq!(
+            changes(&tuned, false),
+            ["mwan3.wan.up", "mwan3.wan.elysium_tracking_v1"]
+        );
     }
 
     #[test]

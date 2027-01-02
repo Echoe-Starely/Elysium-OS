@@ -287,6 +287,11 @@ export type MultiUplinkPolicy = {
 };
 
 export type UplinkConnection = {
+  type: "existingInterface";
+  interfaceName: string;
+} | {
+  type: "reusePppoe";
+} | {
   type: "dhcp";
 } | {
   type: "pppoe";
@@ -301,6 +306,7 @@ export type UplinkConnection = {
 };
 
 export interface UplinkConnectionProfile {
+  /** The physical ID for the first session, suffixed with #2 through #8 for extra PPPoE sessions. */
   stableHardwareId: string;
   connection: UplinkConnection;
 }
@@ -338,6 +344,27 @@ export interface UplinkRuntimeSnapshot {
   source: "openwrt" | "simulation";
   observedAtEpochSeconds: number;
   uplinks: UplinkRuntimeLine[];
+  policy?: MultiUplinkPolicy | null;
+}
+
+export interface UplinkProbeSpeed {
+  downloadMbps: number;
+  uploadMbps: number;
+}
+
+export interface UplinkProbe {
+  id: number;
+  stableHardwareId: string;
+  phase: "idle" | "preparing" | "baseline" | "dialing" | "checking" | "combined" | "restoring" | "finished";
+  speedTest: boolean;
+  outcome: "pending" | "verified" | "rejected" | "displaced" | "cancelled" | "error";
+  primaryIp: string | null;
+  secondaryIp: string | null;
+  primaryOnline: boolean;
+  restored: boolean;
+  single: UplinkProbeSpeed | null;
+  dual: UplinkProbeSpeed | null;
+  speedError: boolean;
 }
 
 export type HomeAddressAssignment = {
@@ -718,6 +745,38 @@ export function isAuthSession(value: unknown): value is AuthSession {
     && (value.expiresAt === null || isNonNegativeInteger(value.expiresAt));
 }
 
+export function isMultiUplinkPolicy(value: unknown, ids: ReadonlySet<string>): value is MultiUplinkPolicy {
+  if (!isRecord(value) || ids.size < 2 || ids.size > 250 || Object.keys(value).length !== 2) return false;
+  const remaining = new Set(ids);
+  const consume = (id: unknown) => typeof id === "string" && remaining.delete(id);
+  if (value.mode === "failover") {
+    return Array.isArray(value.orderedStableHardwareIds)
+      && value.orderedStableHardwareIds.every(consume) && !remaining.size;
+  }
+  return value.mode === "loadBalance" && Array.isArray(value.uplinks)
+    && value.uplinks.every(item => isRecord(item) && Object.keys(item).length === 2
+      && consume(item.stableHardwareId) && isNonNegativeInteger(item.weight)
+      && item.weight >= 1 && item.weight <= 100) && !remaining.size;
+}
+
+export function isUplinkProbe(value: unknown): value is UplinkProbe {
+  const speed = (item: unknown) => item === null || (isRecord(item) && hasOnlyKeys(item, ["downloadMbps", "uploadMbps"])
+    && isFiniteNumber(item.downloadMbps) && item.downloadMbps >= 0 && isFiniteNumber(item.uploadMbps) && item.uploadMbps >= 0);
+  const address = (ip: unknown) => ip === null || (typeof ip === "string" && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)
+    && ip.split(".").every(part => Number(part) <= 255));
+  return isRecord(value) && hasOnlyKeys(value, [
+    "id", "stableHardwareId", "phase", "speedTest", "outcome", "primaryIp", "secondaryIp",
+    "primaryOnline", "restored", "single", "dual", "speedError",
+  ]) && isNonNegativeInteger(value.id) && Number.isSafeInteger(value.id)
+    && typeof value.stableHardwareId === "string"
+    && (value.phase === "idle" ? value.id === 0 : value.id > 0 && value.stableHardwareId.length > 0)
+    && ["idle", "preparing", "baseline", "dialing", "checking", "combined", "restoring", "finished"].includes(value.phase as string)
+    && ["pending", "verified", "rejected", "displaced", "cancelled", "error"].includes(value.outcome as string)
+    && address(value.primaryIp) && address(value.secondaryIp) && speed(value.single) && speed(value.dual)
+    && typeof value.primaryOnline === "boolean" && typeof value.restored === "boolean"
+    && typeof value.speedTest === "boolean" && typeof value.speedError === "boolean";
+}
+
 export function isUplinkRuntimeSnapshot(value: unknown): value is UplinkRuntimeSnapshot {
   if (!isRecord(value)
     || value.schemaVersion !== 1
@@ -728,7 +787,7 @@ export function isUplinkRuntimeSnapshot(value: unknown): value is UplinkRuntimeS
     return false;
   }
   const hardwareIds = new Set<string>();
-  return value.uplinks.every((uplink) => {
+  const valid = value.uplinks.every((uplink) => {
     if (!isRecord(uplink)
       || "password" in uplink
       || "username" in uplink
@@ -758,6 +817,7 @@ export function isUplinkRuntimeSnapshot(value: unknown): value is UplinkRuntimeS
     hardwareIds.add(uplink.stableHardwareId);
     return true;
   });
+  return valid && (value.policy == null || isMultiUplinkPolicy(value.policy, hardwareIds));
 }
 
 export function isHomeNetworkSnapshot(value: unknown): value is HomeNetworkSnapshot {

@@ -1,5 +1,6 @@
 use crate::contract::{NetworkPortInventory, PortRole};
 use crate::provider::RuntimeSource;
+use crate::uplink_settings::{Binding, SavedNetwork, read_policy};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -105,6 +106,8 @@ pub struct UplinkRuntimeSnapshot {
     pub source: UplinkRuntimeSource,
     pub observed_at_epoch_seconds: u64,
     pub uplinks: Vec<UplinkRuntimeLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<crate::network_control::RequestedMultiUplinkPolicy>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,7 +172,10 @@ impl UplinkReconnectTracker {
                         attempts: 0,
                         next_attempt_at: None,
                     }
-                } else if state == UplinkRuntimeState::Online {
+                } else if state == UplinkRuntimeState::Online
+                    || reason == UplinkFailureReason::HealthCheckFailed
+                {
+                    // Let mwan3 withdraw and restore this line without killing PPP on a failed probe.
                     let entry = self
                         .entries
                         .entry(observation.stable_hardware_id.clone())
@@ -306,13 +312,20 @@ impl OpenWrtUplinkRuntime {
             .network_port_inventory()
             .map_err(|error| error.message().to_owned())?;
         let dump = self.command_json(&["call", "network.interface", "dump"])?;
-        let health = self.mwan_health();
-        let observations = observations_from_runtime(&inventory, &dump, &health, |kernel_name| {
+        let bindings = line_bindings(&inventory, &SavedNetwork::read()?)?;
+        let policy = read_policy(&bindings)?;
+        let health = if policy.is_some() {
+            self.mwan_health()
+        } else {
+            HashMap::new()
+        };
+        let observations = observations_from_runtime(&bindings, &dump, &health, |kernel_name| {
             read_carrier(&self.sys_class_net, kernel_name)
         })?;
         Ok(UplinkRuntimeSnapshot {
             schema_version: 1,
             source: UplinkRuntimeSource::Openwrt,
+            policy,
             observed_at_epoch_seconds: now,
             uplinks: tracker.present(observations, now, automatic_reconnect_enabled),
         })
@@ -344,7 +357,23 @@ impl OpenWrtUplinkRuntime {
                 let status = self.command_json(&["-t", "1", "call", &object, "status"])?;
                 let down = status.get("up").and_then(Value::as_bool) == Some(false)
                     && status.get("pending").and_then(Value::as_bool) == Some(false);
-                if down && !pppoe_session_present(&line.kernel_name)? {
+                // /proc/net/pppoe lists physical devices. Sibling sessions on
+                // this port are expected to remain up during a targeted redial.
+                let shared = snapshot.uplinks.iter().any(|s| {
+                    s.kernel_name == line.kernel_name
+                        && s.stable_hardware_id != line.stable_hardware_id
+                });
+                if down
+                    && if shared {
+                        !self
+                            .sys_class_net
+                            .join(format!("pppoe-{interface}"))
+                            .try_exists()
+                            .map_err(|e| e.to_string())?
+                    } else {
+                        !pppoe_session_present(&line.kernel_name)?
+                    }
+                {
                     break;
                 }
                 if Instant::now() >= deadline {
@@ -449,8 +478,32 @@ fn parse_pppoe_sessions(text: &str, device: &str) -> Result<bool, String> {
     Ok(found)
 }
 
-fn observations_from_runtime(
+fn line_bindings(
     inventory: &NetworkPortInventory,
+    saved: &SavedNetwork,
+) -> Result<Vec<Binding>, String> {
+    let mut result = Vec::new();
+    for port in inventory
+        .ports
+        .iter()
+        .filter(|p| p.current_role == PortRole::Wan)
+    {
+        let mut lines = saved.bindings(&port.hardware_id, &port.kernel_name)?;
+        if lines.is_empty() {
+            lines.push(Binding {
+                id: port.hardware_id.clone(),
+                kernel: port.kernel_name.clone(),
+                interface: String::new(),
+                proto: String::new(),
+            });
+        }
+        result.extend(lines);
+    }
+    Ok(result)
+}
+
+fn observations_from_runtime(
+    bindings: &[Binding],
     interface_dump: &Value,
     health: &HashMap<String, UplinkHealthState>,
     carrier: impl Fn(&str) -> PhysicalLinkState,
@@ -459,31 +512,27 @@ fn observations_from_runtime(
         .get("interface")
         .and_then(Value::as_array)
         .ok_or_else(|| "network interface dump omitted its interface array".to_owned())?;
-    inventory
-        .ports
+    bindings
         .iter()
-        .filter(|port| port.current_role == PortRole::Wan)
         .map(|port| {
             let status = interfaces.iter().find(|status| {
-                status
-                    .get("device")
-                    .and_then(Value::as_str)
-                    .is_some_and(|value| value == port.kernel_name)
-                    || status
-                        .get("l3_device")
-                        .and_then(Value::as_str)
-                        .is_some_and(|value| value == port.kernel_name)
+                if !port.interface.is_empty() {
+                    return status["interface"] == port.interface;
+                }
+                status["proto"] != "dhcpv6"
+                    && (status["device"] == port.kernel || status["l3_device"] == port.kernel)
             });
             let interface_name = status
                 .and_then(|value| value.get("interface"))
                 .and_then(Value::as_str)
+                .or(Some(port.interface.as_str()))
                 .filter(|name| validate_interface_name(name).is_ok())
                 .map(str::to_owned);
             let protocol = status
                 .and_then(|value| value.get("proto"))
                 .and_then(Value::as_str)
                 .map(connection_kind)
-                .unwrap_or(UplinkConnectionKind::Unknown);
+                .unwrap_or_else(|| connection_kind(&port.proto));
             let ipv4_address = status
                 .and_then(|value| value.get("ipv4-address"))
                 .and_then(Value::as_array)
@@ -503,11 +552,11 @@ fn observations_from_runtime(
                 })
                 .unwrap_or_default();
             Ok(BaseUplinkObservation {
-                stable_hardware_id: port.hardware_id.clone(),
-                kernel_name: port.kernel_name.clone(),
+                stable_hardware_id: port.id.clone(),
+                kernel_name: port.kernel.clone(),
                 interface_name: interface_name.clone(),
                 connection: protocol,
-                physical_link: carrier(&port.kernel_name),
+                physical_link: carrier(&port.kernel),
                 health: interface_name
                     .as_ref()
                     .and_then(|name| health.get(name))
@@ -698,7 +747,8 @@ mod tests {
         let health = parse_mwan_interfaces(
             " interface wan is online and tracking is active\n interface ely_wan_002 is offline and tracking is active\n",
         );
-        let observations = observations_from_runtime(&inventory(), &dump, &health, |kernel| {
+        let bindings = line_bindings(&inventory(), &SavedNetwork::fixture("")).unwrap();
+        let observations = observations_from_runtime(&bindings, &dump, &health, |kernel| {
             if kernel == "eth1" {
                 PhysicalLinkState::Connected
             } else {
@@ -719,6 +769,30 @@ mod tests {
         );
         assert!(!lines[1].can_reconnect);
         assert!(!format!("{lines:?}").contains("password"));
+    }
+
+    #[test]
+    fn same_cable_maps_separate_logical_sessions_even_when_one_is_down() {
+        let config = "config interface 'wan'\n option proto 'pppoe'\n option device 'eth1'\nconfig interface 'ely_w002'\n option elysium_managed '1'\n option device 'eth1'\n option proto 'pppoe'\n option elysium_session '2'\n";
+        let bindings = line_bindings(&inventory(), &SavedNetwork::fixture(config)).unwrap();
+        let dump = json!({"interface":[
+            {"interface":"wan6","device":"eth1","proto":"dhcpv6","up":true},
+            {"interface":"ely_w002","proto":"pppoe","up":true,"device":"eth1","ipv4-address":[{"address":"192.0.2.2"}]},
+            {"interface":"wan","proto":"pppoe","up":false,"available":true,"errors":[{"code":"AUTH_FAILED"}]}
+        ]});
+        let health = parse_mwan_interfaces(
+            "interface ely_w002 is online and tracking is active (online 00h:10m:25s)",
+        );
+        let observed =
+            observations_from_runtime(&bindings, &dump, &health, |_| PhysicalLinkState::Connected)
+                .unwrap();
+        let mut tracker = UplinkReconnectTracker::default();
+        let lines = tracker.present(observed, 100, true);
+        assert_eq!(lines[0].reason, UplinkFailureReason::AuthenticationFailed);
+        assert_eq!(lines[1].stable_hardware_id, "pci:1#2");
+        assert_eq!(lines[1].health, UplinkHealthState::Online);
+        assert_eq!(lines[1].ipv4_address.as_deref(), Some("192.0.2.2"));
+        assert_eq!(tracker.due(110), ["pci:1"]);
     }
 
     #[test]
@@ -763,6 +837,9 @@ mod tests {
                 UplinkFailureReason::HealthCheckFailed
             )
         );
+        let mut tracker = UplinkReconnectTracker::default();
+        tracker.present(vec![health], 100, true);
+        assert!(tracker.due(500).is_empty());
     }
 
     #[test]
@@ -871,6 +948,7 @@ mod tests {
             let snapshot = UplinkRuntimeSnapshot {
                 schema_version: 1,
                 source: UplinkRuntimeSource::Simulation,
+                policy: None,
                 observed_at_epoch_seconds: now,
                 uplinks: tracker.present(vec![pending.clone()], now, true),
             };

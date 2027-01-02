@@ -278,6 +278,12 @@ where
         .map_err(|error| OpenWrtNetworkAccessCandidateError::InvalidSettings(error.to_string()))
 }
 
+// Both editors use elysium_managed. Only the route and VPN namespaces
+// belong to access settings in /etc/config/network.
+pub(crate) fn owns_network_name(name: &str) -> bool {
+    name.starts_with("ely_route_") || name.starts_with("ely_vpn_")
+}
+
 fn parse_owned(
     bundle: &OpenWrtNetworkAccessConfigBundle,
 ) -> Result<OwnedState, OpenWrtNetworkAccessCandidateError> {
@@ -290,6 +296,9 @@ fn parse_owned(
         let text = std::str::from_utf8(bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         for (section, options) in parse_named_sections(text) {
+            if config == "network" && !owns_network_name(&section) {
+                continue;
+            }
             if section.starts_with("ely_") {
                 if one(&options, MARKER) != Some("1") {
                     return Err(OpenWrtNetworkAccessCandidateError::OwnershipConflict(
@@ -659,6 +668,16 @@ mod tests {
             b"config defaults 'defaults'\n option input 'REJECT'\n option forward 'REJECT'\n option output 'ACCEPT'\n".to_vec(),
             b"config ddns 'global'\n".to_vec(),
         ).unwrap()
+    }
+
+    #[test]
+    fn access_updates_never_delete_wan_sessions_or_world_routing() {
+        let mut bundle = original();
+        bundle.network.extend_from_slice(b"config interface 'ely_w002'\n option elysium_managed '1'\n option proto 'pppoe'\nconfig rule 'ely_world_v4'\n option elysium_managed '1'\nconfig route 'ely_route_office'\n option elysium_managed '1'\n");
+        let state = parse_owned(&bundle).unwrap();
+        let batch = render_batch(&NetworkAccessSettings::default(), &state).unwrap();
+        assert!(batch.starts_with("delete network.ely_route_office\n"));
+        assert!(!batch.contains("ely_w"));
     }
 
     #[test]

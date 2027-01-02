@@ -151,6 +151,31 @@ impl OpenWrtMultiUplinkPlan {
         policy: &MultiUplinkPolicy,
         health: HealthCheckProfile,
     ) -> Result<Self, MultiUplinkPlanError> {
+        Self::plan(roles, &[], policy, health)
+    }
+
+    /// Logical PPPoE sessions share the physical port but must not become
+    /// extra bridge ports or persisted hardware assignments.
+    pub(crate) fn for_sessions(
+        roles: &[PlannedPortRole],
+        sessions: &[PlannedPortRole],
+        policy: &MultiUplinkPolicy,
+        health: HealthCheckProfile,
+    ) -> Result<Self, MultiUplinkPlanError> {
+        let mut plan = Self::plan(roles, sessions, policy, health)?;
+        for (index, line) in plan.lines.iter_mut().enumerate() {
+            // netifd prefixes the L3 device with "pppoe-" (IFNAMSIZ = 16).
+            line.network_interface = format!("ely_w{:03}", index + 1);
+        }
+        Ok(plan)
+    }
+
+    fn plan(
+        roles: &[PlannedPortRole],
+        sessions: &[PlannedPortRole],
+        policy: &MultiUplinkPolicy,
+        health: HealthCheckProfile,
+    ) -> Result<Self, MultiUplinkPlanError> {
         validate_health(&health)?;
         let mut kernel_names = HashSet::new();
         let mut hardware_ids = HashSet::new();
@@ -172,8 +197,30 @@ impl OpenWrtMultiUplinkPlan {
             }
         }
 
+        for extra in sessions {
+            if !roles.iter().any(|physical| {
+                physical.role == PortRole::Wan
+                    && extra.role == PortRole::Wan
+                    && physical.kernel_name == extra.kernel_name
+                    && crate::uplink_settings::session_number(
+                        &physical.stable_hardware_id,
+                        &extra.stable_hardware_id,
+                    )
+                    .is_some()
+            }) {
+                return Err(MultiUplinkPlanError::UnknownPolicyEntry(
+                    extra.stable_hardware_id.clone(),
+                ));
+            }
+            if !hardware_ids.insert(extra.stable_hardware_id.as_str()) {
+                return Err(MultiUplinkPlanError::DuplicateStableHardwareId(
+                    extra.stable_hardware_id.clone(),
+                ));
+            }
+        }
         let mut wan_roles = roles
             .iter()
+            .chain(sessions)
             .filter(|role| role.role == PortRole::Wan)
             .collect::<Vec<_>>();
         wan_roles.sort_by(|left, right| {

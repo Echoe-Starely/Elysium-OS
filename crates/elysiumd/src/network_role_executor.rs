@@ -180,7 +180,16 @@ impl NetworkRoleSystemAdapter for OpenWrtMultiUplinkSystemAdapter {
         Self::run_fixed(&self.firewall_check_program, "check")?;
         Self::run_fixed(&self.network_service_program, "reload")?;
         Self::run_fixed(&self.firewall_service_program, "reload")?;
-        Self::run_fixed(&self.mwan3_service_program, "restart")
+        // Re-evaluate the restored configuration on undo as well. Restarting
+        // mwan3 on the factory example would activate an unrelated policy.
+        let config = std::fs::read_to_string(self.config_directory.join("mwan3"))?;
+        let active = crate::openwrt_multi_uplink_candidate::parse_uci_sections(&config)
+            .iter()
+            .any(|s| s.kind == "rule" && s.name == "ely_default_v4" && s.is_managed());
+        Self::run_fixed(
+            &self.mwan3_service_program,
+            if active { "restart" } else { "stop" },
+        )
     }
 }
 
@@ -1006,7 +1015,7 @@ mod tests {
         let candidate = OpenWrtMultiUplinkConfigBundle::new(
             b"new network".to_vec(),
             b"new firewall".to_vec(),
-            b"new mwan3".to_vec(),
+            b"config rule 'ely_default_v4'\n option elysium_managed '1'\n".to_vec(),
         )
         .expect("candidate bundle")
         .encode();
@@ -1023,8 +1032,21 @@ mod tests {
             .expect("reload multi-uplink bundle");
 
         assert_eq!(
-            fs::read_to_string(marker).expect("read operations"),
+            fs::read_to_string(&marker).expect("read operations"),
             "fw4:check\nnetwork:reload\nfirewall:reload\nmwan3:restart\n"
+        );
+        fs::write(
+            config_directory.join("mwan3"),
+            b"config rule 'default_rule_v4'\n",
+        )
+        .unwrap();
+        adapter
+            .reload_network()
+            .expect("restore original single WAN");
+        assert!(
+            fs::read_to_string(marker)
+                .unwrap()
+                .ends_with("mwan3:stop\n")
         );
     }
 }

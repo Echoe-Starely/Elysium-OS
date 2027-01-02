@@ -1,7 +1,7 @@
 //! One existing WAN connection and its precise PPPoE firewall device association.
 use super::*;
 
-const LCP_OPTIONS: &str = "lcp-restart 1 lcp-max-configure 30 lcp-max-terminate 6";
+pub(super) const LCP_OPTIONS: &str = "lcp-restart 1 lcp-max-configure 30 lcp-max-terminate 6";
 const LCP_OWNER: &str = "elysium_lcp_profile";
 const PREVIOUS_IPV6: &str = "elysium_previous_ppp_ipv6";
 
@@ -16,25 +16,15 @@ pub(crate) fn existing_pppoe_device(config: &str, device: &str) -> bool {
 pub(crate) fn firewall_batch(config: &str) -> Result<String, MultiUplinkCandidateError> {
     let sections = parse_uci_sections(config);
     let zone = find_wan_firewall_zone(&sections)?;
-    let has = |section: &UciSection, field: &str, value: &str| {
-        section
-            .lists
-            .get(field)
-            .is_some_and(|values| values.iter().any(|v| v == value))
-            || section
-                .options
-                .get(field)
-                .is_some_and(|values| values.split_whitespace().any(|v| v == value))
-    };
-    if has(zone, "device", "pppoe-wan") {
+    if zone.has("device", "pppoe-wan") {
         return Ok(String::new());
     }
-    if !has(zone, "network", "wan")
-        || has(zone, "device", "!pppoe-wan")
+    if !zone.has("network", "wan")
+        || zone.has("device", "!pppoe-wan")
         || sections.iter().any(|other| {
             other.kind == "zone"
                 && other.reference != zone.reference
-                && (has(other, "network", "wan") || has(other, "device", "pppoe-wan"))
+                && (other.has("network", "wan") || other.has("device", "pppoe-wan"))
         })
     {
         return Err(io::Error::other("single WAN firewall ownership is ambiguous").into());
@@ -88,29 +78,56 @@ pub(crate) fn network_batch(
         return Err(refuse().into());
     }
     let mut batch = port_changes.unwrap_or_default();
-    if let Some(connection) = connection {
-        if sections.iter().any(|s| {
-            s.kind == "interface"
-                && s.name != "wan"
-                && s.name != "wan6"
-                && (s.options.get("device").map(String::as_str) == Some(device)
-                    || (s.name.starts_with("ely_wan_") && s.is_managed()))
-        }) {
-            return Err(refuse().into());
+    if sections.iter().any(|s| {
+        s.kind == "interface"
+            && s.name != "wan"
+            && s.name != "wan6"
+            && ((connection.is_some() && s.option("device") == Some(device))
+                || (is_managed_line_name(&s.name) && s.is_managed()))
+    }) {
+        return Err(refuse().into());
+    }
+    let mut changes = Vec::new();
+    append_primary(&mut changes, &sections, wan, device, connection)?;
+    for change in changes {
+        if let UciMutation::SetOption {
+            section,
+            option,
+            value,
+            ..
+        } = &change
+        {
+            batch.push_str(&format!("set network.{section}.{option}='{value}'\n"));
+        } else {
+            batch.push_str(&format!("{} {}\n", change.verb(), change.argument()));
         }
-        append_connection(&mut batch, wan, device, connection)?;
+    }
+    batch.push_str("commit network\n");
+    Ok(batch)
+}
+
+// Keep the primary WAN's PPP defaults and IPv6 follower identical for
+// single-line edits, multi-line edits and a return to one connection.
+pub(super) fn append_primary(
+    changes: &mut Vec<UciMutation>,
+    sections: &[UciSection],
+    wan: &UciSection,
+    device: &str,
+    connection: Option<&UplinkConnection>,
+) -> Result<(), MultiUplinkCandidateError> {
+    if let Some(connection) = connection {
+        append_connection(changes, wan, device, connection)?;
     }
     let pppoe = connection.map_or_else(
         || wan.options.get("proto").is_some_and(|p| p == "pppoe"),
         |c| matches!(c, UplinkConnection::Pppoe { .. }),
     );
-    append_wan6(&mut batch, &sections, wan, device, pppoe);
-    batch.push_str("commit network\n");
-    Ok(batch)
+    append_wan6(changes, sections, wan, device, pppoe);
+    Ok(())
 }
 
 fn append_connection(
-    batch: &mut String,
+    changes: &mut Vec<UciMutation>,
     wan: &UciSection,
     device: &str,
     connection: &UplinkConnection,
@@ -143,7 +160,7 @@ fn append_connection(
         "username", "password", "ipaddr", "netmask", "gateway", "dns", "peerdns",
     ] {
         if wan.options.contains_key(field) || wan.lists.contains_key(field) {
-            batch.push_str(&format!("delete network.wan.{field}\n"));
+            changes.push(delete_wan_option(field));
         }
     }
     for mutation in mutations {
@@ -151,35 +168,25 @@ fn append_connection(
         {
             continue;
         }
-        if let Some(secret) = mutation.sensitive_batch_line() {
-            batch.push_str(&secret);
-        } else {
-            batch.push_str(&format!("{} {}\n", mutation.verb(), mutation.argument()));
-        }
+        changes.push(mutation);
     }
-    batch.push_str("set network.wan.defaultroute='1'\n");
+    changes.push(wan_option("defaultroute", "1"));
     if matches!(connection, UplinkConnection::Pppoe { .. }) {
-        batch.push_str(&format!(
-            "set network.wan.pppd_options='{LCP_OPTIONS}'\nset network.wan.{LCP_OWNER}='1'\n"
-        ));
+        changes.push(wan_option("pppd_options", LCP_OPTIONS));
+        changes.push(wan_option(LCP_OWNER, "1"));
     } else if owned_lcp {
         if wan.options.contains_key("pppd_options") {
-            batch.push_str("delete network.wan.pppd_options\n");
+            changes.push(delete_wan_option("pppd_options"));
         }
-        batch.push_str(&format!("delete network.wan.{LCP_OWNER}\n"));
+        changes.push(delete_wan_option(LCP_OWNER));
     }
-    batch.push_str(
-        if matches!(connection, UplinkConnection::StaticIpv4 { .. }) {
-            "set network.wan.peerdns='0'\n"
-        } else {
-            "set network.wan.peerdns='1'\n"
-        },
-    );
+    let use_peer_dns = !matches!(connection, UplinkConnection::StaticIpv4 { .. });
+    changes.push(wan_option("peerdns", if use_peer_dns { "1" } else { "0" }));
     Ok(())
 }
 
 fn append_wan6(
-    batch: &mut String,
+    changes: &mut Vec<UciMutation>,
     sections: &[UciSection],
     wan: &UciSection,
     device: &str,
@@ -203,7 +210,13 @@ fn append_wan6(
     });
     if follows_wan {
         let target = if pppoe { "@wan" } else { device };
-        batch.push_str(&format!("set network.wan6.device='{target}'\n"));
+        changes.push(set_option(
+            UciPackage::Network,
+            "wan6",
+            "device",
+            target,
+            false,
+        ));
     }
     // UCI drops empty options when importing a text configuration.
     let ipv6 = wan
@@ -221,18 +234,17 @@ fn append_wan6(
         && !wan.lists.contains_key("ipv6")
     {
         let before = ipv6.unwrap_or("unset");
-        batch.push_str(&format!(
-            "set network.wan.ipv6='1'\nset network.wan.{PREVIOUS_IPV6}='{before}'\n"
-        ));
+        changes.push(wan_option("ipv6", "1"));
+        changes.push(wan_option(PREVIOUS_IPV6, before));
     } else if owned && (!(follows_wan && pppoe) || ipv6 != Some("1")) {
         if ipv6 == Some("1") {
             if previous == Some("auto") {
-                batch.push_str("set network.wan.ipv6='auto'\n");
+                changes.push(wan_option("ipv6", "auto"));
             } else {
-                batch.push_str("delete network.wan.ipv6\n");
+                changes.push(delete_wan_option("ipv6"));
             }
         }
-        batch.push_str(&format!("delete network.wan.{PREVIOUS_IPV6}\n"));
+        changes.push(delete_wan_option(PREVIOUS_IPV6));
     }
 }
 

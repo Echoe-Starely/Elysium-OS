@@ -100,11 +100,14 @@ pub(crate) fn ensure_committed_ddns_startup(start_when_new: bool) -> io::Result<
 }
 
 pub(crate) fn start_committed_multiwan(roles: &[PlannedPortRole]) -> io::Result<bool> {
-    if roles
+    let physical_wans = roles
         .iter()
         .filter(|role| role.role == crate::contract::PortRole::Wan)
-        .count()
-        < 2
+        .count();
+    if physical_wans < 2
+        && !crate::uplink_settings::SavedNetwork::read()
+            .map_err(io::Error::other)?
+            .has_multi()
     {
         return Ok(false);
     }

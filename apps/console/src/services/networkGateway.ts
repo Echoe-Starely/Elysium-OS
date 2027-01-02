@@ -1,8 +1,10 @@
 import { t } from "./language";
 import {
   isNetworkChangeSnapshot,
+  isMultiUplinkPolicy,
   isNetworkPortInventory,
   isUplinkRuntimeSnapshot,
+  isUplinkProbe,
   isHomeNetworkSnapshot,
   isNetworkAccessSnapshot,
   type NetworkChangeSnapshot,
@@ -11,6 +13,7 @@ import {
   type MultiUplinkPolicy,
   type UplinkConnectionProfile,
   type UplinkRuntimeSnapshot,
+  type UplinkProbe,
   type HomeNetworkSettings,
   type HomeNetworkSnapshot,
   type NetworkAccessSettings,
@@ -18,6 +21,7 @@ import {
 } from "@elysium/os-contracts";
 import { networkPortInventoryFixture } from "../fixtures/networkPortInventory";
 import { authGateway, GatewayHttpError } from "./authGateway";
+import { physicalPortId } from "./networkUplinks";
 
 export interface NetworkGateway {
   readInventory(): Promise<NetworkPortInventory>;
@@ -42,7 +46,15 @@ export interface NetworkGateway {
 type GatewayFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 const defaultFetcher: GatewayFetcher = (input, init) => fetch(input, init);
 
-export class HttpNetworkGateway implements NetworkGateway {
+export interface UplinkProbeGateway {
+  readProbe(): Promise<UplinkProbe>;
+  startProbe(stableHardwareId: string, speedTest: boolean): Promise<UplinkProbe>;
+  cancelProbe(id: number): Promise<UplinkProbe>;
+}
+
+const probeEndpoint = "/api/v1/network/uplinks/probe";
+
+export class HttpNetworkGateway implements NetworkGateway, UplinkProbeGateway {
   constructor(
     private readonly fetcher: GatewayFetcher = defaultFetcher,
     private readonly csrfTokenProvider: () => string | null = () => authGateway.csrfToken(),
@@ -58,6 +70,18 @@ export class HttpNetworkGateway implements NetworkGateway {
 
   readUplinks(): Promise<UplinkRuntimeSnapshot> {
     return this.request("/api/v1/network/uplinks", { method: "GET" }, isUplinkRuntimeSnapshot);
+  }
+
+  readProbe(): Promise<UplinkProbe> {
+    return this.request(probeEndpoint, { method: "GET", cache: "no-store" }, isUplinkProbe);
+  }
+
+  startProbe(stableHardwareId: string, speedTest: boolean): Promise<UplinkProbe> {
+    return this.request(probeEndpoint, this.mutationRequest({ stableHardwareId, speedTest }), isUplinkProbe, 10_000);
+  }
+
+  cancelProbe(id: number): Promise<UplinkProbe> {
+    return this.request(probeEndpoint + "/cancel", this.mutationRequest({ id }), isUplinkProbe, 10_000);
   }
 
   readHomeNetwork(): Promise<HomeNetworkSnapshot> {
@@ -193,6 +217,8 @@ class DevelopmentNetworkGateway implements NetworkGateway {
   private change: NetworkChangeSnapshot["change"] = null;
   private reconnectAttempts = new Map<string, number>();
   private connectionTypes = new Map<string, UplinkRuntimeSnapshot["uplinks"][number]["connection"]>();
+  private policy: MultiUplinkPolicy | null = null;
+  private previousPolicy: MultiUplinkPolicy | null = null;
   private previousConnectionTypes: typeof this.connectionTypes | null = null;
   private previousInventory: NetworkPortInventory | null = null;
   private homeNetwork: HomeNetworkSnapshot = {
@@ -230,11 +256,14 @@ class DevelopmentNetworkGateway implements NetworkGateway {
     const now = Math.floor(Date.now() / 1000);
     const uplinks = this.inventory.ports
       .filter((port) => port.currentRole === "WAN")
-      .map((port, index) => ({
-        stableHardwareId: port.hardwareId,
+      .flatMap(port => [port.hardwareId, ...Array.from(this.connectionTypes.keys()).filter(
+        id => id !== port.hardwareId && physicalPortId(id) === port.hardwareId,
+      )].map(stableHardwareId => ({ port, stableHardwareId })))
+      .map(({ port, stableHardwareId }, index) => ({
+        stableHardwareId,
         kernelName: port.kernelName,
-        interfaceName: index === 0 ? "wan" : `ely_wan_${String(index + 1).padStart(3, "0")}`,
-        connection: this.connectionTypes.get(port.hardwareId) ?? "dhcp",
+        interfaceName: index === 0 ? "wan" : `ely_w${String(index + 1).padStart(3, "0")}`,
+        connection: this.connectionTypes.get(stableHardwareId) ?? "dhcp",
         state: "online" as const,
         reason: "none" as const,
         physicalLink: "connected" as const,
@@ -245,11 +274,11 @@ class DevelopmentNetworkGateway implements NetworkGateway {
         automaticReconnect: {
           enabled: true,
           state: "notNeeded" as const,
-          attempts: this.reconnectAttempts.get(port.hardwareId) ?? 0,
+          attempts: this.reconnectAttempts.get(stableHardwareId) ?? 0,
           nextAttemptAt: null,
         },
       }));
-    return { schemaVersion: 1, source: "simulation", observedAtEpochSeconds: now, uplinks };
+    return { schemaVersion: 1, source: "simulation", observedAtEpochSeconds: now, uplinks, policy: structuredClone(this.policy) };
   }
 
   async readHomeNetwork(): Promise<HomeNetworkSnapshot> {
@@ -275,18 +304,19 @@ class DevelopmentNetworkGateway implements NetworkGateway {
 
   async applyUplinks(
     roles: NetworkRoleAssignment[],
-    _policy: MultiUplinkPolicy,
+    policy: MultiUplinkPolicy,
     connections: UplinkConnectionProfile[],
   ): Promise<NetworkChangeSnapshot> {
     const wanIds = roles.filter((role) => role.role === "WAN")
       .map((role) => role.stableHardwareId);
-    if (roles.length !== this.inventory.ports.length
-      || wanIds.length < 2
-      || connections.length !== wanIds.length
-      || !wanIds.every((id) => connections.some((profile) => profile.stableHardwareId === id))) {
+    const ids = new Set(connections.map(profile => profile.stableHardwareId));
+    if (roles.length !== this.inventory.ports.length || !roles.some(role => role.role === "LAN")
+      || connections.length !== ids.size || !isMultiUplinkPolicy(policy, ids)
+      || !wanIds.every(id => ids.has(id))
+      || connections.some(profile => !wanIds.includes(physicalPortId(profile.stableHardwareId)))) {
       throw new Error(t('多线路设置必须完整覆盖端口和每条外网的连接方式', 'Assign every port and configure each WAN connection'));
     }
-    return this.applySimulation(roles, connections);
+    return this.applySimulation(roles, connections, policy);
   }
 
   async applyHomeNetwork(settings: HomeNetworkSettings): Promise<NetworkChangeSnapshot> {
@@ -320,12 +350,29 @@ class DevelopmentNetworkGateway implements NetworkGateway {
     return this.startSimulationChange();
   }
 
-  private applySimulation(roles: NetworkRoleAssignment[], profiles: UplinkConnectionProfile[]): NetworkChangeSnapshot {
+  private applySimulation(roles: NetworkRoleAssignment[], profiles: UplinkConnectionProfile[], policy: MultiUplinkPolicy | null = null): NetworkChangeSnapshot {
+    const types = new Map<string, UplinkRuntimeSnapshot["uplinks"][number]["connection"]>();
+    for (const { stableHardwareId: id, connection } of profiles) {
+      types.set(id, connection.type === "existingInterface" ? this.connectionTypes.get(id) ?? "dhcp"
+        : connection.type === "reusePppoe" ? "pppoe" : connection.type);
+    }
+    if (!profiles.length) {
+      const id = roles.find(role => role.role === "WAN")!.stableHardwareId;
+      types.set(id, this.connectionTypes.get(id) ?? "dhcp");
+    }
+    for (const [id, type] of types) {
+      const parent = physicalPortId(id);
+      if (id !== parent && (type !== "pppoe" || types.get(parent) !== "pppoe")) {
+        throw new Error(t("单线多拨需要宽带拨号。", "Additional sessions require PPPoE."));
+      }
+    }
     const snapshot = this.startSimulationChange();
     this.previousHomeNetwork = null;
     this.previousInventory = structuredClone(this.inventory);
-    this.previousConnectionTypes = new Map(this.connectionTypes);
-    for (const profile of profiles) this.connectionTypes.set(profile.stableHardwareId, profile.connection.type);
+    this.previousConnectionTypes = this.connectionTypes;
+    this.previousPolicy = this.policy;
+    this.connectionTypes = types;
+    this.policy = structuredClone(policy);
     this.inventory.ports = this.inventory.ports.map((port) => ({
       ...port,
       currentRole: roles.find((role) => role.stableHardwareId === port.hardwareId)?.role
@@ -354,7 +401,10 @@ class DevelopmentNetworkGateway implements NetworkGateway {
     this.previousInventory = null;
     if (this.previousHomeNetwork) this.homeNetwork = this.previousHomeNetwork;
     if (this.previousNetworkAccess) this.networkAccess = this.previousNetworkAccess;
-    if (this.previousConnectionTypes) this.connectionTypes = this.previousConnectionTypes;
+    if (this.previousConnectionTypes) {
+      this.connectionTypes = this.previousConnectionTypes;
+      this.policy = this.previousPolicy;
+    }
     this.previousConnectionTypes = null;
     this.previousHomeNetwork = null;
     this.previousNetworkAccess = null;
@@ -372,7 +422,7 @@ class DevelopmentNetworkGateway implements NetworkGateway {
 
   async reconnectUplink(stableHardwareId: string): Promise<UplinkRuntimeSnapshot> {
     if (!this.inventory.ports.some(
-      (port) => port.hardwareId === stableHardwareId && port.currentRole === "WAN",
+      (port) => port.hardwareId === physicalPortId(stableHardwareId) && port.currentRole === "WAN",
     )) {
       throw new Error(t('只能重新连接当前外网线路', 'Only the current WAN connection can reconnect'));
     }
@@ -507,3 +557,5 @@ export function createNetworkGateway(
 }
 
 export const networkGateway = createNetworkGateway();
+// Diagnostics must never report a synthetic result if the router is unreachable.
+export const uplinkProbeGateway: UplinkProbeGateway = new HttpNetworkGateway();

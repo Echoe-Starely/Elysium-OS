@@ -46,6 +46,8 @@ pub(crate) fn identify(method: &str, path: &str) -> Option<Action> {
         "network/change/connection" => Action("修改上网方式", "Change connection"),
         "network/change/uplinks" => Action("调整多线路设置", "Change uplinks"),
         "network/uplinks/reconnect" => Action("重新连接外网", "Reconnect uplink"),
+        "network/uplinks/probe" => Action("检测单线多拨", "Test concurrent PPPoE sessions"),
+        "network/uplinks/probe/cancel" => Action("停止多拨检测", "Stop PPPoE test"),
         "network/home" => Action("修改局域网设置", "Change LAN settings"),
         "network/access" => Action("修改访问规则", "Change access rules"),
         s if s.starts_with("network/change/") && s.ends_with("/undo") => {

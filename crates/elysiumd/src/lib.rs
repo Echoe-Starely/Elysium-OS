@@ -3,6 +3,7 @@ pub mod auth;
 mod container_archive_preflight;
 mod container_deployment_policy;
 pub mod contract;
+mod dial_probe;
 pub mod first_boot;
 pub mod home_network;
 mod http_transport;
@@ -176,6 +177,7 @@ pub mod system_update_bundle;
 #[cfg(target_os = "linux")]
 pub mod system_update_install;
 pub mod uplink_runtime;
+mod uplink_settings;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "package_snapshot_loop_memory_tests.rs"]
