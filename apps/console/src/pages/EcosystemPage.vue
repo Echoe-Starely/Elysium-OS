@@ -209,11 +209,20 @@ onDeactivated(() => {
 }
 .native-apps {
   display: grid;
-  align-items: start;
   gap: 1.25rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr));
+  /* Match app summaries even when stacked, and let update details use the space they need. */
+  grid-auto-rows: 1fr auto;
 }
-.native-app { display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem; min-width: 0; }
+.native-app {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  min-width: 0;
+}
 .app-info { display: grid; grid-template-columns:auto minmax(0, 1fr); gap: 0.375rem 1rem; align-items: start; }
 .app-card-logo {
   grid-row:1 / 3; align-self:center; inline-size:5.5rem; block-size:3.25rem;

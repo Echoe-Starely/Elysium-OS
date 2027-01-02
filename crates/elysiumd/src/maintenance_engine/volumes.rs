@@ -177,7 +177,9 @@ pub fn check_target(disk: &Path, r: Region, volume: &str, g: &Geometry) -> io::R
         .ok_or_else(|| refused("unknown volume"))?;
     let raw = File::open(disk)?;
     let fs = Filesystem::inspect(&raw, r, &g.ids[i])?;
-    if !(g.roots_unchanged() && i < g.root_count()) && fs.bytes != filesystem_target(&raw, r.offset, r.bytes)? {
+    if !(g.roots_unchanged() && i < g.root_count())
+        && fs.bytes != filesystem_target(&raw, r.offset, r.bytes)?
+    {
         return Err(refused("resized filesystem capacity differs"));
     }
     check(disk, r, volume, g, true)
@@ -273,6 +275,15 @@ fn next_data(file: &File, position: u64, size: u64) -> io::Result<u64> {
     }
 }
 
+// Only skip whole chunks of the immutable recovery file. A chunk straddling
+// data and a hole, or a filesystem without SEEK_DATA, takes the normal path.
+fn whole_hole(file: &File, next: &mut u64, at: u64, len: usize, size: u64) -> io::Result<bool> {
+    if *next <= at {
+        *next = next_data(file, at, size)?;
+    }
+    Ok(*next >= at + len as u64)
+}
+
 fn has_nonzero_bytes(chunk: &[u8]) -> bool {
     // The word-wise reduction vectorizes on x86, including CPUs without SHA instructions.
     let mut words = chunk.chunks_exact(8);
@@ -281,24 +292,28 @@ fn has_nonzero_bytes(chunk: &[u8]) -> bool {
 }
 
 fn indexed_hash(file: &File, start: u64, size: u64, sparse: bool) -> io::Result<String> {
+    let mut next = 0;
+    indexed_digest(size, |at, buffer| {
+        if sparse && whole_hole(file, &mut next, at, buffer.len(), size)? {
+            return Ok(false);
+        }
+        file.read_exact_at(buffer, start + at)?;
+        Ok(has_nonzero_bytes(buffer))
+    })
+}
+
+fn indexed_digest(
+    size: u64,
+    mut read_nonzero: impl FnMut(u64, &mut [u8]) -> io::Result<bool>,
+) -> io::Result<String> {
     // The length and every nonzero 1 MiB chunk at its unique logical offset
     // completely specify the image, independent of the host's hole boundaries.
     // For a raw disk, always read every destination byte (including zero regions).
     let mut hash = Sha256::new();
     hash.update(b"Elysium indexed 1 MiB chunks v1\0");
     hash.update(size.to_le_bytes());
-    let mut data = 0;
     visit("checking image contents", size, |at, buffer| {
-        if sparse {
-            if data <= at {
-                data = next_data(file, at, size)?;
-            }
-            if data >= at + buffer.len() as u64 {
-                return Ok(());
-            }
-        }
-        file.read_exact_at(buffer, start + at)?;
-        if has_nonzero_bytes(buffer) {
+        if read_nonzero(at, buffer)? {
             hash.update(at.to_le_bytes());
             hash.update(buffer);
         }
@@ -306,6 +321,23 @@ fn indexed_hash(file: &File, start: u64, size: u64, sparse: bool) -> io::Result<
     })?;
     Ok(format!("{:x}", hash.finalize()))
 }
+
+// Dirty holes can span most of a reused disk. Bound the list of writes to
+// recheck, not the volume size. Never assume discard returns zeroes.
+fn check_cleared(raw: &File, pending: &mut Vec<(u64, usize)>, buf: &mut [u8]) -> io::Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    raw.sync_all()?;
+    for (offset, len) in pending.drain(..) {
+        raw.read_exact_at(&mut buf[..len], offset)?;
+        if has_nonzero_bytes(&buf[..len]) {
+            return Err(refused("cleared destination readback differs"));
+        }
+    }
+    Ok(())
+}
+
 fn clone_allocated_blocks(disk: &Path, region: Region, destination: &Path) -> io::Result<()> {
     let source = LoopDevice::attach(disk, region.offset, region.bytes, true)?;
     let mut child = Command::new("/usr/sbin/e2image")
@@ -370,33 +402,78 @@ pub fn install(
     // regardless of how far the previous boot reached, including an overlapping move.
     let mut existing = vec![0; CHUNK];
     let mut first_write = true;
+    let sparse = matches!(hash_mode, ImageHash::IndexedChunksV1);
+    if sparse && source.metadata()?.len() != r.bytes {
+        return Err(refused("recovery image length differs"));
+    }
+    let mut write_chunk = |at: u64, bytes: &[u8]| -> io::Result<()> {
+        raw.write_all_at(bytes, r.offset + at)?;
+        if first_write {
+            raw.sync_data()?;
+            first_write = false;
+            eprintln!(
+                "Elysium maintenance destination write durable: volume={volume}, offset={at}"
+            );
+        }
+        #[cfg(test)]
+        super::tests::interrupt_chunk(raw)?;
+        Ok(())
+    };
     eprintln!(
         "Elysium maintenance installing {volume} ({} MiB).",
         r.bytes >> 20
     );
     let started = Instant::now();
+    let mut next = 0;
+    let mut deferred = 0u64;
     visit("installing", r.bytes, |at, buf| {
+        if sparse && whole_hole(source, &mut next, at, buf.len(), r.bytes)? {
+            deferred += buf.len() as u64;
+            return Ok(());
+        }
         source.read_exact_at(buf, at)?;
         raw.read_exact_at(&mut existing[..buf.len()], r.offset + at)?;
         if existing[..buf.len()] != *buf {
-            raw.write_all_at(buf, r.offset + at)?;
-            if first_write {
-                raw.sync_data()?;
-                first_write = false;
-                eprintln!(
-                    "Elysium maintenance destination write durable: volume={volume}, offset={at}"
-                );
-            }
-            #[cfg(test)]
-            super::tests::interrupt_chunk(raw)?;
+            write_chunk(at, buf)?;
         }
         Ok(())
     })?;
     raw.sync_all()?;
-    eprintln!("Elysium maintenance verifying installed {volume}.");
+    eprintln!(
+        "Elysium maintenance verifying installed {volume}. Checking all {} MiB, including {} MiB of sparse space. Keep power on.",
+        r.bytes >> 20,
+        deferred >> 20
+    );
     let copied = started.elapsed();
     let verifying = Instant::now();
-    if hash_mode.target(raw, r)? != expected {
+    let actual = if deferred == 0 {
+        hash_mode.target(raw, r)?
+    } else {
+        // Read every target byte after syncing the payload. Most holes are
+        // already zero. Clear stale contents only in proven source holes and
+        // independently re-read every such write before accepting the digest.
+        let mut pending = Vec::new();
+        let mut next = 0;
+        let digest = indexed_digest(r.bytes, |at, buf| {
+            raw.read_exact_at(buf, r.offset + at)?;
+            if !has_nonzero_bytes(buf) {
+                return Ok(false);
+            }
+            if !whole_hole(source, &mut next, at, buf.len(), r.bytes)? {
+                return Ok(true);
+            }
+            buf.fill(0);
+            write_chunk(at, buf)?;
+            pending.push((r.offset + at, buf.len()));
+            if pending.len() == 256 {
+                check_cleared(raw, &mut pending, &mut existing)?;
+            }
+            Ok(false)
+        })?;
+        check_cleared(raw, &mut pending, &mut existing)?;
+        digest
+    };
+    if actual != expected {
         return Err(refused("installed filesystem hash differs"));
     }
     eprintln!(

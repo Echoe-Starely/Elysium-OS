@@ -77,7 +77,28 @@ watch(confirmPanel, panel => {
   panel.focus({ preventScroll: true });
   panel.scrollIntoView({ block: "nearest" });
 }, { flush: "post" });
-const restartRequested = ref(false);
+const storageActive = ref(true);
+const pendingRestart = ref<{ id: string; started: number }>();
+const restartRequested = computed(() => !!pendingRestart.value);
+const waitingForRestart = computed(() => storageActive.value && !maintenanceError.value ? pendingRestart.value : undefined);
+const waitedSeconds = ref(0);
+const waited = computed(() => {
+  const minutes = Math.floor(waitedSeconds.value / 60), seconds = waitedSeconds.value % 60;
+  return minutes ? t(`已等待 ${minutes} 分 ${seconds} 秒`, `Waiting for ${minutes}m ${seconds}s`)
+    : t(`已等待 ${seconds} 秒`, `Waiting for ${seconds}s`);
+});
+watch(waitingForRestart, (restart, _, onCleanup) => {
+  if (!restart) return;
+  const tick = () => { waitedSeconds.value = Math.floor((performance.now() - restart.started) / 1000); };
+  tick();
+  const timer = window.setInterval(tick, 1000);
+  onCleanup(() => window.clearInterval(timer));
+});
+// Reuse the console's successful snapshot reads as the reconnection signal.
+// The maintenance environment itself has no HTTP endpoint.
+watch([() => props.snapshot, storageActive], ([snapshot, active]) => {
+  if (active && snapshot && waitingForRestart.value) void readMaintenance();
+});
 let readGeneration = 0;
 let maintenanceRead: Promise<void> | undefined;
 const nativeCapacity = ref<InstanceType<typeof NativeCapacity>>();
@@ -274,14 +295,32 @@ function readMaintenance() {
 async function loadMaintenance(generation: number) {
   try {
     const value=await storageMaintenanceGateway.read();
+    if (generation !== readGeneration || (restartRequested.value && !storageActive.value)) return;
+    const restart = pendingRestart.value;
+    const power = restart && value.task?.state === "armed"
+      ? await systemPowerGateway.readTask() : null;
     if (generation === readGeneration) {
       maintenance.value = value;
       gptCheck.value = value.gptCheck;
       maintenanceError.value = "";
       if (value.planId !== rejectedPlanId.value || value.gptCheck?.status === "ready") rejectedPlanId.value = "";
+      if (restart && !armed.value) {
+        pendingRestart.value = undefined;
+        void refreshCapacity();
+      } else if (restart && power?.id !== restart.id) {
+        maintenanceError.value = t("设备已连接，但维护计划仍待执行。请重新检查或重新登录核对。", "The router is online, but maintenance is still pending. Check again or sign in again to verify.");
+      } else if (power?.state === "failed") {
+        pendingRestart.value = undefined;
+        maintenanceError.value = t("设备未执行重启，请检查设备状态后重试。", "The router did not restart. Check its status and try again.");
+      }
     }
   } catch (error) {
     if (generation === readGeneration) {
+      if (restartRequested.value) {
+        if (error instanceof GatewayHttpError && [401, 403].includes(error.status)) emit("sessionExpired");
+        else if (error instanceof MaintenanceGptError) maintenanceError.value = t("无法核对分区表，请重新检查。", "Unable to verify the partition table. Check again.");
+        return;
+      }
       maintenance.value = undefined;
       gptCheck.value = error instanceof MaintenanceGptError ? error.check : undefined;
       maintenanceError.value = "暂时无法取得离线维护计划，请重新检查。";
@@ -388,6 +427,7 @@ async function applyPartitionDraft() {
   }
 }
 async function refreshCapacity() {
+  if (restartRequested.value) return readMaintenance();
   await Promise.all([nativeCapacity.value?.refresh(), loadDisks(), loadPool(), usageDetails.value?.refresh()]);
 }
 async function maintenanceAction(action:"prepare"|"convert"|"cancel"|"restart") {
@@ -406,7 +446,8 @@ async function maintenanceAction(action:"prepare"|"convert"|"cancel"|"restart") 
     } else if (action==="cancel" && plan.task?.state==="armed") {
       maintenance.value=await storageMaintenanceGateway.cancel(plan.planId,token); resetPartitionDraft();
     } else if (action==="restart" && plan.task?.state==="armed") {
-      await systemPowerGateway.submit("restart",token); restartRequested.value=true;
+      const { id } = await systemPowerGateway.submit("restart",token);
+      pendingRestart.value = { id, started: performance.now() };
     }
   } catch (error) {
     if(action === "restart") {
@@ -462,13 +503,17 @@ function rememberVisibleStorage() {
     });
   }
 }
-function listenForReload() { globalThis.addEventListener?.("pagehide", rememberVisibleStorage); }
+function enterStorage() {
+  storageActive.value = true;
+  globalThis.addEventListener?.("pagehide", rememberVisibleStorage);
+}
 function leaveStorage() {
+  storageActive.value = false;
   globalThis.removeEventListener?.("pagehide", rememberVisibleStorage);
   closePartitionEditor();
 }
-onMounted(() => { listenForReload(); void loadPool(); void loadDisks(); });
-onActivated(listenForReload);
+onMounted(() => { enterStorage(); void loadPool(); void loadDisks(); });
+onActivated(enterStorage);
 onDeactivated(leaveStorage);
 onBeforeUnmount(leaveStorage);
 </script>
@@ -512,7 +557,7 @@ onBeforeUnmount(leaveStorage);
     <OsGlass ref="partitionCard" class="card partition-tool" :style="partitionCardStyle">
       <div class="card-head"><div><h2>{{ t('容量分配', 'Disk allocation') }}</h2><p>{{ t('在系统、应用与文件之间分配磁盘空间。', 'Divide space between the system and app data.') }}</p></div>
         <div class="partition-tools">
-          <ActionButton :disabled="maintenanceBusy || restartRequested" :action="refreshCapacity">{{ t("重新检查", "Check again") }}</ActionButton>
+          <ActionButton :disabled="maintenanceBusy" :action="refreshCapacity">{{ t("重新检查", "Check again") }}</ActionButton>
           <button v-if="(partitionDraft || restoringLayout) && !armed" type="button" class="pill partition-open" aria-haspopup="dialog"
             :disabled="!partitionDraft || maintenanceBusy || restartRequested" @click="openPartitionEditor()">
             <span :class="{ concealed: draftChanged }">{{ t("调整分区", "Resize partitions") }}</span>
@@ -528,7 +573,16 @@ onBeforeUnmount(leaveStorage);
       <p v-else>{{ t("等待设备提供完整磁盘布局。", "Waiting for the complete disk layout.") }}</p>
       <p v-if="restoringLayout?.lastTask === 'succeeded' && !maintenanceLoaded" role="status">{{ t('上次分区调整已完成，容量已由设备重新读取。', 'Partition changes complete. Capacity updated.') }}</p>
       <p v-else-if="restoringLayout?.lastTask === 'cancelled' && !maintenanceLoaded" role="status">{{ t('维护计划已取消。', 'Maintenance cancelled.') }}</p>
-      <template v-if="partitionDraft">
+      <section v-if="restartRequested" class="partition-editor">
+        <h3 role="status">{{ t("重启请求已受理", "Restart accepted") }}</h3>
+        <p v-if="maintenanceError" role="alert">{{ maintenanceError }}</p>
+        <template v-else>
+          <p role="timer">{{ waited }}</p>
+          <p>{{ t("网络和管理页可能中断数分钟或更久。请勿断电或强制重启。可给软路由接上显示器查看进度。", "The network and console may be offline for several minutes or longer. Do not power off or force a restart. Connect a monitor to the router to see progress.") }}</p>
+          <p>{{ t("恢复连接后此页会自动检查结果，也可重新登录查看。", "This page checks the result on reconnection. You can also sign in again to check.") }}</p>
+        </template>
+      </section>
+      <template v-else-if="partitionDraft">
         <p v-if="draftWarning" role="alert">{{ draftWarning }}</p>
         <div v-if="maintenance?.canMigrateToSingle && !armed && maintenanceToken" class="partition-editor">
           <button type="button" class="pill" aria-haspopup="dialog" :disabled="maintenanceBusy || !canMigrate"
@@ -537,9 +591,9 @@ onBeforeUnmount(leaveStorage);
         <section v-if="maintenance?.task?.state === 'armed'" class="partition-editor" :aria-label="t('待执行的维护计划', 'Pending maintenance')">
           <h3>{{ maintenance.task.operation === 'convertToSingle' ? t('单系统迁移已就绪', 'Single-system migration ready') : t('分区计划已就绪', 'Partition plan ready') }}</h3>
           <p>{{ t(`重启后将系统空间调整至 ${bytes(maintenance.task.systemBytes!)} GiB，应用空间调整至 ${bytes(maintenance.task.applicationsBytes!)} GiB。`, `After restart, the system will have ${bytes(maintenance.task.systemBytes!)} GiB and apps will have ${bytes(maintenance.task.applicationsBytes!)} GiB.`) }}</p>
-          <p>{{ t('设备会离线复制和校验分区。大分区可能需要数分钟或更久，请保持通电。完成后设备会自动启动。', 'The device copies and verifies partitions offline, then starts automatically. Large partitions may take several minutes or longer. Keep the device powered on.') }}</p>
-          <p v-if="restartRequested" role="status">{{ t('设备已受理重启请求。恢复联网后，可以在此页查看结果。', 'Restart accepted. Return here once the device reconnects.') }}</p>
-          <div v-else class="partition-editor-actions">
+          <p v-if="maintenance.task.operation !== 'convertToSingle'">{{ t('设备会读回整个应用分区进行校验，即使只用了少量空间，也可能需要数分钟或更久。', 'The router reads back the entire app partition to verify it. This can take several minutes or longer even when little space is used.') }}</p>
+          <p>{{ t('维护期间网络和管理页会暂时断开。请勿断电或强制重启。完成后设备会自动启动。', 'The network and console will be offline during maintenance. Do not power off or force a restart. The router starts automatically when finished.') }}</p>
+          <div class="partition-editor-actions">
             <ActionButton :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('cancel')">{{ t('取消维护计划', 'Cancel maintenance') }}</ActionButton>
             <ActionButton class="primary" :disabled="maintenanceBusy || !maintenanceToken" :action="() => maintenanceAction('restart')">{{ t('重启并应用分区', 'Restart and apply changes') }}</ActionButton>
           </div>
@@ -547,7 +601,7 @@ onBeforeUnmount(leaveStorage);
         <p v-else-if="maintenance?.task?.state === 'succeeded'" role="status">{{ t('上次分区调整已完成，容量已由设备重新读取。', 'Partition changes complete. Capacity updated.') }}</p>
         <p v-else-if="maintenance?.task?.state === 'refused' || maintenance?.task?.state === 'failed'" role="status">{{ t('上次分区调整未完成。', 'The last partition change did not finish.') }} {{ refusalReason }}</p>
         <p v-else-if="maintenance?.task?.state === 'cancelled'" role="status">{{ t('维护计划已取消。', 'Maintenance cancelled.') }}</p>
-        <p v-if="maintenanceError" role="alert">{{ storageText(maintenanceError) }}</p>
+        <p v-if="maintenanceError" class="partition-notice" role="alert">{{ storageText(maintenanceError) }}</p>
       </template>
     </OsGlass>
     <StorageDisksPanel :snapshot="disks" :loading="disksLoading" @refresh="loadDisks" @session-expired="emit('sessionExpired')" />
@@ -592,7 +646,7 @@ onBeforeUnmount(leaveStorage);
         </section>
         <section>
           <h3>{{ t("分配空间", "Assign free space") }}</h3>
-          <p>{{ t("选择目标区域和要增加的容量。", "Choose a partition and how much space to add.") }}</p>
+          <p>{{ t("只扩展应用空间通常无需重启。调整系统空间需重启并移动应用分区。", "Expanding app storage alone usually needs no restart. Resizing the system moves the app partition and requires a restart.") }}</p>
           <OsSelect :label="t('目标区域', 'Destination')" v-model="allocationTarget" :options="partitionOptions" :disabled="maintenanceBusy" />
           <label class="partition-number">{{ t("分配容量（GiB）", "Add (GiB)") }}
             <input v-model.number="allocationGiB" type="number" min="0" :max="maxAllocationGiB" step="any" :disabled="maintenanceBusy">
@@ -613,7 +667,7 @@ onBeforeUnmount(leaveStorage);
         <strong>{{ offlineChange ? t("确认离线分区计划", "Confirm offline changes") : t("确认扩展应用空间", "Confirm app storage expansion") }}</strong>
         <p>{{ t("系统", "System") }} {{ bytes(originalPartitionDraft.systemBytes) }} → {{ bytes(partitionDraft.systemBytes) }} GiB ·
           {{ t("应用", "Apps") }} {{ bytes(originalPartitionDraft.applicationsBytes) }} → {{ bytes(partitionDraft.applicationsBytes) }} GiB.
-          {{ offlineChange ? t("确认后可选择重启时间。", "Choose when to restart after confirming.") : t("确认后设备将开始扩展。", "Expansion starts when you confirm.") }}</p>
+          {{ offlineChange ? t("确认后可选择何时重启。维护期间网络和管理页可能中断数分钟或更久。", "Choose when to restart after confirming. The network and console may be offline for several minutes or longer.") : t("确认后开始在线扩展，通常无需重启。", "Online expansion starts when you confirm. A restart is usually unnecessary.") }}</p>
       </div>
       <p v-if="pendingInput && draftChanged" class="partition-notice" role="status">{{ t("请先预览新输入的容量，或清空输入后继续。", "Preview the new amount or clear the input before continuing.") }}</p>
       <div class="partition-editor-actions">
@@ -664,6 +718,8 @@ onBeforeUnmount(leaveStorage);
 .edit-intro { font-size:14px; color:var(--os-muted); line-height:1.55; margin:4px 0 20px; }
 .partition-notice { margin:14px 0 0; color:var(--os-muted); font-size:13px; }
 .partition-editor { margin-top:20px; padding-top:20px; border-top:1px solid var(--os-divider); }
+.partition-tool .partition-editor p { margin-top:8px; }
+.partition-editor [role=timer] { font-variant-numeric:tabular-nums; }
 .partition-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:42px; }
 .partition-editor-grid section { display:flex; flex-direction:column; align-items:flex-start; gap:12px; min-width:0; }
 .partition-editor-grid h3 { font-size:16px; }

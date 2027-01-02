@@ -109,15 +109,18 @@ const editedName = ref("");
 const otherProfiles = computed(() => profiles.value.filter(item => item.name !== presetId));
 const presetProfile = computed(() => profiles.value.find(item => item.name === presetId));
 const preset = ref(newPreset());
-const originalPreset = ref(JSON.stringify(preset.value));
-const presetDirty = computed(() => originalPreset.value !== JSON.stringify(preset.value));
+// Track edits to form fields only. The stored YAML stays in memory for a safe merge.
+function formSnapshot({ subscriptions, landings, preconnect }: ReturnType<typeof newPreset>) {
+  return JSON.stringify({ subscriptions, landings, preconnect });
+}
+const originalPreset = ref(formSnapshot(preset.value));
+const presetDirty = computed(() => originalPreset.value !== formSnapshot(preset.value));
 const presetRevision = ref<string>();
-const manualPreset = ref(false);
+const presetUnavailable = computed(() => !!presetProfile.value && !presetRevision.value && !presetDirty.value);
 function setPreset(draft: ReturnType<typeof newPreset>, revision?: string) {
   preset.value = draft;
-  originalPreset.value = JSON.stringify(draft);
+  originalPreset.value = formSnapshot(draft);
   presetRevision.value = revision;
-  manualPreset.value = false;
 }
 watch(() => props.session?.csrfToken, () => { setPreset(newPreset()); editors.delete(presetId); });
 const editors = reactive(new Map<string, { source: WorldConfigSource; draft: string }>());
@@ -462,18 +465,21 @@ async function loadEditor(useLatestRevision = false, resetDraft = false) {
   try {
     const source = await gateway.source(name, token);
     if (request !== sourceRequest) return;
+    // The reserved profile never enters the general YAML/subscription editor.
     if (name === presetId) {
       const parsed = source.kind === "subscription" ? undefined : readPreset(source.content);
-      if (presetDirty.value && !resetDraft && (!parsed || presetRevision.value !== source.revision)) {
-        editorError.value = "预设已在其他页面更改。草稿已保留，请重新读取后再编辑。";
+      if (presetDirty.value && !resetDraft) {
+        if (!parsed || presetRevision.value !== source.revision || preset.value.source !== parsed.source) {
+          editorError.value = "预设已在其他页面更改。草稿已保留，请重新读取后再编辑。";
+        }
         return;
       }
-      manualPreset.value = !parsed;
-      if (parsed) {
-        if (resetDraft || !presetDirty.value) setPreset(parsed, source.revision);
-        editors.delete(name);
-        return;
+      if (parsed) setPreset(parsed, source.revision);
+      else {
+        setPreset(newPreset());
+        editorError.value = "暂时无法读取预设中的订阅和落地。原配置已保留，编辑已暂停。";
       }
+      return;
     }
     const current = editors.get(name);
     if (!resetDraft && current && current.draft !== sourceText(current.source)) {
@@ -620,7 +626,7 @@ function refreshSummary(receipt: WorldTask["receipt"], subscription: boolean) {
 }
 
 async function savePreset() {
-  if (!editorWritable.value || manualPreset.value || presetProblem(preset.value)) return;
+  if (editedName.value !== presetId || !editorWritable.value || presetUnavailable.value || presetProblem(preset.value)) return;
   let revision = presetRevision.value;
   if (revision !== presetProfile.value?.revision) {
     editorError.value = "预设已更改，请重新读取后再编辑。";
@@ -638,7 +644,9 @@ async function savePreset() {
   }
   const changed = presetDirty.value || !revision;
   if (changed) {
-    const text = buildPreset(preset.value);
+    let text: string;
+    try { text = buildPreset(preset.value); }
+    catch { error.value = "无法完整保留原配置，未保存本次修改。"; return; }
     const normalized = readPreset(text);
     if (!normalized) { error.value = "无法完整回读预设，请检查订阅和落地信息。"; return; }
     const blob = yamlBlob(text);
@@ -850,8 +858,7 @@ onBeforeUnmount(() => {
               <ActionButton plain class="world-tile world-source-item" :aria-pressed="editedName === presetId"
                 :disabled="busy" :action="() => chooseEditor(presetId)">
                 <strong>Elysium.yaml</strong>
-                <span v-if="presetProfile?.active" class="world-chip" data-status="ready">当前使用</span>
-                <span v-else class="world-chip">{{ manualPreset ? "已有配置" : "预设" }}</span>
+                <span class="world-chip" :data-status="presetProfile?.active ? 'ready' : undefined">{{ presetProfile?.active ? "预设 · 当前使用" : "预设" }}</span>
               </ActionButton>
               <ActionButton v-for="item in otherProfiles" :key="item.name" plain class="world-tile world-source-item"
                 :aria-pressed="item.name === editedName" :aria-label="'编辑 ' + item.name" :disabled="busy"
@@ -866,18 +873,17 @@ onBeforeUnmount(() => {
           </OsGlass>
 
           <OsGlass class="card world-source-detail" :aria-busy="editorLoading">
-            <template v-if="editedName === presetId && !manualPreset">
-              <p v-if="editorLoading" class="world-editor-status" role="status">正在读取预设…</p>
-              <template v-else-if="editorError">
+            <template v-if="editedName === presetId">
+              <p v-if="editorLoading && presetUnavailable" class="world-editor-status" role="status">正在读取预设…</p>
+              <template v-if="editorError">
                 <p class="world-editor-status world-editor-error" role="alert">{{ editorError }}</p>
-                <ActionButton :action="() => loadEditor(true, true)" :disabled="busy">重新读取并放弃草稿</ActionButton>
+                <ActionButton :action="() => loadEditor(true, true)" :disabled="busy || editorLoading">{{ presetDirty ? "重新读取并放弃草稿" : "重新读取" }}</ActionButton>
               </template>
-              <WorldPresetEditor v-else :draft="preset" :disabled="!editorWritable" :dirty="presetDirty"
+              <WorldPresetEditor :draft="preset" :unavailable="presetUnavailable" :disabled="!editorWritable || presetUnavailable" :dirty="presetDirty"
                 :saved="!!presetRevision" :active="!!presetProfile?.active" :save="savePreset"
                 :activate="activateEditedProfile" :reset="() => loadEditor(true, true)" />
             </template>
             <template v-else-if="editedProfile">
-              <p v-if="editedName === presetId" class="world-editor-status">同名配置含有自定义内容，已保留原编辑方式。</p>
               <div class="world-card-title world-source-heading">
                 <div><h2>{{ editedProfile.name }}</h2>
                   <small>{{ editedProfile.kind === 'subscription' ? '订阅链接' : 'YAML' }} · {{ editedProfile.nodes }} 个内置节点 · {{ editedProfile.groups }} 个策略组</small></div>

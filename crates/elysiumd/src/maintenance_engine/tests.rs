@@ -122,6 +122,74 @@ fn sparse_receipt_checks_holes_positions_lengths_and_legacy_recovery() {
 }
 
 #[test]
+fn sparse_install_replays_dirty_holes_and_preserves_adjacent_bytes() {
+    let tmp = Temp::new();
+    let open = |name: &str| {
+        File::options()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(tmp.0.join(name))
+            .unwrap()
+    };
+    let image = open("recovery");
+    let raw = open("target");
+    let region = Region {
+        offset: MIB,
+        bytes: 5 * MIB + 17,
+    };
+    let end = region.offset + region.bytes;
+    image.set_len(region.bytes).unwrap();
+    let payload = b"spans two chunks";
+    image.write_all_at(payload, 2 * MIB - 3).unwrap();
+    image.sync_all().unwrap();
+    raw.write_all_at(b"<", region.offset - 1).unwrap();
+    raw.write_all_at(b">", end).unwrap();
+    raw.write_all_at(payload, region.offset + 2 * MIB - 3)
+        .unwrap();
+    for at in [region.offset, region.offset + 4 * MIB + 1, end - 1] {
+        raw.write_all_at(b"x", at).unwrap();
+    }
+
+    let mode = volumes::ImageHash::IndexedChunksV1;
+    let receipt = mode.recovery(&image, region.bytes).unwrap();
+    let install = || volumes::install(&image, &raw, region, &receipt, mode, "data");
+    INTERRUPT.set(true);
+    assert!(
+        install()
+            .unwrap_err()
+            .to_string()
+            .contains("fixture stopped")
+    );
+    assert_ne!(mode.target(&raw, region).unwrap(), receipt);
+    install().unwrap();
+    install().unwrap();
+    assert_eq!(mode.target(&raw, region).unwrap(), receipt);
+    assert_eq!(
+        volumes::hash_extent(&raw, region.offset, region.bytes).unwrap(),
+        volumes::hash_extent(&image, 0, region.bytes).unwrap()
+    );
+    let mut guard = [0; 1];
+    for (at, value) in [(region.offset - 1, b'<'), (end, b'>')] {
+        raw.read_exact_at(&mut guard, at).unwrap();
+        assert_eq!(guard, [value]);
+    }
+    assert!(volumes::install(&image, &raw, region, "bad", mode, "data").is_err());
+    let legacy = volumes::ImageHash::FullSha256;
+    let full = legacy.recovery(&image, region.bytes).unwrap();
+    raw.write_all_at(b"old data", region.offset).unwrap();
+    volumes::install(&image, &raw, region, &full, legacy, "data").unwrap();
+    assert_eq!(legacy.target(&raw, region).unwrap(), full);
+    image.set_len(region.bytes - 1).unwrap();
+    assert!(
+        install()
+            .unwrap_err()
+            .to_string()
+            .contains("length differs")
+    );
+}
+
+#[test]
 fn single_system_plan_publishes_exactly_three_partitions_and_preserves_roots() {
     let dir = Temp::new();
     let j = single_job();
