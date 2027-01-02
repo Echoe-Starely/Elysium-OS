@@ -27,6 +27,34 @@ pub(super) fn validate_request<'a>(
 #[cfg(target_os = "linux")]
 pub(super) use linux::*;
 
+// The default mwan3 configuration has reserved slots. Find the second
+// interface's active table rather than assuming it will be table 2.
+#[cfg(any(target_os = "linux", test))]
+fn routes_ready(routes: &str) -> bool {
+    ["pppoe-wan", "pppoe-ely_w002"].iter().all(|device| {
+        routes
+            .lines()
+            .filter(|line| line.starts_with("default "))
+            .any(|line| {
+                let mut fields = line.split_whitespace();
+                if fields.find(|&s| s == "dev").is_none()
+                    || fields.next() != Some(*device)
+                    || fields.find(|&s| s == "table").is_none()
+                {
+                    return false;
+                }
+                let Some(table) = fields.next().and_then(|s| s.parse::<u32>().ok()) else {
+                    return false;
+                };
+                (1..=60).contains(&table)
+                    && (table == 1) == (*device == "pppoe-wan")
+                    && routes
+                        .lines()
+                        .any(|s| s.contains(&format!(" dev br-lan table {table} ")))
+            })
+    })
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::super::ProductionNetworkControlBackend;
@@ -72,6 +100,34 @@ mod linux {
     // on the original route and protect replies to connected networks.
     // Both rules are below the existing Elysium World application policy.
     const RETURN_MARKER: &str = "/var/run/elysium/secondary-return";
+    // Install atomically before mwan3's mangle hook. Otherwise it can select
+    // the second line even before that line has a usable routing table.
+    // Keep unrelated bits (including World) and let mwan3 save the primary
+    // selection to conntrack for flows that start during this interval.
+    const HOLD: &str = r#"create table ip elysium_secondary_hold
+        add chain ip elysium_secondary_hold pre { type filter hook prerouting priority -151; policy accept; }
+        add rule ip elysium_secondary_hold pre iifname "br-lan" meta mark & 0x00003f00 == 0 meta mark set meta mark | 0x00000100
+        add chain ip elysium_secondary_hold out { type route hook output priority -151; policy accept; }
+        add rule ip elysium_secondary_hold out oifname "pppoe-wan" meta mark & 0x00003f00 == 0 meta mark set meta mark | 0x00000100"#;
+
+    fn nft(script: &str) -> Option<String> {
+        let out = Command::new("nft")
+            .env_clear()
+            .env("PATH", "/usr/sbin:/sbin:/usr/bin:/bin")
+            .arg(script)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+    fn hold_absent() -> bool {
+        nft("list tables").is_some_and(|out| {
+            !out.lines()
+                .any(|s| s.trim() == "table ip elysium_secondary_hold")
+        })
+    }
     const RULES: [(&str, &[&str]); 2] = [
         (
             "995",
@@ -96,7 +152,7 @@ mod linux {
         if !fs::symlink_metadata(RETURN_MARKER).is_ok_and(|m| m.is_file() && m.len() == 0) {
             return;
         }
-        let mut cleared = true;
+        let mut cleared = hold_absent() || nft("delete table ip elysium_secondary_hold").is_some();
         for rule in RULES {
             cleared &= free_priority(rule.0) || policy_rule("del", rule);
         }
@@ -106,7 +162,7 @@ mod linux {
     }
     // The init script returns before the kernel has both routes. The managed
     // profile puts wan first (table 1). Require a stable path in each direction.
-    fn wait_for_primary_routes(primary: (u32, Ipv4Addr)) -> bool {
+    fn wait_for_routes(primary: (u32, Ipv4Addr)) -> bool {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut ready = None;
         while Instant::now() < deadline {
@@ -114,18 +170,13 @@ mod linux {
                 return false;
             }
             let Ok(out) = Command::new("/sbin/ip")
-                .args(["-4", "route", "show", "table", "1"])
+                .args(["-4", "route", "show", "table", "all"])
                 .output()
             else {
                 return false;
             };
             let routes = String::from_utf8_lossy(&out.stdout);
-            if out.status.success()
-                && routes
-                    .lines()
-                    .any(|s| s.starts_with("default ") && s.contains(" dev pppoe-wan "))
-                && routes.lines().any(|s| s.contains(" dev br-lan "))
-            {
+            if out.status.success() && super::routes_ready(&routes) {
                 if ready.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(400) {
                     return session_identity(MAIN) == Some(primary);
                 }
@@ -142,11 +193,13 @@ mod linux {
         };
         if session_identity(MAIN) != Some(primary)
             || !RULES.iter().all(|r| free_priority(r.0))
+            || !hold_absent()
             || fs::File::create_new(RETURN_MARKER).is_err()
         {
             return false;
         }
         let started = RULES.into_iter().all(|r| policy_rule("add", r))
+            && nft(HOLD).is_some()
             && Command::new("/etc/init.d/mwan3")
                 .arg("start")
                 .stdin(Stdio::null())
@@ -154,9 +207,10 @@ mod linux {
                 .stderr(Stdio::null())
                 .status()
                 .is_ok_and(|s| s.success())
-            && wait_for_primary_routes(primary);
+            && wait_for_routes(primary);
         recover_return_rule();
         started
+            && hold_absent()
             && RULES.iter().all(|r| free_priority(r.0))
             && reachable(MAIN)
             && reachable(EXTRA)
@@ -354,6 +408,22 @@ mod linux {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn both_tables_must_have_their_own_default_and_lan_route() {
+        let routes = "default dev pppoe-wan table 1 proto static\n\
+            default via 192.0.2.1 dev pppoe-ely_w002 table 5 proto static\n\
+            192.168.1.0/24 dev br-lan table 1 proto kernel\n\
+            192.168.1.0/24 dev br-lan table 5 proto kernel\n";
+        assert!(super::routes_ready(routes));
+        for missing in routes.lines() {
+            assert!(!super::routes_ready(&routes.replace(missing, "")));
+        }
+        assert!(!super::routes_ready(&routes.replace("table 5", "table 1")));
+        assert!(!super::routes_ready(
+            &routes.replace("table 5", "table 254")
+        ));
+    }
+
     use super::*;
     #[test]
     fn only_one_reused_sibling_on_unchanged_ports_is_eligible() {
